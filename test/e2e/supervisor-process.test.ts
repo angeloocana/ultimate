@@ -162,7 +162,7 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
     expect(await page.text()).toContain('background promise failed')
   }, 60000)
 
-  it('owns a random public port, refuses a second instance naming its pid, and accepts the public Origin', async () => {
+  it('owns its public port, checks Origin, refuses a second instance and ignores outside SIGTERM', async () => {
     const first = await fixture()
     const second = await launch(first.home)
     const [code] = await once(second.child, 'exit')
@@ -188,15 +188,12 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
     expect(
       (await post(first.url, '/api/conversations/1/configure', { thinkingLevel: 'off' })).status,
     ).toBe(200)
-  }, 60000)
-  it('keeps a supervised core running when a process outside the supervisor sends it SIGTERM', async () => {
-    const running = await fixture()
-    const stream = await attach(running.url)
+
     const pid = stream.system().process.pid
     process.kill(pid, 'SIGTERM')
-    await until(() => running.output().includes(`Ignored SIGTERM sent to core pid ${pid}`))
-    expect(running.output()).not.toContain('exited unexpectedly')
-    expect((await fetch(running.url + '/api/models')).status).toBe(200)
+    await until(() => first.output().includes(`Ignored SIGTERM sent to core pid ${pid}`))
+    expect(first.output()).not.toContain('exited unexpectedly')
+    expect((await fetch(first.url + '/api/models')).status).toBe(200)
     expect(() => process.kill(pid, 0)).not.toThrow()
   }, 60000)
   it('terminates an orphaned storage owner before booting a new supervisor', async () => {

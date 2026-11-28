@@ -62,12 +62,25 @@ describe('supervisor restart', () => {
     expect((await fetch(running.url + '/api/models')).status).toBe(200)
   }, 60000)
   it('rolls back failed activation and reports it from the replayed restart tool', async () => {
-    const running = await fixture()
+    const running = await fixture({
+      prepare: async (root) => {
+        const file = join(root, 'server/main.ts')
+        const main = await readFile(file, 'utf8')
+        // Arm the failure before boot so a source edit cannot trigger a separate swap.
+        await writeFile(
+          file,
+          main.replace(
+            'opened = harness\n',
+            "opened = harness; if (process.env.ULTIMATE_GENERATION === '2') throw new Error('Injected activation failure')\n",
+          ),
+        )
+      },
+    })
     const stream = await attach(running.url)
     const pid = stream.system().process.pid
-    await activationFailure(running.ultimateRoot)
-    await until(() => !!stream.system().process.activationError)
-    await post(running.url, '/api/conversations/1/submit', { text: 'restart yourself' })
+    expect(
+      (await post(running.url, '/api/conversations/1/submit', { text: 'restart yourself' })).status,
+    ).toBe(202)
     await until(() =>
       transcript(stream.view()).includes(
         'Restart failed during activation; rolled back to generation 1',

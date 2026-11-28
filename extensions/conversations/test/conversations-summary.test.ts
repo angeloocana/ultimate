@@ -8,7 +8,7 @@ import {
   temp,
   until,
 } from '../../../test/helpers.ts'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { awaitWithContext } from '@earendil-works/chord/context'
 import { Subagents } from '../../subagents/api.ts'
 import { join } from 'node:path'
@@ -137,10 +137,17 @@ const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()))
 })
-// One read-only copy of the source for every server here, instead of a copy per launch.
 let ultimateRoot: string
 beforeAll(async () => {
   ultimateRoot = await sourceCopy(await temp('ultimate-summary-source-'))
+  // Leave the contracts importable, but only boot summaries and the real subagent start path.
+  const extensions = join(ultimateRoot, 'extensions')
+  const loaded = new Set(['conversations', 'subagents', 'workspaces', 'models'])
+  await Promise.all(
+    (await readdir(extensions, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && !loaded.has(entry.name))
+      .map((entry) => rm(join(extensions, entry.name, 'server.ts'), { force: true })),
+  )
 })
 /** Waits for the test's gate, or gives up when the summary task is aborted, as when a failed test closes its server. */
 const held = (gate: Promise<void>, signal: AbortSignal) =>
@@ -162,20 +169,9 @@ async function launch(subagents = false, initialIntent = false, root = false, br
   })
   const home = await temp('ultimate-summary-')
   const projectRoot = join(home, 'project')
-  await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
-  // Only the extensions under test: each other one adds to every boot and reopen.
-  const tested = ['conversations', ...(subagents ? ['subagents'] : [])]
-  await writeFile(
-    join(projectRoot, '.ultimate/settings.json'),
-    JSON.stringify({
-      extensions: {
-        disable: (await readdir(join(ultimateRoot, 'extensions'), { withFileTypes: true }))
-          .filter((entry) => entry.isDirectory() && !tested.includes(entry.name))
-          .map((entry) => entry.name),
-      },
-    }),
-  )
+  await mkdir(projectRoot)
   if (subagents) {
+    await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
     await writeFile(
       join(projectRoot, '.ultimate/agents/summary-child.md'),
       '---\nname: summary-child\ndescription: Summary test child\ntools: [summary_hold]\n---\nWait for release.\n',
