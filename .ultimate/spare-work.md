@@ -15,11 +15,10 @@ file pauses dispatches here.
 
 ## Backlog
 
-- [ ] Leaner tests: find the next three slowest test files (after `disable-each`, automations and workspaces) and cut
-  setup waste without dropping any behaviour, security or past-bug check. Small; measure before and after.
+- [x] aa3f0911 Leaner tests: cut setup in conversation summaries and both supervisor test files without dropping checks.
 - [ ] Flaky test: `extensions/automations/test/e2e/automations-scripts.test.ts` > "resets a script when an update
-  changes its ask or once" failed once in the lander on 28 Nov (`d0f4654`) and passed on rerun. Find the race and fix
-  it, or delete the test if it proves nothing. Small.
+      changes its ask or once" failed once in the lander on 28 Nov (`d0f4654`) and passed on rerun. Find the race and fix
+      it, or delete the test if it proves nothing. Small.
 - [ ] Core-generation gaps from #24384: a web build finishing in the moment the core changes can still go live; a host
-  showing "Core update pending" re-checks core files on every page request. Assess first.
+      showing "Core update pending" re-checks core files on every page request. Assess first.
 - [ ] Remove dead exports and test-only re-exports found by #27863 (unused exports, two test-only re-exports). Small.
