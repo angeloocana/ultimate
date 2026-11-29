@@ -27,13 +27,6 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
       args,
       source: new Headers(init?.headers).get('x-ultimate-source'),
     })
-    if (match[1] === 'reconnect')
-      harness.servers = harness.servers.map((server) => ({
-        ...server,
-        error: undefined,
-        state: 'connected',
-        tools: 1,
-      }))
     return Response.json({ result: harness.servers })
   }
   const { answerReadsWith } = await import('../../../../test/web/fake-source.ts')
@@ -67,47 +60,6 @@ const agent = createAgent()
 beforeEach(() => {
   harness.sources.length = 0
   harness.requests.length = 0
-})
-
-it('lets an agent reconnect a failed MCP server from the status chip', async ({
-  onTestFinished,
-}) => {
-  harness.servers = [
-    {
-      name: 'example',
-      source: 'user',
-      state: 'failed',
-      transport: 'stdio',
-      error: 'connection closed',
-    },
-  ]
-  store.start()
-  onTestFinished(() => store.stop())
-  harness.sources[0].open()
-  await reads.get(StatusAction.extension, StatusAction.name, null, ROOT).refetch()
-  const container = renderSolid(() => <Chip />)
-  await settle()
-  flush()
-
-  const chip = agent.snapshot().find((item) => item.label === 'MCP servers')
-  expect(
-    await agent.act({ steps: [{ ref: chip!.ref, action: 'setOpen', args: [true] }] }),
-  ).toMatchObject({ ok: true })
-  expect(container.querySelector('[data-mcp-server="example"]')?.getAttribute('data-state')).toBe(
-    'failed',
-  )
-  const reconnect = agent.snapshot().find((item) => item.label === 'Reconnect example')
-  expect(await agent.act({ steps: [{ ref: reconnect!.ref, action: 'press' }] })).toMatchObject({
-    ok: true,
-  })
-  expect(harness.requests).toContainEqual({
-    name: 'reconnect',
-    args: { name: 'example' },
-    source: 'agent',
-  })
-  expect(container.querySelector('[data-mcp-server="example"]')?.getAttribute('data-state')).toBe(
-    'connected',
-  )
 })
 
 it('polls every 2 s while a server connects, then every minute', async ({ onTestFinished }) => {

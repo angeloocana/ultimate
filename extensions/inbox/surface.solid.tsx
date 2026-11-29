@@ -13,7 +13,7 @@ import { Waiting } from './ui.solid.tsx'
 export function Inbox() {
   const { entries, messages, failures, ready } = Waiting()
   const viewport = useViewport()
-  const phone = () => viewport() === 'phone'
+  const phone = () => viewport() !== 'desktop'
   const now = useNow(60_000)
   const today = createMemo(() => localDay(now()))
   const ordered = createMemo(() => sortForSurface(entries(), today()))

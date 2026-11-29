@@ -72,6 +72,7 @@ export type LanderOutcome = {
   weight?: Weight
   pushed?: PushedRemoteBranch
   needsRestart?: boolean
+  restartsItself?: boolean
   reason?: string
   output?: OutputTail
   hint?: string

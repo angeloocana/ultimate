@@ -36,7 +36,7 @@ export const actions = {
       if (!to) throw new Error('The receiving conversation is no longer available')
       const receipt = await harness.commit(async (tx) => {
         const followUps = await tx.doc(FollowUps, ROOT_CONVERSATION_ID)
-        const submissionId = await to.submit(tx, { type: 'input', content, whenBusy: 'followUp' })
+        const submissionId = await to.admit(tx, { type: 'input', content, whenBusy: 'followUp' })
         const admitted = { to: to.id, submissionId, at: Date.now() }
         followUps.items[item] = admitted
         await host.emit(tx, UserInputEvent, {

@@ -11,9 +11,10 @@ have no deadline. Ticking keeps the newest 50 done items and drops older ones; o
 
 ## Agents
 
-`todo {action: 'add', text, owner, priority?, due?} | {action: 'done', id} | {action: 'list'}` belongs to @ultimate: it is deferred
-and named in `agents/ultimate.md`, and any other caller is refused. A coordinator that wants something on the list
-asks @ultimate.
+`todo {action: 'add', text, owner, priority?, due?} | {action: 'done', id} | {action: 'update', id, text?, priority?, due?} | {action: 'list'}`
+belongs to @ultimate: it is deferred and named in `agents/ultimate.md`, and any other caller is refused. A
+coordinator that wants something on the list asks @ultimate. `update` changes an open to-do's text, priority or
+due date in place, keeping its id, owner and added time; a done one is refused and keeps its text.
 
 Whenever the open list changed since @ultimate last heard it, the input that starts its next run goes in after a
 `todos.note` entry listing its open to-dos and the user's, by id (`No to-dos are open.` once the last one is ticked).
@@ -55,6 +56,6 @@ All user-only; the HTTP endpoint still calls them.
 
 - `add { text, owner, key?, priority?, due? }` → the new to-do, or the one `key` already added (above).
 - `update { id, text?, priority?, due? }` → the edited to-do. Omit fields to leave them unchanged, or pass `due: null`
-  to clear the date.
+  to clear the date. A done to-do is refused.
 - `done { id }` → the to-do, ticked.
 - `reopen { id }` → the to-do, open again.

@@ -129,11 +129,12 @@ async function append(tx: Tx, item: CarriedTodo): Promise<Todo> {
 
 const copyTodoBeyondTransaction = (todo: Todo): Todo => ({ ...todo })
 
-async function update(tx: Tx, input: Untrusted<UpdateTodoArgs>) {
+export async function update(tx: Tx, input: Untrusted<UpdateTodoArgs>) {
   const todo = (await tx.doc(Todos, ROOT_CONVERSATION_ID)).items.find(
     (item) => item.id === input.id,
   )
   if (!todo) throw new Error(`No to-do ${String(input.id)}`)
+  if (todo.done !== undefined) throw new Error(`To-do ${todo.id} is already done`)
   const text = input.text === undefined ? undefined : validText(input.text)
   const priority = validPriority(input.priority)
   const due = input.due === null ? undefined : validDue(input.due)
@@ -246,7 +247,7 @@ export default function todosExtension(host: ExtensionHost) {
     name: 'todos',
     hooks: [
       hook(GenerationTask, {
-        // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
           return (await callerIsUltimate(tx, conversationId))
             ? noteFor(tx, conversationId, Date.now())
@@ -259,9 +260,9 @@ export default function todosExtension(host: ExtensionHost) {
         name: 'todo',
         deferred: true,
         description:
-          "The project's to-dos, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?}, done {id}, list. Use priority 'high', 'normal' or 'low' and a local calendar due date (YYYY-MM-DD). The user manages to-dos in the Inbox; never add one for a question, which already appears there. Keep open loops here, not in codemode store. Other projects read this list with ultimate.doc('todos', 1, {project}) and ask you to add through tools.tell.",
+          "The project's to-dos, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?}, done {id}, update {id, text?, priority?, due?} for an open one, list. Use priority 'high', 'normal' or 'low' and a local calendar due date (YYYY-MM-DD). The user manages to-dos in the Inbox; never add one for a question, which already appears there. Keep open loops here, not in codemode store. Other projects read this list with ultimate.doc('todos', 1, {project}) and ask you to add through tools.tell.",
         parameters: obj({
-          action: strEnum(['add', 'done', 'list']),
+          action: strEnum(['add', 'done', 'list', 'update']),
           text: opt(str()),
           owner: opt(strEnum(OWNERS)),
           priority: opt(strEnum(PRIORITIES)),
@@ -283,6 +284,11 @@ export default function todosExtension(host: ExtensionHost) {
             if (args.action === 'done') {
               const todo = await mark(tx, args.id, true)
               return `Done ${todo.id}: ${todo.text}`
+            }
+            if (args.action === 'update') {
+              const { id, text, priority, due } = args
+              const todo = await update(tx, { id, text, priority, due })
+              return `Updated ${todo.id}${metadata(todo, today)}: ${todo.text}`
             }
             return (
               listText((await tx.doc(Todos, ROOT_CONVERSATION_ID)).items, today) ??

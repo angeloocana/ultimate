@@ -2,7 +2,15 @@ import type { ConversationId, GenerationHooks, Tx } from '@earendil-works/pi-dur
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { compile } from '@earendil-works/pi-schema'
 import { expect, it, vi } from 'vitest'
-import todosExtension, { actions, add, DONE_LIMIT, mark, noteFor, Todos } from '../server.ts'
+import todosExtension, {
+  actions,
+  add,
+  DONE_LIMIT,
+  mark,
+  noteFor,
+  Todos,
+  update,
+} from '../server.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import type { TodosService } from '../api.ts'
 import { createTestExtensionHost } from '../../../test/helpers.ts'
@@ -114,6 +122,24 @@ it('ticks and reopens a to-do, keeping only the newest done ones', async () => {
   await expect(mark(tx, 999, true)).rejects.toThrow('No to-do 999')
 })
 
+it('updates an open to-do in place, refusing unknown ids, bad text and done ones', async () => {
+  const { tx } = fakeTx()
+  const added = await add(tx, { text: 'Log in at the old address', owner: 'ultimate' })
+  const updated = await update(tx, { id: added.id, text: '  Log in at the new address  ' })
+  expect(updated).toMatchObject({
+    id: added.id,
+    text: 'Log in at the new address',
+    owner: added.owner,
+    at: added.at,
+  })
+  expect(await list(tx)).toEqual([updated])
+  await expect(update(tx, { id: 999, text: 'Nope' })).rejects.toThrow('No to-do 999')
+  await expect(update(tx, { id: added.id, text: ' ' })).rejects.toThrow('nonempty')
+  await expect(update(tx, { id: added.id, text: 'x'.repeat(301) })).rejects.toThrow('at most 300')
+  await mark(tx, added.id, true)
+  await expect(update(tx, { id: added.id, text: 'Too late' })).rejects.toThrow('already done')
+})
+
 it('tells @ultimate the open list only when it changed', async () => {
   const { tx } = fakeTx()
   const content = async () => (await noteFor(tx, ULTIMATE, 0))?.entries[0].model[0].content
@@ -122,6 +148,11 @@ it('tells @ultimate the open list only when it changed', async () => {
   await add(tx, { text: 'Theirs', owner: 'user' })
   expect(await content()).toBe(
     "Open to-dos (todo tool: done when finished):\nYours:\n- 1: Mine\nThe user's:\n- 2: Theirs",
+  )
+  expect(await content()).toBeUndefined()
+  await update(tx, { id: 1, text: 'Mine, now cheaper' })
+  expect(await content()).toBe(
+    "Open to-dos (todo tool: done when finished):\nYours:\n- 1: Mine, now cheaper\nThe user's:\n- 2: Theirs",
   )
   expect(await content()).toBeUndefined()
   await mark(tx, 1, true)
@@ -183,6 +214,16 @@ it("keeps the todo tool to @ultimate and the note to @ultimate's inputs", async 
       ],
     })
     expect((await list(tx))[0]).toMatchObject({ priority: 'high', due: '2026-11-23' })
+    const edit = { action: 'update', id: 1, text: 'Ship it today', priority: 'low' }
+    expect(compile(tool.parameters).check(edit)).toBe(true)
+    expect(await run(ULTIMATE, edit)).toEqual({
+      output: [
+        {
+          type: 'text',
+          text: 'Updated 1 [priority: low, due: 2026-11-23 (today)]: Ship it today',
+        },
+      ],
+    })
   } finally {
     clock.mockRestore()
   }

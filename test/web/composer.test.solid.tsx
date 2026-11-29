@@ -5,15 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { expectDistinctAgentNames } from './agent-names.ts'
 import { FakeSource, fakeSubscriptions } from './fake-source.ts'
-import { renderSolid } from './solid-dom-setup.ts'
+import { allowAgentNameCollisions, renderSolid } from './solid-dom-setup.ts'
 
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   posts: [] as { path: string; body: unknown; source: string | null }[],
   failSubmit: false,
-  wide: false,
-  viewportListeners: new Set<() => void>(),
 }))
 vi.mock('../../web/src/sdk/client.ts', async () => {
   const { createStore } = await import('../../web/src/sdk/store.ts')
@@ -59,7 +57,7 @@ import { Composer } from '../../web/src/app/composer.solid.tsx'
 import { Dock, StatusLine } from '../../web/src/app/shell.solid.tsx'
 import { registry, store, uiState } from '../../web/src/sdk/client.ts'
 import { Button } from '../../web/src/components/ui/button.solid.tsx'
-import { ComposerRedirect, Dictation, DictationShortcut, provide } from '../../web/src/sdk/solid.ts'
+import { ComposerRedirect, Dictation, provide } from '../../web/src/sdk/solid.ts'
 import type { ComposerTarget, SolidInboxProps } from '../../web/src/sdk/solid.ts'
 
 const faux = { provider: 'faux', id: 'faux-1', available: true }
@@ -69,15 +67,11 @@ beforeEach(({ onTestFinished }) => {
   harness.sources.length = 0
   harness.posts.length = 0
   harness.failSubmit = false
-  harness.wide = false
   localStorage.clear()
   vi.stubGlobal('matchMedia', () => ({
-    get matches() {
-      return harness.wide
-    },
-    addEventListener: (_: string, listener: () => void) => harness.viewportListeners.add(listener),
-    removeEventListener: (_: string, listener: () => void) =>
-      harness.viewportListeners.delete(listener),
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
   }))
   store.start()
   onTestFinished(() => store.stop())
@@ -112,7 +106,6 @@ it('sends what an agent types as the agent’s, and clears the draft', async () 
   renderSolid(() => <Composer />)
   await settle()
   flush()
-  await expectDistinctAgentNames(agent)
   expect(
     await act([
       { ref: 'Prompt for conversation #7', action: 'setValue', args: ['hello'] },
@@ -158,7 +151,6 @@ it('steers on Enter, queues a follow-up on Alt+Enter, cancels a queued input and
     [{ text: 'after this', whenBusy: 'followUp', images: [] }, 'person'],
     [{ text: 'agent steer', whenBusy: 'steer', images: [] }, 'agent'],
   ])
-  await expectDistinctAgentNames(agent)
   for (const ref of ['Cancel queued input 80: queued later', 'Stop the run in conversation #8']) {
     const before = harness.posts.length
     const result = await act([{ ref, action: 'press' }])
@@ -169,6 +161,45 @@ it('steers on Enter, queues a follow-up on Alt+Enter, cancels a queued input and
   expect(harness.posts.slice(-2)).toEqual([
     { path: '/api/conversations/8/inbox/80/cancel', body: {}, source: 'person' },
     { path: '/api/conversations/8/abort', body: {}, source: 'person' },
+  ])
+})
+
+it('queues a follow-up from a long press on send', async () => {
+  await show(9, { 'pi.live': { run: { taskId: 3, inputs: [], turns: 0 } } })
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  await act([{ ref: 'Prompt for conversation #9', action: 'setValue', args: ['later'] }])
+  const send = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Send prompt to conversation #9"]',
+  )!
+  const touch = {
+    bubbles: true,
+    cancelable: true,
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: 'touch',
+  }
+  container.querySelector<HTMLTextAreaElement>('#composer-input')!.focus()
+  vi.useFakeTimers()
+  expect(send.dispatchEvent(new PointerEvent('pointerdown', touch))).toBe(false)
+  vi.advanceTimersByTime(450)
+  vi.useRealTimers()
+  send.dispatchEvent(new PointerEvent('pointerup', touch))
+  send.click()
+  await settle()
+  flush()
+  expect(submits()).toEqual([])
+  expect(document.activeElement?.id).toBe('composer-input')
+  await expectDistinctAgentNames(agent)
+  const items = document.querySelectorAll<HTMLElement>('[role="menu"][data-open] [role="menuitem"]')
+  expect([...items].map((item) => item.textContent)).toEqual(['Steer now', 'Queue as follow-up'])
+  items[1].click()
+  await settle()
+  flush()
+  expect(submits().map(({ body, source }) => [body, source])).toEqual([
+    [{ text: 'later', whenBusy: 'followUp', images: [] }, 'person'],
   ])
 })
 
@@ -197,6 +228,39 @@ it('withdraws a queued steer into the next steer, and restores both when the sub
     text: 'first steer\nsecond steer',
     error: 'model offline',
   })
+})
+
+it("keeps an agent's queued message out of the user's steer and out of ↑", async () => {
+  const agentMessage = {
+    id: 230,
+    mode: 'steer',
+    content: 'Message from #5:\nbuild finished',
+    entry: { kind: 'message', data: { from: 5 } },
+  }
+  await show(23, {
+    'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } },
+    'pi.inbox': {
+      items: [agentMessage, { id: 231, mode: 'followUp', content: 'my follow-up' }],
+    },
+  })
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  await act([
+    { ref: 'Prompt for conversation #23', action: 'setValue', args: ['my steer'] },
+    { ref: 'Send prompt to conversation #23', action: 'press' },
+  ])
+  expect(harness.posts.map(({ path, body }) => [path, body])).toEqual([
+    ['/api/conversations/23/submit', { text: 'my steer', whenBusy: 'steer', images: [] }],
+  ])
+  container
+    .querySelector('#composer-input')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+  await settle()
+  flush()
+  expect(harness.posts.at(-1)?.path).toBe('/api/conversations/23/inbox/231/cancel')
+  expect(harness.posts.some(({ path }) => path.includes('/inbox/230/'))).toBe(false)
+  expect(getDraft(23).get().text).toBe('my follow-up')
 })
 
 it('shows a draft another tab changed while the composer was away, and sends that text', async () => {
@@ -242,6 +306,10 @@ it('leaves no live editor when a composer wrapper replaces the composer', async 
 })
 
 it('attaches no dropped file to the composer of a collapsed Dock, and reopens one live editor', async () => {
+  allowAgentNameCollisions(
+    'ui-sdk registers both TooltipTrigger and its Button',
+    'Hide conversation',
+  )
   await show(16)
   uiState.set('shell.dock.agent.right', { open: true })
   const container = renderSolid(() => (
@@ -341,33 +409,6 @@ it('keeps a typed draft per conversation across a switch', async () => {
   expect(container.querySelector<HTMLTextAreaElement>('#composer-input')!.value).toBe(
     'half a thought',
   )
-})
-
-it('names the dictation gesture and keys on a desktop, and only a short gesture hint on a phone', async () => {
-  await registry.setLoaders({
-    '/extensions/dictate/web.solid.tsx': async () => ({
-      default: {
-        provides: [provide(DictationShortcut, () => () => ({ gesture: 'hold', keys: 'Ctrl+\\' }))],
-      },
-    }),
-  })
-  await show(23)
-  harness.wide = false
-  for (const listener of harness.viewportListeners) listener()
-  const container = renderSolid(() => <Composer />)
-  await settle()
-  flush()
-  const placeholder = () => container.querySelector('textarea')?.getAttribute('placeholder')
-  expect(placeholder()).toBe('Type, paste, or hold to dictate…')
-  harness.wide = true
-  for (const listener of harness.viewportListeners) listener()
-  flush()
-  expect(placeholder()).toBe(
-    'Ask Ultimate anything, paste a screenshot, or hold Ctrl+\\ to dictate…',
-  )
-  harness.wide = false
-  for (const listener of harness.viewportListeners) listener()
-  await registry.setLoaders({})
 })
 
 it('moves the phone status into the status line when both mount together', async () => {

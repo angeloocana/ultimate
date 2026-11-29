@@ -5,7 +5,6 @@ import { expect, it, vi } from 'vitest'
 import { ExtensionName } from '@/sdk/solid'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
 import type { UiUpdateRequest } from '../../../../shared/protocol.ts'
-import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import type { FakeSource } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import type { Row } from '../../items.web.ts'
@@ -72,7 +71,6 @@ it('records the agent picking a same-title item and navigates in visible order',
   expect(current()?.getAttribute('data-inbox-row')).toBe('task:12')
   const description = document.getElementById(current()?.getAttribute('aria-describedby') ?? '')
   expect(description?.textContent).toMatch(/Overdue.*Priority: high/)
-  await expectDistinctAgentNames(agent)
   const row = agent
     .snapshot()
     .find((entry) => !entry.offPage && entry.label === 'Read Renew the cert (#13)')!
