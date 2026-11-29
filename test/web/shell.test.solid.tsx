@@ -240,6 +240,28 @@ it('reports a throwing overlay with its JavaScript frames', async () => {
   await registry.setLoaders({})
 })
 
+it('shows an error card when a web.tsx facet loader rejects', async () => {
+  await registry.setLoaders({
+    'extensions/agent/web.solid.tsx': async () => ({
+      default: {
+        surfaces: [{ id: 'agent', title: 'Agent', icon: () => null, component: () => null }],
+      },
+    }),
+    'extensions/legacy/web.tsx': () =>
+      Promise.reject(
+        new Error('rename web.tsx to web.solid.tsx; see Moving a React facet to Solid'),
+      ),
+  })
+  registry.receiveSystem()
+  const container = renderSolid(() => <App />)
+  flush()
+  await settle()
+  const card = container.querySelector('[data-extension-error="legacy"]')?.textContent
+  expect(card).toContain('rename web.tsx to web.solid.tsx')
+  expect(card).toContain('Moving a React facet to Solid')
+  await registry.setLoaders({})
+})
+
 it('shows a reload card instead of halting when core page code throws', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const reported = vi.fn<(error: unknown) => void>()
