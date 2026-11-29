@@ -122,6 +122,7 @@ type Host = Pick<
   | 'ultimateRoot'
   | 'harness'
   | 'projectSettings'
+  | 'projectSetup'
   | 'doc'
   | 'metadata'
   | 'notice'
@@ -136,6 +137,8 @@ type Settings = {
   push?: string
 }
 const maxTargetMoveAttempts = 3
+const setupUndecided =
+  "this project's .ultimate/ setup is undecided, so its lander.push setting is not read."
 type CheckLimits = { stall: Seconds; total: Seconds }
 const defaultCheckLimitsSeconds: CheckLimits = { stall: 2 * 60, total: 10 * 60 }
 export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
@@ -589,7 +592,12 @@ export function createLander(
         const { source, target } = entry
         const checkContext = withAbortSignal(signal, context)
         const push = async (settings: Settings, checkedCommit: string) => {
-          if (!settings.push) return { text: 'Not pushed.' }
+          if (!settings.push) {
+            const project = await host.projectSetup()
+            return project.config && project.decision === null
+              ? { text: `Not pushed: ${setupUndecided}`, setupUndecided: true as const }
+              : { text: 'Not pushed.' }
+          }
           await step(`pushing to ${settings.push}`)
           try {
             await remote(
@@ -629,6 +637,7 @@ export function createLander(
             {
               ...landedOutcome(landed),
               ...(pushed.remote ? { pushed: pushed.remote } : {}),
+              ...(pushed.setupUndecided ? { setupUndecided: true } : {}),
               ...(needsRestart ? { needsRestart } : {}),
               ...(restartsItself ? { restartsItself } : {}),
             },

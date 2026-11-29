@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatTime,
   formatTokens,
+  openPanel,
   plural,
   switchConversation,
   useNow,
@@ -36,6 +37,7 @@ export function headline(outcome: LanderOutcome, target?: string) {
     ? `Landed ${short(outcome.sha!)}${on}`
     : `Nothing new to land${on}`
   if (outcome.pushed) return `${landed} · pushed to ${outcome.pushed}`
+  if (outcome.setupUndecided) return `${landed} · not pushed: project setup undecided`
   return `${landed} · ${outcome.reason ?? 'not pushed'}`
 }
 
@@ -81,6 +83,19 @@ export function OutcomeBody(props: { outcome: LanderOutcome; context: string }) 
       <Show when={props.outcome.needsRestart}>
         <p class={props.outcome.restartsItself ? 'text-muted-foreground' : 'text-warning'}>
           {restartLine(props.outcome.restartsItself)}
+        </p>
+      </Show>
+      <Show when={props.outcome.setupUndecided}>
+        <p class="text-warning">
+          Not pushed: this project's .ultimate/ setup is undecided, so lander.push is not read.{' '}
+          <Button
+            size={null}
+            variant={null}
+            class="inline text-[length:inherit] leading-[inherit] font-normal text-brand outline-none hover:underline focus-visible:underline"
+            onClick={() => openPanel('extensions')}
+          >
+            Decide project setup
+          </Button>
         </p>
       </Show>
       <Show when={props.outcome.hint}>
