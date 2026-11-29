@@ -6,6 +6,7 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { chromium } from 'playwright-core'
+import type { Page } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
 import { browserBinary } from '../../extensions/browser/server.ts'
 import { context } from '../../server/harness.ts'
@@ -18,6 +19,52 @@ afterEach(async () => {
 
 const paragraph = (n: number) =>
   `## Part ${n}\n\n${'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(10)}`
+
+const settled = (page: Page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready
+    const content = document.querySelector('[data-ui="transcript"]')
+    const scroll = content?.parentElement
+    if (!content || !scroll) return false
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    await frame()
+    let moved = false
+    const before = {
+      height: scroll.scrollHeight,
+      client: scroll.clientHeight,
+      top: scroll.scrollTop,
+    }
+    const onScroll = () => {
+      moved = true
+    }
+    const seen = new Map<Element, number>()
+    const resize = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const height = entry.contentRect.height
+        const prior = seen.get(entry.target)
+        if (prior === undefined) seen.set(entry.target, height)
+        else if (prior !== height) moved = true
+      }
+    })
+    const mutations = new MutationObserver(() => {
+      moved = true
+    })
+    scroll.addEventListener('scroll', onScroll, { passive: true })
+    resize.observe(scroll)
+    resize.observe(content)
+    mutations.observe(content, { childList: true, subtree: true })
+    await frame()
+    await frame()
+    scroll.removeEventListener('scroll', onScroll)
+    resize.disconnect()
+    mutations.disconnect()
+    return (
+      !moved &&
+      scroll.scrollHeight === before.height &&
+      scroll.clientHeight === before.client &&
+      scroll.scrollTop === before.top
+    )
+  })
 
 it('follows, escapes, returns and keeps the read row in place while history pages in', async () => {
   const home = await temp('ultimate-transcript-scroll-')
@@ -97,9 +144,16 @@ it('follows, escapes, returns and keeps the read row in place while history page
   await tool.locator('[data-slot="collapsible-trigger"]').click()
   const output = tool.locator('pre').last()
   await output.hover()
-  await output.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  const outputBottom = await output.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+    return element.scrollTop
+  })
   await page.mouse.wheel(0, -200)
-  await page.waitForTimeout(200)
+  await until(
+    async () => (await output.evaluate((element) => element.scrollTop)) < outputBottom,
+    5_000,
+  )
+  await until(() => settled(page), 5_000)
   expect(await output.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   expect((await place()).button).toBe(false)
 
@@ -120,10 +174,10 @@ it('follows, escapes, returns and keeps the read row in place while history page
   await say('after')
   await until(
     async () =>
-      (await page.locator('[data-ui="transcript"] > [data-entry-id]').count()) > shownRows,
+      (await page.locator('[data-ui="transcript"] > [data-entry-id]').count()) >= shownRows + 2,
     10_000,
   )
-  await page.waitForTimeout(300)
+  await until(() => settled(page), 5_000)
   expect((await place()).top).toBe(held)
   await page.locator('[aria-label="Scroll to bottom"]').click()
   await until(async () => (await place()).distance <= 1 && !(await place()).button, 5_000)
@@ -150,7 +204,7 @@ it('follows, escapes, returns and keeps the read row in place while history page
     async () => (await page.locator('[data-ui="transcript"] > [data-entry-id]').count()) > rows,
     8_000,
   )
-  await page.waitForTimeout(300)
+  await until(() => settled(page), 5_000)
   const drift = await page.evaluate(
     ({ row, top }) =>
       document
@@ -217,17 +271,33 @@ it('opens every conversation at its end, cold and warm, until the reader scrolls
       const scroll = document.querySelector('[data-ui="transcript"]')!.parentElement!
       return scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight
     })
+  let previous = ids[0]
   for (const id of [...ids, ...ids, ...ids.toReversed()]) {
+    const reconciled =
+      id === previous
+        ? Promise.resolve()
+        : page.waitForResponse((response) => {
+            if (response.request().method() !== 'POST' || !response.url().includes('/api/events/'))
+              return false
+            const raw = response.request().postData()
+            if (!raw) return false
+            const body = JSON.parse(raw) as {
+              subscribe?: { conversation?: number; view?: boolean }[]
+            }
+            return !!body.subscribe?.some((spec) => spec.conversation === id && spec.view !== false)
+          })
     await page.evaluate((shown) => {
       history.pushState(null, '', `/?conversation=${shown}`)
       dispatchEvent(new PopStateEvent('popstate'))
     }, id)
+    await reconciled
     await page
       .locator(`[data-ui="transcript"] [data-conversation-id="${id}"]`)
       .last()
       .waitFor({ state: 'attached' })
-    await page.waitForTimeout(800)
+    await until(() => settled(page), 5_000)
     expect({ id, distance: await distance() }).toEqual({ id, distance: 0 })
     expect(await page.locator('[aria-label="Scroll to bottom"]').count()).toBe(0)
+    previous = id
   }
 })
