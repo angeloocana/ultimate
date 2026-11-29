@@ -19,4 +19,8 @@ file pauses dispatches here.
 - [x] 96425bad Fix the one-shot restart race behind "resets a script when an update changes its ask or once".
 - [x] 8264bbd6 Recheck the core hold before publishing a web bundle (#24384).
 - [x] dropped: #24384's repeated core hash only affects web requests with a stale or missing bundle (0.8 ms warm p95).
-- [ ] Remove dead exports and test-only re-exports found by #27863 (unused exports, two test-only re-exports). Small.
+- [x] 88bb999c Remove dead exports and test-only re-exports found by #27863.
+- [ ] Remove the duplicate Vite watcher close in `test/server-fixture.ts`; `fauxServer.close()` already closes it. Small.
+- [ ] Move the committed project automation manifest test to the fast suite; it never starts a script. Keep its create, update and retry checks. Small.
+- [ ] Reuse `prebuiltWeb.root` for automation script tests that do not edit the source. Keep a private copy for the ledger reload test and separate homes for every fixture. Assess first.
+- [ ] Check whether the two supervisor crash tests can use minimal source fixtures instead of copying the full repo. Keep the crash, recovery and request checks. Assess first.
