@@ -236,25 +236,24 @@ it("starts the first branch on Get ready's model and thinking level, not on the 
     const ultimate = (await server.harness.conversation(id, context))!
     expect(await ultimate.agent(context)).toMatchObject(chosen)
     expect(await server.harness.snapshot(Family, id, context)).toEqual({ name: 'default' })
-    await ultimate.submit({ type: 'input', content: 'Build it' }, context)
-    await server.harness.waitForIdle(context)
-    const branch = (await server.harness.snapshot(
+    const request = await ultimate.submit({ type: 'input', content: 'Build it' }, context)
+    expect(await request.wait(context)).toMatchObject({ status: 'done' })
+    const branchId = (await server.harness.snapshot(
       Messages,
       ROOT_CONVERSATION_ID,
       context,
     ))!.messages.find((message) => message.from === id && message.text === 'Build it')!
       .to as ConversationId
-    expect(
-      await (await server.harness.conversation(branch, context))!.agent(context),
-    ).toMatchObject(chosen)
-    expect(await server.harness.snapshot(Family, branch, context)).toEqual({ name: 'default' })
-    // What it ran on, from its answer rather than its configuration.
-    const ran = (
-      await (await server.harness.conversation(branch, context))!.context(context)
-    ).entries
-      .flatMap((entry) => entry.model ?? [])
-      .find((message) => message.role === 'assistant')
-    expect(ran).toMatchObject({ model: 'chosen', thinkingLevel: 'high' })
+    const branch = (await server.harness.conversation(branchId, context))!
+    expect(await branch.agent(context)).toMatchObject(chosen)
+    expect(await server.harness.snapshot(Family, branchId, context)).toEqual({ name: 'default' })
+    const branchAnswer = async () =>
+      (await branch.context(context)).entries
+        .flatMap((entry) => entry.model ?? [])
+        .find((message) => message.role === 'assistant')
+    // Background message delivery can start the branch after the harness is idle.
+    await until(async () => (await branchAnswer()) !== undefined)
+    expect(await branchAnswer()).toMatchObject({ model: 'chosen', thinkingLevel: 'high' })
   } finally {
     await server.close()
     await removeTemp(home)
