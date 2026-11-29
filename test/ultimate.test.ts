@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -21,9 +21,12 @@ import { fauxServer, seedTally, sourceCopy, temp, removeTemp, until, post } from
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
 const homes: string[] = []
-// Run the file's tests sequentially: five fixture boots on one worker delayed each other by 7-22 s under bounded load;
-// sequential boots took 2-7 s. Close each test's servers and remove its home when it ends: one afterAll closing all ten
-// and removing ten source copies took over 5 s under load, as each synchronous SQLite close blocks the event loop.
+let sharedSource: string
+beforeAll(async () => {
+  sharedSource = await sourceCopy(await temp())
+})
+
+// Keep fixture boots sequential and close each test's servers before the next test.
 afterEach(async () => {
   const closing = servers.splice(0)
   const taken = homes.splice(0)
@@ -37,19 +40,24 @@ function textOf(content: unknown): string {
         .flatMap((p) => (p.type === 'text' ? [p.text!] : []))
         .join('')
 }
-async function fixture(onRequest?: (text: string, home: string) => Promise<void>) {
+async function fixture({
+  editsSource = false,
+  onRequest,
+}: { editsSource?: boolean; onRequest?: (text: string, home: string) => Promise<void> } = {}) {
   const home = await temp('ultimate-agent-')
   homes.push(home)
-  const root = await sourceCopy(home)
-  // The repository's coordinator overlay pins a Claude Code model no test can run and appends its own rules; tests write their own.
-  await rm(join(root, '.ultimate/agents/coordinator.md'))
+  const projectRoot = editsSource ? await sourceCopy(home) : join(home, 'project')
+  const ultimateRoot = editsSource ? projectRoot : sharedSource
+  // Only the test that uses the clone as its project sees the repository's coordinator overlay.
+  if (editsSource) await rm(join(projectRoot, '.ultimate/agents/coordinator.md'))
+  await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
   await mkdir(join(home, '.ultimate/agents'), { recursive: true })
   await writeFile(
     join(home, '.ultimate/agents/dice.md'),
     '---\nname: dice\ndescription: Dice\nresident: true\ntools: [message]\n---\nAnswer concisely.',
   )
   await writeFile(
-    join(root, '.ultimate/settings.json'),
+    join(projectRoot, '.ultimate/settings.json'),
     JSON.stringify({ summaryModel: 'unavailable/test' }),
   )
   // @ultimate's definition names web_search and web_fetch, which come with the default-off parallel.
@@ -60,7 +68,8 @@ async function fixture(onRequest?: (text: string, home: string) => Promise<void>
   const requests: string[] = []
   const open = async () => {
     const server = await fauxServer({
-      ultimateRoot: root,
+      ultimateRoot,
+      projectRoot,
       home: join(home, 'state'),
       userHome: home,
       // The first model is the default; the second reasons, so a definition can pin a thinking level.
@@ -110,7 +119,7 @@ async function fixture(onRequest?: (text: string, home: string) => Promise<void>
       return response.data.result as ConversationId
     },
   }
-  return { home, root, server, subagents, requests, open }
+  return { home, projectRoot, server, subagents, requests, open }
 }
 /** A model Pi knows, on a provider with no login in tests. */
 const dead = 'anthropic/claude-opus-5.5'
@@ -197,7 +206,7 @@ it('starts a lineage branch with a message input and caller attribution, returns
   const ultimate = await f.subagents.standing('ultimate', context)
   // A project overlay pins the coordinator's model; `max` exceeds what the model supports and clamps to `high`. Its
   // `addTools` loads the deferred `debug`, though the coordinator has no tool list.
-  const overlay = join(f.root, '.ultimate/agents/coordinator.md')
+  const overlay = join(f.projectRoot, '.ultimate/agents/coordinator.md')
   await writeFile(
     overlay,
     '---\nname: coordinator\nmodel: faux/faux-think\nthinking: max\naddTools: [debug]\n---\n',
@@ -359,12 +368,14 @@ it('refreshes standing definitions for numeric-address deliveries', async () => 
 })
 
 it('refreshes standing definitions before delivering automatic replies', async () => {
-  const f = await fixture(async (text, home) => {
-    if (text.startsWith('Message from') && text.includes('\nRoll after edit\n'))
-      await writeFile(
-        join(home, '.ultimate/agents/ultimate.md'),
-        (await readFile(resolve('agents/ultimate.md'), 'utf8')) + '\nEdited reply recipient.',
-      )
+  const f = await fixture({
+    onRequest: async (text, home) => {
+      if (text.startsWith('Message from') && text.includes('\nRoll after edit\n'))
+        await writeFile(
+          join(home, '.ultimate/agents/ultimate.md'),
+          (await readFile(resolve('agents/ultimate.md'), 'utf8')) + '\nEdited reply recipient.',
+        )
+    },
   })
   const ultimate = await f.subagents.standing('ultimate', context)
   await ask(f.server, ultimate, 'SEND ' + JSON.stringify({ to: '@dice', text: 'Roll after edit' }))
@@ -440,7 +451,7 @@ async function agentInstructions(f: Awaited<ReturnType<typeof fixture>>, id: Con
 }
 
 it('re-applies an updated @ultimate definition on a typed input and notes changed instructions once', async () => {
-  const f = await fixture()
+  const f = await fixture({ editsSource: true })
   const ultimate = await f.subagents.standing('ultimate', context)
   const notes = async () =>
     (await entries(f.server, ultimate)).filter((entry) => entry.kind === 'prompt.build')
@@ -449,9 +460,9 @@ it('re-applies an updated @ultimate definition on a typed input and notes change
   // The first run records what it saw silently.
   await ask(f.server, ultimate, 'first')
   expect(await notes()).toEqual([])
-  const path = join(f.root, 'agents/ultimate.md')
+  const path = join(f.projectRoot, 'agents/ultimate.md')
   await writeFile(path, (await readFile(path, 'utf8')) + '\nNew rule: delegate extensions.\n')
-  await writeFile(join(f.root, 'docs/subagents.md'), 'Changed docs.\n')
+  await writeFile(join(f.projectRoot, 'docs/subagents.md'), 'Changed docs.\n')
   // A typed input, not a Messages delivery, picks up the new definition.
   await ask(f.server, ultimate, 'second')
   expect(await instructions()).toContain('New rule: delegate extensions.')
@@ -463,7 +474,7 @@ it('re-applies an updated @ultimate definition on a typed input and notes change
   expect(await notes()).toHaveLength(1)
   // A definition a Messages delivery already applied, and a removed doc, are still named.
   await writeFile(path, (await readFile(path, 'utf8')) + '\nMessages rule.\n')
-  await rm(join(f.root, 'docs/worktrees.md'))
+  await rm(join(f.projectRoot, 'docs/worktrees.md'))
   await f.subagents.standing('ultimate', context)
   expect(await instructions()).toContain('Messages rule.')
   await ask(f.server, ultimate, 'fourth')
