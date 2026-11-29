@@ -312,20 +312,8 @@ it('selects shared, isolated main and owned child checkouts with the main projec
     await f.close()
   }
 }, 120000)
-it('previews a workspace of another project on the host Ultimate', async () => {
+it('previews a workspace of another project on the model given to start, over the instance.model setting', async () => {
   const f = await fixture({ foreign: true })
-  try {
-    const main = await f.main()
-    const preview = JSON.parse(await f.call('instance', { action: 'start' }, main.id)) as Preview
-    expect(await readFile(join(main.workspace.path, 'README.md'), 'utf8')).toContain('not Ultimate')
-    await assertProject(preview, main.workspace.path, true, f.source)
-    await f.run({ action: 'stop', id: preview.id })
-  } finally {
-    await f.close()
-  }
-}, 120000)
-it('starts a preview on the model given to start, over the instance.model setting', async () => {
-  const f = await fixture()
   try {
     await writeFile(
       join(f.root, '.ultimate/settings.json'),
@@ -336,6 +324,8 @@ it('starts a preview on the model given to start, over the instance.model settin
     )
     const main = await f.main()
     const preview = JSON.parse(await f.run({ action: 'start', model: null }, main.id)) as Preview
+    expect(await readFile(join(main.workspace.path, 'README.md'), 'utf8')).toContain('not Ultimate')
+    await assertProject(preview, main.workspace.path, true, f.source)
     // The preview's own environment: no ULTIMATE_MODEL, so its agents run their configured models. macOS has no
     // /proc; its ps prints a process's environment after the command with -E.
     const environ =
