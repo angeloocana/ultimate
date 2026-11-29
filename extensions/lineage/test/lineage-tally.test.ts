@@ -1,13 +1,31 @@
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { CompactionTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { TaskId } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { context } from '../../../server/harness.ts'
 import { fauxServer, post, seedTally, sourceCopy, temp, until } from '../../../test/helpers.ts'
 
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
+
+async function fixture() {
+  const root = await temp()
+  const projectRoot = join(root, 'project')
+  await mkdir(projectRoot)
+  return fauxServer({
+    ultimateRoot,
+    projectRoot,
+    home: join(root, 'state'),
+    userHome: join(root, 'user'),
+  })
+}
+
 it('compacts a tally once at a time with the root focus and the given instructions', async () => {
-  const home = await temp()
-  const server = await fauxServer({ ultimateRoot: await sourceCopy(home), home, userHome: home })
+  const server = await fixture()
   const compacting = Promise.withResolvers<void>()
   const finishCompact = Promise.withResolvers<void>()
   try {
@@ -66,8 +84,7 @@ it('compacts a tally once at a time with the root focus and the given instructio
 })
 
 it('aborts the summary model call when compaction is aborted', async () => {
-  const home = await temp()
-  const server = await fauxServer({ ultimateRoot: await sourceCopy(home), home, userHome: home })
+  const server = await fixture()
   const started = Promise.withResolvers<AbortSignal | undefined>()
   const finish = Promise.withResolvers<void>()
   let abort: ReturnType<typeof server.harness.abortTask> | undefined

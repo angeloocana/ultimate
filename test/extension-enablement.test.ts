@@ -1,13 +1,18 @@
 import { removeTemp } from './helpers.ts'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { fauxServer, sourceCopy, temp, until, attach } from './helpers.ts'
 import { context } from '../server/harness.ts'
 import { compareExtensions, discoverExtensions } from '../lib/discovery.ts'
 import { defaultOff } from '../shared/extension-api.ts'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { createRegistry, toolRenderers } from '../web/src/sdk/registry.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 const homes: string[] = []
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
@@ -25,7 +30,7 @@ async function fixture(settings?: string) {
     await writeFile(join(home, '.ultimate/settings.json'), settings)
   }
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -57,7 +62,7 @@ it('orders facets by source so a project bash tool and renderer win regardless o
     )
   }
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -484,19 +489,8 @@ it('keeps a chain of user extensions off behind a disabled requirement, and refu
 })
 
 it('enables every built-in by default except the default-off ones', async () => {
-  const home = await temp()
-  homes.push(home)
-  const root = await sourceCopy(home)
-  const projectRoot = join(home, 'project')
-  await mkdir(projectRoot)
-  const discovered = await discoverExtensions(root, projectRoot, home)
-  const server = await fauxServer({
-    ultimateRoot: root,
-    projectRoot,
-    userHome: home,
-    home: join(home, 'state'),
-  })
-  servers.push(server)
+  const { home, projectRoot, server } = await fixture()
+  const discovered = await discoverExtensions(ultimateRoot, projectRoot, home)
   const info = server.extensions.info()
   const off = info.filter((entry) => !entry.enabled).map((entry) => entry.name)
   expect(off.toSorted()).toEqual([...defaultOff].toSorted())
