@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, inject, it } from 'vitest'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { createBashTool } from '@earendil-works/pi-durable/tools'
@@ -31,8 +31,11 @@ afterEach(async () => {
 
 /** Boot this test's server in its body: a boot slowed by other files' boots counts against the test, not a hook. */
 async function boot() {
+  const projectRoot = join(directory, 'project')
+  await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot,
     home: join(directory, 'home'),
     userHome: directory,
   })
