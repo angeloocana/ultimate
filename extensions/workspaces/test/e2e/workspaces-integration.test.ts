@@ -146,6 +146,7 @@ async function fixture(
     need: (api: { name: string }) =>
       new Proxy({}, { get: (_, key) => (lookup(api) as Record<string | symbol, unknown>)?.[key] }),
     projectSettings: async () => ({ isolates: { worktree: { setup: commands } } }),
+    projectSetup: async () => ({ config: false, decision: null as boolean | null }),
     extensions: () => [{ name: 'workspaces', enabled: true }],
     resource<T>(key: string, create: () => T): T {
       if (!resources.has(key)) resources.set(key, create())
@@ -1447,6 +1448,18 @@ it.concurrent('does not record a failed landing in the message log', async () =>
   await f.service.submit(id, 'None', context)
   await submitted(f, id)
   expect(await messageLog(f)).toEqual([])
+})
+it.concurrent('says a landing is not pushed because the project setup is undecided', async () => {
+  const f = await lander({ checks: [] })
+  f.host.projectSetup = async () => ({ config: true, decision: null })
+  const id = await f.create()
+  await f.service.ready(id, context)
+  await commit((await f.service.get(id, context))!.path)
+  await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain("Not pushed: this project's .ultimate/ setup is undecided")
+  const { results } = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+  expect(Object.values(results)).toMatchObject([{ setupUndecided: true }])
 })
 it.concurrent('lands two submissions in order onto a moved target and reports both', async () => {
   const f = await lander({ checks: ['test -f base.txt'] })

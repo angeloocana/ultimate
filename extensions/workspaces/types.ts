@@ -71,6 +71,7 @@ export type LanderOutcome = {
   flaky?: string[]
   weight?: Weight
   pushed?: PushedRemoteBranch
+  setupUndecided?: boolean
   needsRestart?: boolean
   restartsItself?: boolean
   reason?: string
