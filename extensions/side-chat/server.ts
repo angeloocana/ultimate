@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { Message, ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type {
@@ -1006,31 +1007,37 @@ async function sideChatRequest(
   turns: { data: SideChatTurn; model?: readonly Message[] }[],
   transcripts: Record<string, string>,
 ) {
-  let result = [...messages]
+  const result = [...messages]
   let changed = false
+  let before = messages.length
   const newest = turns[0]
   for (const turn of turns) {
     const said = turn.model?.find((message) => message.role === 'user')
-    const at = result.findLastIndex(
-      (message) => message.role === 'user' && message.timestamp === said?.timestamp,
+    if (!said || typeof said.content === 'string') continue
+    const at = messages.findLastIndex(
+      (message, index) =>
+        index < before &&
+        message.role === 'user' &&
+        message.timestamp === said.timestamp &&
+        isDeepStrictEqual(message.content, said.content),
     )
-    const message = result[at]
-    if (message?.role !== 'user' || typeof message.content === 'string') continue
+    if (at < 0) continue
+    before = at
     const { audio } = turn.data
     const transcript = audio ? transcripts[audio] : undefined
     let content = transcript
-      ? message.content.map((part) =>
+      ? said.content.map((part) =>
           part.type === 'text' && part.text.includes(PLACEHOLDER)
             ? { ...part, text: part.text.replace(PLACEHOLDER, transcript) }
             : part,
         )
-      : message.content
+      : said.content
     if (turn === newest && turn.data.route === 'audio' && audio) {
       const { data, mimeType } = await readRecording(host, session, audio)
       content = [...content, { type: 'image' as const, data, mimeType }]
     }
-    if (content === message.content) continue
-    result = result.with(at, { ...message, content })
+    if (content === said.content) continue
+    result[at] = { ...said, content }
     changed = true
   }
   return changed ? result : undefined

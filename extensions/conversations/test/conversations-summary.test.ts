@@ -1,14 +1,8 @@
 import type { ConversationId, EntryId, TaskId, ToolRegistration } from '@earendil-works/pi-durable'
 // First: helpers mocks the faux provider's token pacing, which must apply before the server modules load.
-import {
-  fauxServer,
-  post,
-  prepareFauxServer,
-  sourceCopy,
-  temp,
-  until,
-} from '../../../test/helpers.ts'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { fauxServer, post, prepareFauxServer, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { awaitWithContext } from '@earendil-works/chord/context'
 import { Subagents } from '../../subagents/api.ts'
 import { join } from 'node:path'
@@ -139,15 +133,12 @@ afterEach(async () => {
 })
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp('ultimate-summary-source-'))
-  // Leave the contracts importable, but only boot summaries and the real subagent start path.
-  const extensions = join(ultimateRoot, 'extensions')
-  const loaded = new Set(['conversations', 'subagents', 'workspaces', 'models'])
-  await Promise.all(
-    (await readdir(extensions, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory() && !loaded.has(entry.name))
-      .map((entry) => rm(join(extensions, entry.name, 'server.ts'), { force: true })),
-  )
+  ultimateRoot = await linkServerSource(await temp('ultimate-summary-source-'), [
+    'conversations',
+    'subagents',
+    'workspaces',
+    'models',
+  ])
 })
 /** Waits for the test's gate, or gives up when the summary task is aborted, as when a failed test closes its server. */
 const held = (gate: Promise<void>, signal: AbortSignal) =>

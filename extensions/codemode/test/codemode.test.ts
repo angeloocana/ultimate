@@ -43,7 +43,7 @@ afterEach(async () => {
   }
   for (const directory of taken) await removeTemp(directory)
 })
-async function fixture() {
+async function fixture(...builtins: string[]) {
   const directory = await temp('ultimate-codemode-')
   directories.push(directory)
   const ultimateRoot = join(directory, 'repo')
@@ -52,6 +52,10 @@ async function fixture() {
     recursive: true,
   })
   await copyApis(ultimateRoot)
+  for (const name of builtins)
+    await cp(resolve('extensions', name), join(ultimateRoot, 'extensions', name), {
+      recursive: true,
+    })
   await mkdir(join(ultimateRoot, 'web'), { recursive: true })
   await linkDependencies(ultimateRoot)
   // Immutable after boot; do not restart Vite for a replay of the fixture's initial config write.
@@ -519,16 +523,7 @@ it('applies each automation call in one script to its own arguments', async () =
 })
 
 it('reserves trust and secret writes for the UI while allowing normal actions', async () => {
-  const { server, options } = await fixture()
-  // Manager and secrets use the shared helpers in lib/.
-  await cp(resolve('lib'), join(options.ultimateRoot, 'lib'), { recursive: true })
-  const probes = { manager: 'decide', secrets: 'set' } as const
-  for (const [name, probe] of Object.entries(probes)) {
-    await cp(resolve(`extensions/${name}`), join(options.ultimateRoot, `extensions/${name}`), {
-      recursive: true,
-    })
-    await until(() => !!server.extensions.action(name, probe))
-  }
+  const { server } = await fixture('manager', 'secrets')
   for (const [extension, action, args] of [
     ['manager', 'decide', { local: true }],
     ['secrets', 'set', { name: 'TEST_KEY', value: 'test-value' }],

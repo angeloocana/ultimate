@@ -19,7 +19,8 @@ import { Messages } from '../../messages/api.ts'
 import { Fork, Session } from '../server.ts'
 import type { SideChatHandoff } from '../refs.ts'
 import { Calls } from '../../page-agent/server.ts'
-import { fauxServer, post, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, post, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 import { EventFeed } from '../../../server/events.ts'
 import { ChangedEvent } from '../../../shared/events.ts'
 import { SOURCE_HEADER } from '../../../shared/protocol.ts'
@@ -28,7 +29,21 @@ import { writeSecret } from '../../secrets/store.ts'
 let ultimateRoot: string
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-side-chat-source-'), [
+    'coding-tools',
+    'codemode',
+    'conversations',
+    'dictation',
+    'lineage',
+    'messages',
+    'models',
+    'page-agent',
+    'read-aloud',
+    'side-chat',
+    'subagents',
+    'video',
+    'workspaces',
+  ])
 })
 afterEach(async () => {
   vi.unstubAllGlobals()
@@ -38,8 +53,8 @@ afterEach(async () => {
 
 const audio = Buffer.from('voice recording bytes').toString('base64')
 
-async function fixture(seedMain = true) {
-  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+async function fixture({ seedMain = true, advanceClock = true } = {}) {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: advanceClock })
   const home = await temp('ultimate-side-chat-')
   await mkdir(join(home, '.ultimate'), { recursive: true })
   await writeFile(
@@ -350,7 +365,7 @@ const userParts = (message: Message | undefined) =>
   message?.role === 'user' && typeof message.content !== 'string' ? message.content : []
 
 it('forks @ultimate once per session, hears the newest recording and keeps history as text', async () => {
-  const f = await fixture()
+  const f = await fixture({ advanceClock: false })
   const recorded = await f.action('record', { audio, mimeType: 'audio/webm' })
   const kept = recorded.data.result.audio as string
   const first = await f.turn({ key: 'one', text: '', audio: kept, seconds: 2 })
@@ -381,20 +396,20 @@ it('forks @ultimate once per session, hears the newest recording and keeps histo
   const second = await f.turn({ key: 'two', text: 'typed follow-up' })
   expect(second.id).toBe(first.id)
   const later = f.requests.at(-1)!
+  const users = later.messages.filter((message) => message.role === 'user')
+  expect(users.at(-2)!.timestamp).toBe(users.at(-1)!.timestamp)
   const audioParts = later.messages.flatMap((message) =>
     userParts(message).filter(
       (part) => part.type === 'image' && part.mimeType.startsWith('audio/'),
     ),
   )
   expect(audioParts).toEqual([])
-  expect(JSON.stringify(later.messages)).toContain(
+  expect(JSON.stringify(users.at(-2))).toContain(
     'by voice (their recording follows): what about the sidebar',
   )
+  expect(JSON.stringify(users.at(-1))).toContain('The user, typed: typed follow-up')
   expect(
-    later.messages.filter(
-      (message) =>
-        message.role === 'user' && JSON.stringify(message).includes('(no transcript yet)'),
-    ),
+    users.filter((message) => JSON.stringify(message).includes('(no transcript yet)')),
   ).toHaveLength(1)
 
   await f.quiet()
@@ -629,7 +644,7 @@ it('only the side chat fork has ui, and its requests name the page that sent the
 })
 
 it('status reports no forkable turn when the only assistant entry is a tool call', async () => {
-  const f = await fixture(false)
+  const f = await fixture({ seedMain: false })
   const source = (await f.server.harness.conversation(f.main, context))!
   const input = await source.submit(
     { type: 'input', content: 'CALL {"name":"pause_first_turn","args":{}}' },
