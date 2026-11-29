@@ -495,7 +495,7 @@ export function supervisor(
       const sub = (await tx.doc(Automations)).automations[id]
       if (!sub || (run && sub.script!.pid !== run.child.pid)) return
       const done = sub.script!.once && sub.script!.state === 'done'
-      const stopped = !!run?.stopped || reloadStableProcessState.closing
+      const stopped = !!run?.stopped || !!run?.afterFire || reloadStableProcessState.closing
       if (!stopped && sub.script!.state !== 'running' && !done) return
       const said = run?.done
       const cleanRecurringExit =

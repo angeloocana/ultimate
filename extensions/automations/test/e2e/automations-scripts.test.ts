@@ -1015,7 +1015,8 @@ it('resets a script when an update changes its ask or once: re-enabled, no old f
 
   await writeRun(folder(sub.id), 'exit 1')
   await invoke('resume', { id: sub.id })
-  await until(async () => (await get(sub.id)).script!.failures === 1)
+  await until(async () => (await entries(watcher, 'automations.failed')).length === 1)
+  expect((await get(sub.id)).script!.failures).toBe(1)
   expect(await update({ ask: 'Watch branch 2' }, 'Ask: Watch branch 2')).toMatchObject({
     enabled: true,
     script: { state: 'writing', ask: 'Watch branch 2' },
@@ -1039,8 +1040,12 @@ it('resets a script when an update changes its ask or once: re-enabled, no old f
     (await entries(caller.id, 'automations.fired')).map((e) => (e.data as { text: string }).text),
   ).toEqual(['branch 2', 'branch 3'])
 
-  await writeRun(folder(sub.id), "trap 'exit 0' TERM; echo ready; while :; do sleep 1; done")
+  await writeRun(folder(sub.id), 'exec sleep 60')
   const running = (await invoke('resume', { id: sub.id })) as Automation
+  expect(running).toMatchObject({
+    enabled: true,
+    script: { state: 'running', pid: expect.any(Number) },
+  })
   const switched = await update({ once: false }, 'Mode: recurring')
   expect(switched).toMatchObject({ enabled: true, script: { state: 'writing', once: false } })
   expect(switched.script!.pid).toBeUndefined()
