@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createWeb, webFacets } from '../server/web.ts'
 import type { WebBuildRequest } from '../server/web-build.ts'
-import { until } from './helpers.ts'
+import * as jsonFile from '../lib/json-file.ts'
+import { temp, until } from './helpers.ts'
 
 const build = vi.hoisted(() => vi.fn<typeof import('../lib/exec.ts').exec>())
 vi.mock('../lib/exec.ts', async (original) => ({
@@ -162,6 +163,56 @@ test('rebuilds when the settings a build read go back to the published set befor
     expect(manifest.facets).toEqual(publishedFacets)
   } finally {
     finish?.()
+    await web.close()
+  }
+})
+
+test('keeps the published bundle if the core is held during the manifest write', async () => {
+  const root = await temp('ultimate-web-hold-')
+  const home = join(root, 'state')
+  const manifest = join(home, 'web/manifest.json')
+  let held = false
+  let html = '<head></head>current'
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), html)
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
+    return { stdout: '', stderr: '' }
+  })
+  const web = await createWeb({
+    ultimateRoot: root,
+    projectRoot: root,
+    userHome: join(root, 'user'),
+    home,
+    watch: () => () => {},
+    before: async () => {},
+    held: () => held,
+    pages: () => 1,
+    changed: () => {},
+    notice: (message) => expect.fail(message),
+  })
+  const write = jsonFile.writeTextAtomically
+  const publish = vi.spyOn(jsonFile, 'writeTextAtomically')
+  try {
+    await web.rebuild()
+    const current = web.info().id
+    const persisted = await readFile(manifest, 'utf8')
+    expect(current).toBe(JSON.parse(persisted).id)
+
+    publish.mockImplementationOnce(async (...args) => {
+      const writing = write(...args)
+      held = true
+      await writing
+    })
+    html = '<head></head>next'
+    await web.rebuild()
+
+    expect(held).toBe(true)
+    expect(web.info().id).toBe(current)
+    expect(await readFile(manifest, 'utf8')).toBe(persisted)
+  } finally {
+    publish.mockRestore()
     await web.close()
   }
 })

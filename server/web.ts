@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs'
+import { createReadStream, renameSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
@@ -97,7 +97,8 @@ export async function createWeb(options: {
   ]
   const webRoot = join(ultimateRoot, 'web')
   const always = [join(ultimateRoot, 'vite.config.ts'), join(ultimateRoot, 'pnpm-lock.yaml')]
-  let manifest = await readFile(join(folder, 'manifest.json'), 'utf8').then(
+  const manifestFile = join(folder, 'manifest.json')
+  let manifest = await readFile(manifestFile, 'utf8').then(
     (text) => {
       try {
         return JSON.parse(text) as Manifest
@@ -109,7 +110,6 @@ export async function createWeb(options: {
   )
   let inputs = new Set(manifest?.inputs)
   let brokenRoots = manifest?.broken ?? []
-  const retired = new Map(Object.entries(manifest?.retired ?? {}))
   let stale = !manifest || !(await fresh(manifest))
   let identity = await appIdentity(projectRoot, userHome)
   let building: Promise<void> | undefined
@@ -263,14 +263,24 @@ export async function createWeb(options: {
       stale = true
       return
     }
-    const switched = manifest?.id !== id
-    if (manifest && switched) retired.set(manifest.id, Date.now())
+    const retired = new Map(Object.entries(manifest?.retired ?? {}))
+    if (manifest && manifest.id !== id) retired.set(manifest.id, Date.now())
     retired.delete(id)
     for (const [old, since] of retired)
       if (Date.now() - since > replacedBundleGracePeriodMs) retired.delete(old)
     next.retired = Object.fromEntries(retired)
-    await writeTextAtomically(join(folder, 'manifest.json'), JSON.stringify(next))
-    manifest = next
+    const stagedManifest = join(folder, '.manifest.next.json')
+    try {
+      await writeTextAtomically(stagedManifest, JSON.stringify(next))
+      if (options.held()) {
+        stale = true
+        return
+      }
+      renameSync(stagedManifest, manifestFile)
+      manifest = next
+    } finally {
+      await rm(stagedManifest, { force: true })
+    }
     identity = await appIdentity(projectRoot, userHome)
     inputs = new Set(next.inputs)
     brokenRoots = next.broken
@@ -438,7 +448,10 @@ export async function createWeb(options: {
       }
       let found: string | undefined
       if (path !== '/' && path !== '/index.html')
-        for (const id of [bundleForEntireRequest.id, ...retired.keys()]) {
+        for (const id of [
+          bundleForEntireRequest.id,
+          ...Object.keys(bundleForEntireRequest.retired ?? {}),
+        ]) {
           found = await bundled(id, path)
           if (found) break
         }
