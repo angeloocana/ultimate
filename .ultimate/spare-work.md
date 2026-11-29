@@ -25,7 +25,7 @@ file pauses dispatches here.
 - [x] cbe16b82 Reuse `prebuiltWeb.root` for automation script tests that do not edit the source. Keep a private copy for the ledger reload test and separate homes for every fixture.
 - [x] d56155ef Fix the fast test timeouts in conversation summaries, side chat and codemode from the 29 Nov sync landing (`49a4211`).
 - [x] dropped: the source copy costs ~0.4 s of the crash tests' 4.8 s and 9.9 s (#46550); a minimal fixture would save under 1 s.
-- [ ] `test/extension-enablement.test.ts:489` copies the source only to discover built-in extensions; if it never edits the copy, use `prebuiltWeb.root` as `cbe16b82` did. Small.
-- [ ] `extensions/lineage/test/lineage-tally.test.ts:10,70` makes a source copy per test for a faux server that never edits it; try one shared prebuilt root. Small.
+- [x] 061c4016 `test/extension-enablement.test.ts:489` copies the source only to discover built-in extensions; if it never edits the copy, use `prebuiltWeb.root` as `cbe16b82` did. Small.
+- [x] 061c4016 `extensions/lineage/test/lineage-tally.test.ts:10,70` makes a source copy per test for a faux server that never edits it; try one shared prebuilt root. Small.
 - [ ] `test/ultimate.test.ts:43` makes a full source copy for each of 10 tests only to remove `coordinator.md` and write `settings.json`; check whether one copy per file or a project-level overlay keeps them isolated. Assess first.
 - [ ] Profile the top 5 e2e files by wall time under load ~12; report setup cost against required waits before choosing more cuts. Assess first.
