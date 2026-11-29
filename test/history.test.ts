@@ -1,13 +1,25 @@
-import { resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { EntryId } from '@earendil-works/pi-durable'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
-import { attach, fauxServer, temp, until } from './helpers.ts'
+import { attach, fauxServer, sourceCopy, temp, until } from './helpers.ts'
 import type { HistoryResponse } from '../shared/protocol.ts'
 
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
+
+async function fixture() {
+  const userHome = await temp('ultimate-history-')
+  const projectRoot = join(userHome, 'project')
+  await mkdir(projectRoot)
+  return fauxServer({ ultimateRoot, projectRoot, home: join(userHome, 'state'), userHome })
+}
+
 it('streams a long conversation windowed and keeps the replica in step', async () => {
-  const home = await temp('ultimate-history-')
-  const server = await fauxServer({ ultimateRoot: resolve('.'), home, userHome: home })
+  const server = await fixture()
   try {
     const id = server.root.id
     const append = (count: number, from = 0) =>
@@ -62,8 +74,7 @@ it('streams a long conversation windowed and keeps the replica in step', async (
 })
 
 it('bounds a history page from below with after', async () => {
-  const home = await temp('ultimate-history-')
-  const server = await fauxServer({ ultimateRoot: resolve('.'), home, userHome: home })
+  const server = await fixture()
   try {
     const ids = await server.harness.commit(async (tx) => {
       const rows: EntryId[] = []
@@ -105,8 +116,7 @@ it('bounds a history page from below with after', async () => {
 })
 
 it('pages stored fork history exclusively without changing active context', async () => {
-  const home = await temp('ultimate-history-')
-  const server = await fauxServer({ ultimateRoot: resolve('.'), home, userHome: home })
+  const server = await fixture()
   try {
     const ids = await server.harness.commit(async (tx) => {
       const rows: EntryId[] = []
