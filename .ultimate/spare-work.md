@@ -17,6 +17,6 @@ file pauses dispatches here.
 
 - [x] aa3f0911 Leaner tests: cut setup in conversation summaries and both supervisor test files without dropping checks.
 - [x] 96425bad Fix the one-shot restart race behind "resets a script when an update changes its ask or once".
-- [ ] Core-generation gaps from #24384: a web build finishing in the moment the core changes can still go live; a host
-      showing "Core update pending" re-checks core files on every page request. Assess first.
+- [x] 8264bbd6 Recheck the core hold before publishing a web bundle (#24384).
+- [x] dropped: #24384's repeated core hash only affects web requests with a stale or missing bundle (0.8 ms warm p95).
 - [ ] Remove dead exports and test-only re-exports found by #27863 (unused exports, two test-only re-exports). Small.
