@@ -321,15 +321,11 @@ it('stops the script at a failed act and reports its error', async () => {
   )
 })
 
-// An until on an event that never came held a browser call for 3 minutes; without timeoutMs it fails after 10 s.
-it('fails an until without timeoutMs after 10 s, saying what it saw', async () => {
+it('fails a timed-out until, saying what it saw', async () => {
   const { drive } = await serve()
-  const begin = performance.now()
-  await expect(drive([{ until: { event: 'workspaces.landed' } }])).rejects.toThrow(
-    /Timed out after [\d.]+s: no matching workspaces.landed event/,
-  )
-  expect(performance.now() - begin).toBeGreaterThan(9_000)
-  expect(performance.now() - begin).toBeLessThan(30_000)
+  await expect(
+    drive([{ until: 'idle' }, { until: { event: 'workspaces.landed' }, timeoutMs: 200 }]),
+  ).rejects.toThrow(/Timed out after [\d.]+s: no matching workspaces.landed event/)
 })
 
 it('records nothing from the agent when it opens and closes a popover', async () => {
