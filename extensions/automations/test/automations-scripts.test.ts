@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { afterAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -264,4 +264,178 @@ it('lets a project extension read, pause and resume an automation through the se
     needs: ['goal', 'update'],
     wants: ['prs'],
   })
+})
+
+it('creates a project automation in the checkout with a committed manifest', async () => {
+  const root = await temp('ultimate-automations-manifest-')
+  homes.push(root)
+  const definitions = join(root, 'user/.ultimate/agents')
+  await mkdir(definitions, { recursive: true })
+  await writeFile(
+    join(definitions, 'watcher.md'),
+    '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: []\n---\nShort.\n',
+  )
+  const app = await fauxServer({
+    ultimateRoot: resolve('.'),
+    projectRoot: root,
+    userHome: join(root, 'user'),
+    home: join(root, 'state'),
+  })
+  servers.push(app)
+  const caller = await app.harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
+  const invoke = (action: string, args: JsonValue, from?: ConversationId) =>
+    app.extensions.invoke('automations', action, args, new AbortController().signal, from)
+  const list = async () =>
+    ((await invoke('list', null)) as Automation[]).filter((a) => a.scope === 'project')
+  const manifestPath = (slug: string) =>
+    join(root, '.ultimate/automations', slug, 'automation.json')
+  const readManifest = async (slug: string) =>
+    JSON.parse(await readFile(manifestPath(slug), 'utf8'))
+
+  // A create that fails before it has an agent leaves the slug free for the retry.
+  await expect(
+    invoke(
+      'create',
+      { ask: 'Poll ship PRs', name: 'Ship PRs', scope: 'project' },
+      999_999 as ConversationId,
+    ),
+  ).rejects.toThrow('Unknown caller #999999')
+  const sub = (await invoke(
+    'create',
+    {
+      ask: 'Poll ship PRs',
+      name: 'Ship PRs',
+      once: false,
+      scope: 'project',
+      secrets: ['GH_TOKEN'],
+    },
+    caller.id,
+  )) as Automation
+  expect(sub).toMatchObject({
+    id: 'ship-prs',
+    scope: 'project',
+    subscribers: ['@ultimate', caller.id],
+    script: { state: 'writing' },
+  })
+  expect(await readManifest('ship-prs')).toEqual({
+    name: 'Ship PRs',
+    ask: 'Poll ship PRs',
+    once: false,
+    secrets: ['GH_TOKEN'],
+  })
+  // Discovery keeps the created record and its agent.
+  const listed = await list()
+  expect(listed).toMatchObject([
+    { id: 'ship-prs', script: { conversationId: sub.script!.conversationId, state: 'writing' } },
+  ])
+  await expect(
+    invoke('create', { ask: 'Again', name: 'Ship PRs', scope: 'project' }, caller.id),
+  ).rejects.toThrow('Automation ship-prs already exists')
+  // The identical create (as a replay would send it) cannot reset a record that has been used either.
+  await expect(
+    invoke(
+      'create',
+      {
+        ask: 'Poll ship PRs',
+        name: 'Ship PRs',
+        once: false,
+        scope: 'project',
+        secrets: ['GH_TOKEN'],
+      },
+      caller.id,
+    ),
+  ).rejects.toThrow('Automation ship-prs already exists')
+  expect((await list())[0]).toMatchObject({
+    subscribers: ['@ultimate', caller.id],
+    script: { state: 'writing' },
+  })
+
+  const watcher = (await app.harness.conversation(sub.script!.conversationId, context))!
+  const waitForWriting = async (count: number) => {
+    const view = await watcher.watch(context)
+    const received = Promise.withResolvers<void>()
+    const inspect = (value: typeof view.value) => {
+      if (value.entries.filter((e) => e.kind === 'automations.writing').length >= count)
+        received.resolve()
+    }
+    view.start(async (call) => {
+      if (call.kind === 'value') inspect(call.value)
+      else received.reject(call.error)
+    })
+    try {
+      inspect(view.value)
+      await received.promise
+    } finally {
+      await view.stop()
+    }
+  }
+  await waitForWriting(1)
+  await watcher.waitForIdle(context)
+  await invoke('update', {
+    id: sub.id,
+    name: 'Updated',
+    ask: 'Watch merged PRs',
+    once: true,
+    secrets: [],
+    prompt: 'Summarize',
+  })
+  expect(await readManifest('ship-prs')).toEqual({
+    name: 'Updated',
+    ask: 'Watch merged PRs',
+    once: true,
+  })
+  expect((await list()).find((a) => a.id === sub.id)).toMatchObject({
+    name: 'Updated',
+    prompt: 'Summarize',
+    // Regression: discovery applied the new ask first, so the watcher was never sent back to writing.
+    script: { ask: 'Watch merged PRs', once: true, state: 'writing' },
+  })
+  await waitForWriting(2)
+
+  // Two creates racing for one slug: exactly one publishes and takes the record; the other is refused.
+  const racing = await Promise.allSettled(
+    ['Poll A', 'Poll B'].map((ask) =>
+      invoke('create', { ask, name: 'Race', scope: 'project' }, caller.id),
+    ),
+  )
+  expect(racing.map((r) => r.status).toSorted()).toEqual(['fulfilled', 'rejected'])
+  const won = (racing.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<Automation>)
+    .value
+  expect((await readManifest('race')).ask).toBe(won.script!.ask)
+
+  // A discovered, unused record with the same manifest is taken by the create, with its agent: a create that crashed
+  // after publishing its manifest replays to it.
+  await mkdir(dirname(manifestPath('ship-prs-2')), { recursive: true })
+  await writeFile(
+    manifestPath('ship-prs-2'),
+    JSON.stringify({ name: 'Ship PRs', ask: 'Poll ship/* PRs', once: false }),
+  )
+  const discovered = (await list()).find((s) => s.id === 'ship-prs-2')!
+  const adopted = (await invoke(
+    'create',
+    {
+      ask: 'Poll ship/* PRs',
+      name: 'Ship PRs',
+      once: false,
+      scope: 'project',
+      slug: 'ship-prs-2',
+    },
+    caller.id,
+  )) as Automation
+  expect(adopted).toMatchObject({
+    subscribers: ['@ultimate', caller.id],
+    script: { conversationId: discovered.script?.conversationId, state: 'writing' },
+  })
+  // A manifest naming another standing agent wakes it instead, and the record follows an edit.
+  await writeFile(
+    manifestPath('ship-prs-2'),
+    JSON.stringify({ name: 'Ship PRs', ask: 'Poll ship/* PRs', once: false, to: '@reviewer' }),
+  )
+  expect((await list()).find((s) => s.id === 'ship-prs-2')).toMatchObject({
+    subscribers: [caller.id, '@reviewer'],
+    script: { to: '@reviewer' },
+  })
+  await expect(
+    invoke('create', { name: 'Watch', ask: 'x', scope: 'project', slug: 'constructor' }, caller.id),
+  ).rejects.toThrow('not be an object key')
 })
