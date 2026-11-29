@@ -28,15 +28,13 @@ it('triages questions and to-dos together on a phone, with agent and completed t
   server.host.faux!.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall('message', {
-          to: 'user',
+        fauxToolCall('ask', {
           text: 'Choose a color',
           questions: [{ text: 'Which color?', kind: 'text', ref: '1' }],
         }),
       ],
       { stopReason: 'toolUse' },
     ),
-    fauxAssistantMessage('I will wait.'),
   ])
   const branch = (await post(server, '/api/conversations', {})).data.id as ConversationId
   const parent = (await post(server, '/api/conversations', {})).data.id as ConversationId
