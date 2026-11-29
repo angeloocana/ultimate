@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { InboxDoc, LiveDoc } from '@earendil-works/pi-durable'
 import { Messages } from '../../../messages/api.ts'
-import { launchHandshake, Automations } from '../../server.ts'
+import { Automations } from '../../server.ts'
 import { Done, Exited } from '../../refs.ts'
 import type { Automation, AutomationListItem } from '../../types.shared.ts'
 import { prepareChapterRequest } from '../../../../lib/chapters.ts'
@@ -829,36 +829,6 @@ it.each(['pause', 'delete'])(
     })
     expect(saved).toEqual(action === 'delete' ? undefined : stopped)
     expect(saved?.script?.pid).toBeUndefined()
-  },
-)
-
-it.each([false, true])(
-  'launch handshake go=%s: EOF aborts; exec keeps the pid and gives the script empty stdin',
-  async (go) => {
-    const root = await temp('ultimate-automation-handshake-')
-    await writeRun(
-      root,
-      'echo "$$"; if read -r value; then echo unexpected-input; else echo eof; fi',
-    )
-    const child = spawn('/bin/sh', ['-c', launchHandshake, join(root, 'run')], {
-      detached: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    let output = ''
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      output += chunk
-    })
-    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-      (done, reject) => {
-        child.once('error', reject)
-        child.once('close', (code, signal) => done({ code, signal }))
-      },
-    )
-    child.stdin.end(go ? '\n' : undefined)
-    expect(await exited).toEqual({ code: go ? 0 : 1, signal: null })
-    expect(output).toBe(go ? `${child.pid}\neof\n` : '')
-    expect(() => process.kill(-child.pid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
   },
 )
 

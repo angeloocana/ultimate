@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import {
   groupAlive,
+  handshake,
   runGroup,
   spawnGroup,
   stopGroup,
@@ -47,6 +48,24 @@ it('records the pid and start time before the program runs, and the program keep
     await removeTemp(directory)
   }
 })
+
+it.each([false, true])(
+  'launch handshake go=%s: EOF aborts; exec keeps the pid and gives the script empty stdin',
+  async (go) => {
+    const script = 'echo "$$"; if read -r value; then echo unexpected-input; else echo eof; fi'
+    const child = spawn('/bin/sh', ['-c', handshake, '/bin/sh', '-c', script], {
+      detached: true,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+    let output = ''
+    child.stdout.setEncoding('utf8').on('data', (text: string) => (output += text))
+    const exited = once(child, 'close')
+    child.stdin.end(go ? '\n' : undefined)
+    expect(await exited).toEqual([go ? 0 : 1, null])
+    expect(output).toBe(go ? `${child.pid}\neof\n` : '')
+    expect(() => process.kill(-child.pid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
+  },
+)
 
 it('recognizes a zombie-only group without mistaking Darwin EPERM for a live survivor', async () => {
   // Block the holder's event loop so libuv cannot reap its exited child until this test releases it.

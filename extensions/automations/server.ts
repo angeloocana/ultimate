@@ -66,8 +66,7 @@ import type {
 import { isSlug, STANDING } from './types.shared.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
-export type { Automation, Run } from './types.shared.ts'
-export { launchHandshake } from './supervisor.ts'
+
 type Ledger = { next: number; automations: Record<string, Automation> }
 export const Automations = defineDoc<Ledger>({
   kind: 'ultimate.automations',
