@@ -4,7 +4,7 @@ import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { Metadata } from '../../../../server/metadata.ts'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, inject, it, vi } from 'vitest'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { InboxDoc, LiveDoc } from '@earendil-works/pi-durable'
 import { Messages } from '../../../messages/api.ts'
@@ -22,7 +22,10 @@ afterEach(async () => {
   await app?.close()
 })
 
-async function prepareFixture(localSetup = true) {
+type FixtureOptions = { localSetup?: boolean; privateSource?: boolean }
+
+async function prepareFixture({ localSetup = true, privateSource = false }: FixtureOptions = {}) {
+  const ultimateRoot = privateSource ? resolve('.') : inject('prebuiltWeb').root
   const root = await temp('ultimate-automations-')
   const userHome = join(root, 'user')
   const home = join(root, 'project-state')
@@ -37,16 +40,16 @@ async function prepareFixture(localSetup = true) {
     root,
     userHome,
     home,
-    options: { ultimateRoot: resolve('.'), projectRoot: root, userHome, home, localSetup },
+    options: { ultimateRoot, projectRoot: root, userHome, home, localSetup },
     folder: (id: string) => join(userHome, '.ultimate/automations', basename(home), id),
   }
 }
-async function build(localSetup = true) {
-  const setup = await prepareFixture(localSetup)
+async function build(options?: FixtureOptions) {
+  const setup = await prepareFixture(options)
   return { ...setup, app: await fauxServer(setup.options) }
 }
-async function fixture(localSetup = true) {
-  const built = await build(localSetup)
+async function fixture(options?: FixtureOptions) {
+  const built = await build(options)
   server = built.app
   return built
 }
@@ -490,7 +493,7 @@ it("keeps a later chapter's scripts in their own folder, apart from the first ch
 })
 
 it('keeps listing and supervising scripts after a reload bumps the ledger version', async () => {
-  const { app, folder } = await fixture()
+  const { app, folder } = await fixture({ privateSource: true })
   const sub = await create(app)
   const get = async () =>
     (
@@ -551,7 +554,7 @@ async function list(app: NonNullable<typeof server>) {
 
 it('discovers a committed project automation by slug only in a chosen project, and starts, stops and DONEs it there', async () => {
   // Not chosen as local: the committed folder is ignored and cannot be addressed.
-  const untrusted = await fixture(false)
+  const untrusted = await fixture({ localSetup: false })
   await committed(untrusted.root, 'prs', 'echo FIRE never')
   expect(await list(untrusted.app)).toEqual([])
   await expect(call(untrusted.app, 'resume', 'prs')).rejects.toThrow('Unknown automation: prs')
