@@ -27,3 +27,6 @@ description: Sync upstream into Ultimate's fork, preserve fork features, and val
 4. Once checks pass, use `workspace submit`; the lander handles `main`. Report in 3–5 lines: upstream and submitted
    SHAs, where upstream overlapped fork features and what you verified, Mac/cloud results and cleanup, and whether
    the landing needs a restart.
+5. After the landing (and after any restart), run `~/.ultimate/bin/stale-hosts.sh`. It compares each project host's
+   start time with main's last core commit: a health ping cannot show that a host still runs old code in memory.
+   Restart every `STALE` host, one at a time, and run it again until it exits 0.
