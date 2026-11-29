@@ -23,5 +23,5 @@ file pauses dispatches here.
 - [x] e8d77f81 Remove the duplicate Vite watcher close in `test/server-fixture.ts`; `fauxServer.close()` already closes it. Small.
 - [x] e8d77f81 Move the committed project automation manifest test to the fast suite; it never starts a script. Keep its create, update and retry checks. Small.
 - [x] cbe16b82 Reuse `prebuiltWeb.root` for automation script tests that do not edit the source. Keep a private copy for the ledger reload test and separate homes for every fixture.
-- [ ] Flaky tests from the 29 Nov sync landing (`49a4211`), each failed once in the lander and passed on rerun: `extensions/conversations/test/conversations-summary.test.ts`, `extensions/side-chat/test/side-chat.test.ts`, and `extensions/codemode/test/codemode.test.ts` > "reserves trust and secret writes for the UI while allowing normal actions". These are fast tests, so a flake means a real ordering bug: find and fix each, or delete a test that proves nothing. Small.
+- [x] d56155ef Fix the fast test timeouts in conversation summaries, side chat and codemode from the 29 Nov sync landing (`49a4211`).
 - [ ] Check whether the two supervisor crash tests can use minimal source fixtures instead of copying the full repo. Keep the crash, recovery and request checks. Assess first.
