@@ -24,4 +24,4 @@ file pauses dispatches here.
 - [x] e8d77f81 Move the committed project automation manifest test to the fast suite; it never starts a script. Keep its create, update and retry checks. Small.
 - [x] cbe16b82 Reuse `prebuiltWeb.root` for automation script tests that do not edit the source. Keep a private copy for the ledger reload test and separate homes for every fixture.
 - [x] d56155ef Fix the fast test timeouts in conversation summaries, side chat and codemode from the 29 Nov sync landing (`49a4211`).
-- [ ] Check whether the two supervisor crash tests can use minimal source fixtures instead of copying the full repo. Keep the crash, recovery and request checks. Assess first.
+- [x] dropped: the source copy costs ~0.4 s of the crash tests' 4.8 s and 9.9 s (#46550); a minimal fixture would save under 1 s.
