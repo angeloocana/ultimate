@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, inject, it } from 'vitest'
 import browserExtension from '../../server.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { context } from '../../../../server/harness.ts'
@@ -61,13 +61,15 @@ type Component = { ref: string; label?: string; component: string }
 async function boot() {
   const home = await temp('ultimate-browser-ui-')
   cleanup.push(() => removeTemp(home))
+  const projectRoot = join(home, 'project')
   const folder = join(home, '.ultimate/extensions/digest')
+  await mkdir(projectRoot)
   await mkdir(folder, { recursive: true })
   await writeFile(join(folder, 'digest.solid.tsx'), panel)
   await writeFile(join(folder, 'web.solid.tsx'), web)
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: resolve('.'),
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot,
     userHome: home,
     home: join(home, 'state'),
     port: 0,

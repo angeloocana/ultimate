@@ -56,12 +56,12 @@ const sourced = () => {
   const source = sourceCell.get() ?? standingSource()
   return source === undefined ? {} : { source }
 }
-export function setSideChatSource(source: ConversationId | undefined) {
+export function setSideChatSource(source: ConversationId | undefined, keepOpening?: boolean) {
   if (source === sourceCell.get()) return
   const current = session()
   if (current.id !== undefined || current.voiceSends.size || state().phase === 'recording')
     endLocally('The side chat source changed')
-  if (opening()?.source !== source) setOpening(undefined)
+  if (!(keepOpening ?? opening()?.source === source)) setOpening(undefined)
   sourceCell.set(source)
 }
 

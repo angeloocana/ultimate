@@ -651,11 +651,11 @@ export function SideChatOverlay() {
         priorSource !== from &&
         priorFork !== undefined &&
         current?.[priorSource]?.last?.id === priorFork
-      return { from, fork, ended }
+      return { from, fork, ended, keepOpening: opening()?.source === from }
     },
-    ({ from, fork, ended }) => {
+    ({ from, fork, ended, keepOpening }) => {
       if (ended) composeIn(undefined)
-      setSideChatSource(from)
+      setSideChatSource(from, keepOpening)
       composeIn(fork)
       priorSource = from
       priorFork = fork
