@@ -33,6 +33,7 @@ import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { AutomationsApi, Hold } from './api.ts'
+import { json, required } from './helpers.ts'
 import {
   CreateAction,
   DeleteAction,
@@ -101,14 +102,9 @@ const ReceiptsByToolCallId = defineDoc<Record<string, Partial<Change>>>({
   scope: 'task',
   initial: () => ({}),
 })
-const json = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 function reachesSomeone(a: Automation) {
   if (!a.prompt && !a.subscribers.length)
     throw new Error('At least one of prompt or subscribers is required')
-}
-function required(v: unknown, field: string): string {
-  if (typeof v !== 'string' || !v.trim()) throw new Error(`${field} is required`)
-  return v.trim()
 }
 const SUBSCRIBERS_IN_CALL_ORDER = 'sequential'
 const operations = [

@@ -1,7 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { GitBranch, GitMerge, SquareArrowOutUpRight, Trash2 } from '@lucide/solid'
 import { createMemo, For, Match, Show, Switch } from 'solid-js'
-import type { JSX } from '@solidjs/web'
 import { Message } from '@/components/ai/message.solid.tsx'
 import { Shimmer } from '@/components/ai/shimmer.solid.tsx'
 import {
@@ -30,6 +29,7 @@ import { parseConversationId } from '../../lib/ids.shared.ts'
 import { ConversationTaskChip } from '../conversations/ui.solid.tsx'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
 import type { LandResult } from '../workspaces/types.ts'
+import { Tag } from './definitions.solid.tsx'
 import { openAgentSource, RunName } from './run-name.solid.tsx'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -37,19 +37,6 @@ const workspaceLabels = { preparing: 'Setting up…', failed: 'Setup failed', re
 
 function BusyDot() {
   return <span class="size-1.5 shrink-0 animate-pulse-dot rounded-full bg-brand" />
-}
-
-function Tag(props: { children: JSX.Element; class?: string }) {
-  return (
-    <span
-      class={cn(
-        'shrink-0 rounded-sm border border-border/80 px-1 text-[10px] leading-4 text-muted-foreground',
-        props.class,
-      )}
-    >
-      {props.children}
-    </span>
-  )
 }
 
 function IsolateBadge(props: { childId?: ConversationId }) {

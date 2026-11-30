@@ -28,6 +28,7 @@ import { readSecret, validateName } from '../../lib/secrets.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
+import { json, required } from './helpers.ts'
 import { Done, Escalated, Exited, Started } from './refs.ts'
 import { describeSchedule } from './schedule.ts'
 import type { Automations as Ledger } from './server.ts'
@@ -57,11 +58,6 @@ const owner = {
 const terminal = {
   status: 'terminal' as const,
   outcome: { status: 'completed' as const, result: null },
-}
-const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-function required(value: unknown, name: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`)
-  return value.trim()
 }
 function validId(value: unknown): string {
   const id = required(value, 'id')
