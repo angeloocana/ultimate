@@ -692,7 +692,7 @@ it('a subagent or a root has no side chat; a branch fork hands off to a standing
     )
   }
   const branch = await secondSource(f, 'A branch')
-  await f.turn({
+  const { id } = await f.turn({
     source: branch.source,
     key: 'named',
     text: `CALL ${JSON.stringify({
@@ -700,9 +700,19 @@ it('a subagent or a root has no side chat; a branch fork hands off to a standing
       args: { to: '@ultimate', title: 'Ask', outcome: 'O', instruction: 'I' },
     })}`,
   })
-  expect(JSON.stringify(f.requests.at(-1)!.messages.at(-1))).toContain('Sent to @ultimate.')
-  const main = await (await harness.conversation(f.main, context))!.context(context)
-  expect(main.entries.some((entry) => entry.kind === 'side-chat.handoff')).toBe(true)
+  const fork = (await harness.conversation(id, context))!
+  const result = (await fork.context(context)).entries.findLast(
+    (entry) => entry.kind === 'pi.tool-result',
+  )
+  expect(result?.model?.[0]).toMatchObject({
+    role: 'toolResult',
+    toolName: 'side_chat_handoff',
+    content: [{ type: 'text', text: 'Sent to @ultimate.' }],
+  })
+  const main = (await harness.conversation(f.main, context))!
+  await until(async () =>
+    (await main.context(context)).entries.some((entry) => entry.kind === 'side-chat.handoff'),
+  )
   expect((await branch.entries()).some((entry) => entry.kind === 'side-chat.handoff')).toBe(false)
 })
 
