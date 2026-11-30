@@ -1,6 +1,9 @@
-import { expect, it } from 'vitest'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
 import * as update from '../server.ts'
 import { needsRestart } from '../../../lib/layers.ts'
+import { createTestExtensionHost, removeTemp, temp } from '../../../test/helpers.ts'
 
 it('asks for a restart after a landing that changes the core, the lockfile or a patch', () => {
   expect(needsRestart(['extensions/a.ts', 'server/main.ts'])).toBe(true)
@@ -53,4 +56,41 @@ it('restarts once when facets fail to load while the core is stale, never while 
   current.listener('claude-code')
   await current.settled()
   expect(current.restarts).toHaveLength(0)
+})
+
+it('reports a corrupt restart cooldown without restarting or replacing it', async () => {
+  const home = await temp('ultimate-update-cooldown-')
+  const file = join(home, 'update-auto-restart.json')
+  const corrupt = '{}'
+  const notice = Promise.withResolvers<string>()
+  const restart = vi.fn<() => Promise<string>>(async () => 'refused')
+  let loadError!: (name: string, error: string) => void
+  let close!: () => Promise<void>
+  try {
+    await writeFile(file, corrupt)
+    update.default(
+      createTestExtensionHost({
+        home,
+        coreChanged: () => true,
+        onLoadError: (callback) => (loadError = callback),
+        onClose: (callback) => (close = callback),
+        onOpen: () => {},
+        onBeforeLoad: () => {},
+        react: () => {},
+        resource: (_key, create) => create(),
+        need: () => ({}),
+        want: () => undefined,
+        implement: () => {},
+        restart,
+        notice: notice.resolve,
+      }),
+    )
+    loadError('claude-code', 'failed to load')
+    expect(await notice.promise).toContain('update-auto-restart.json')
+    expect(restart).not.toHaveBeenCalled()
+    expect(await readFile(file, 'utf8')).toBe(corrupt)
+  } finally {
+    await close?.()
+    await removeTemp(home)
+  }
 })

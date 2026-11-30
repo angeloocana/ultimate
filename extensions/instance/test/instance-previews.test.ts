@@ -6,15 +6,15 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve as resolvePath } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import instance, {
   linkHome,
   previewEnv,
   previewWorkspace,
+  readStopped,
   remember,
   seedUserHome,
-  stopped,
 } from '../server.ts'
 import { saveDefinition } from '../../../lib/agents.ts'
 import { writeFamilies } from '../../../lib/families-settings.ts'
@@ -31,6 +31,7 @@ function hostOver(home: string) {
   const resources = new Map<string, unknown>()
   return {
     home,
+    notice: vi.fn<(message: string) => void>(),
     resource: <T>(key: string, create: () => T) => {
       if (!resources.has(key)) resources.set(key, create())
       return resources.get(key) as T
@@ -252,7 +253,7 @@ it('keeps a preview tracked and allows retry when stop cannot clean its home', a
     storage.exec('BEGIN EXCLUSIVE')
     await expect(stop()).rejects.toThrow('not cleaned')
     expect(existsSync(item.home)).toBe(true)
-    expect(stopped(host).size).toBe(0)
+    expect(await readStopped(join(home, 'previews.json'))).toEqual([])
     expect((await logs()).output).toEqual([{ type: 'text', text: '"preview output"' }])
   } finally {
     storage.close()
@@ -261,18 +262,17 @@ it('keeps a preview tracked and allows retry when stop cannot clean its home', a
   expect(await stop()).toEqual([item.id])
   expect(existsSync(item.home)).toBe(false)
   expect((await logs()).isError).toBe(true)
-  expect([...stopped(hostOver(home)).values()]).toEqual([preview(40000)])
+  expect(await readStopped(join(home, 'previews.json'))).toEqual([preview(40000)])
 })
 
 it('remembers stopped previews across restarts, one per port, the last 50', async () => {
   const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
   homes.push(home)
-  const before = hostOver(home)
-  for (let port = 40000; port < 40052; port++) remember(before, preview(port))
-  remember(before, preview(40051, 7))
+  const host = hostOver(home)
+  await Promise.all(Array.from({ length: 52 }, (_, i) => remember(host, preview(40000 + i))))
+  await remember(host, preview(40051, 7))
 
-  const after = hostOver(home)
-  const kept = [...stopped(after).values()]
+  const kept = await readStopped(join(home, 'previews.json'))
   expect(kept).toHaveLength(50)
   expect(kept[0].url).toBe('http://127.0.0.1:40002')
   expect(kept.filter((item) => item.url.endsWith(':40051'))).toEqual([preview(40051, 7)])
@@ -282,7 +282,21 @@ it('remembers stopped previews across restarts, one per port, the last 50', asyn
 it('starts with no stopped previews in a fresh home', async () => {
   const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
   homes.push(home)
-  expect(stopped(hostOver(home)).size).toBe(0)
+  expect(await readStopped(join(home, 'previews.json'))).toEqual([])
+})
+
+it('reports a truncated preview list without replacing it when another preview stops', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
+  homes.push(home)
+  const file = join(home, 'previews.json')
+  const truncated = `[${JSON.stringify(preview(40000))},`
+  await writeFile(file, truncated)
+  const host = hostOver(home)
+
+  await remember(host, preview(40001))
+
+  expect(await readFile(file, 'utf8')).toBe(truncated)
+  expect(host.notice).toHaveBeenCalledWith(expect.stringContaining('previews.json'))
 })
 
 it('keeps a link on the preview origin even when its path starts with //', () => {

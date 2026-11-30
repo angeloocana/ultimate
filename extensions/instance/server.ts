@@ -1,5 +1,5 @@
 import type { ConversationId, ToolExecutionApi, JsonObject } from '@earendil-works/pi-durable'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import {
   cp,
   lstat,
@@ -31,6 +31,8 @@ import type { WorkspaceService } from '../workspaces/api.ts'
 import { cleanPreview, makeOwnerWritable, sweepPreviews } from './cleanup.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { git, isolatable } from '../../lib/git.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
+import { readJson, updateJson } from '../../lib/json-file.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import {
@@ -233,12 +235,12 @@ const info = ({ id, url, home, pid, conversationId }: Instance) => ({
   conversationId,
 })
 const live = (item: Instance) => item.child.exitCode === null && item.child.signalCode === null
-function running(host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home'>) {
+function running(host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home' | 'notice'>) {
   const instances: Map<string, Instance> = host.resource('instance', () => {
     host.onClose(async () => {
       const served = [...instances.values()].filter((item) => item.url)
       await Promise.all([...instances.keys()].map((id) => stop(instances, id)))
-      for (const item of served) remember(host, item)
+      for (const item of served) await remember(host, item)
     })
     return new Map<string, Instance>()
   })
@@ -259,27 +261,37 @@ const listed = ({
 })
 type Listed = ReturnType<typeof listed>
 const portOf = (url: string) => new URL(url).port
-export const stopped = (host: Pick<ExtensionHost, 'resource' | 'home'>) =>
-  host.resource('instance.stopped', () => {
-    const byPort = new Map<string, Listed>()
-    try {
-      const saved = JSON.parse(readFileSync(join(host.home, 'previews.json'), 'utf8')) as Listed[]
-      for (const item of saved) byPort.set(portOf(item.url), item)
-    } catch (error) {
-      meansNone(error)
-    }
-    return byPort
-  })
-export function remember(
-  host: Pick<ExtensionHost, 'resource' | 'home'>,
+const stoppedPath = (home: string) => join(home, 'previews.json')
+const isListed = (item: unknown): item is Listed =>
+  isObject(item) &&
+  typeof item.id === 'string' &&
+  typeof item.url === 'string' &&
+  URL.canParse(item.url) &&
+  isPositiveSafeInteger(item.conversationId)
+
+export async function readStopped(path: string): Promise<Listed[]> {
+  const saved = await readJson<unknown>(path, [])
+  if (!Array.isArray(saved) || !saved.every(isListed))
+    throw new Error(`Invalid stopped previews in ${path}`)
+  return saved
+}
+
+export async function remember(
+  host: Pick<ExtensionHost, 'home' | 'notice'>,
   item: Pick<Instance, 'id' | 'url' | 'conversationId'>,
 ) {
   if (item.conversationId === undefined) return
-  const byPort = stopped(host)
-  byPort.delete(portOf(item.url))
-  byPort.set(portOf(item.url), listed({ ...item, conversationId: item.conversationId }))
-  for (const port of [...byPort.keys()].slice(0, -50)) byPort.delete(port)
-  writeFileSync(join(host.home, 'previews.json'), JSON.stringify([...byPort.values()]))
+  const entry = listed({ ...item, conversationId: item.conversationId })
+  const port = portOf(entry.url)
+  const path = stoppedPath(host.home)
+  try {
+    await updateJson(path, readStopped, (saved) => {
+      const others = saved.filter((preview) => portOf(preview.url) !== port)
+      saved.splice(0, saved.length, ...others.slice(-49), entry)
+    })
+  } catch (error) {
+    host.notice(`Could not save stopped previews to ${path}: ${String(error)}`)
+  }
 }
 function stop(instances: Map<string, Instance>, id: string) {
   const instance = instances.get(id)
@@ -330,17 +342,21 @@ async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome'>) {
 
 export const actions: Record<string, ExtensionAction> = {
   list: implementAction(ListAction, async (_args, { host }) => {
-    const addresses = await tailnet(host)
+    const [addresses, saved] = await Promise.all([
+      tailnet(host),
+      readStopped(stoppedPath(host.home)),
+    ])
+    const instances = [...running(host).values()]
     return [
-      ...[...running(host).values()]
+      ...instances
         .filter((item) => item.url && item.conversationId !== undefined)
         .map((item) => ({
           ...listed({ ...item, conversationId: item.conversationId! }),
           running: live(item),
           ...(live(item) && addresses.has(item.pid) && { tailnet: addresses.get(item.pid) }),
         })),
-      ...[...stopped(host).values()]
-        .filter((item) => ![...running(host).values()].some((run) => run.url === item.url))
+      ...saved
+        .filter((item) => !instances.some((run) => run.url === item.url))
         .map((item) => ({ ...item, running: false })),
     ]
   }),
@@ -610,7 +626,7 @@ export default function instanceExtension(
       for (const item of instances.values()) {
         if (item.conversationId === undefined || !concluded.has(item.conversationId)) continue
         await stop(instances, item.id)
-        if (item.url) remember(host, item)
+        if (item.url) await remember(host, item)
         ended.push(item.id)
       }
       return ended
@@ -650,7 +666,7 @@ export default function instanceExtension(
             else if (args.action === 'stop') {
               const item = instances.get(args.id ?? '')
               await stop(instances, args.id ?? '')
-              if (item?.url) remember(host, item)
+              if (item?.url) await remember(host, item)
               result = { stopped: args.id }
             } else if (args.action === 'logs') {
               const item = instances.get(args.id ?? '')

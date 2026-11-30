@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
-import { realpath } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
@@ -14,6 +13,9 @@ import { compareUrl } from '../../lib/compare.shared.ts'
 import { exec } from '../../lib/exec.ts'
 import { fastForward, Refusal } from '../../lib/fast-forward.ts'
 import type { Git } from '../../lib/fast-forward.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
+import { readJson, writeJson } from '../../lib/json-file.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { githubRepo } from '../../lib/project-identity.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { SubagentsApi } from '../subagents/api.ts'
@@ -208,12 +210,14 @@ export default function update(host: ExtensionHost) {
     restart: () => host.restart(async () => {}),
     notice: (message) => host.notice(message),
     last: {
-      read: () =>
-        readFile(lastFile, 'utf8').then(
-          (text) => (JSON.parse(text) as { at: number }).at,
-          () => undefined,
-        ),
-      write: (at) => writeFile(lastFile, JSON.stringify({ at })),
+      read: async () => {
+        const saved = await readJson<unknown>(lastFile, undefined)
+        if (saved === undefined) return undefined
+        if (!isObject(saved) || !isPositiveSafeInteger(saved.at))
+          throw new Error(`Invalid restart timestamp in ${lastFile}`)
+        return saved.at
+      },
+      write: (at) => writeJson(lastFile, { at }),
     },
     pending,
   })
