@@ -1,12 +1,18 @@
-import { resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
 import { EventFeed } from '../server/events.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import { UiState } from '../shared/ui-state.ts'
 import { SOURCE_HEADER } from '../shared/protocol.ts'
-import { fauxServer, removeTemp, temp } from './helpers.ts'
+import { fauxServer, removeTemp, sourceCopy, temp } from './helpers.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -19,11 +25,13 @@ async function serve(home?: string) {
     cleanup.push(() => removeTemp(made))
     home = made
   }
+  const projectRoot = join(home, 'project')
+  await mkdir(projectRoot, { recursive: true })
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: home,
-    userHome: home,
-    home: `${home}/state`,
+    ultimateRoot,
+    projectRoot,
+    userHome: join(home, 'user'),
+    home: join(home, 'state'),
     port: 0,
   })
   let open = true
