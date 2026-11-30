@@ -100,13 +100,19 @@ it('marks the sentence the player speaks across the reply’s messages, by its p
   expect(highlights.get('read-aloud')!.values().next().value!.startContainer.isConnected).toBe(true)
 
   hits.text = 'Three follows.'
-  document.querySelector('strong')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  expect(play).toHaveBeenCalledWith(2)
+  const target = document.querySelector('strong')!
+  const clickAt = (clientY: number) =>
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY }))
+  clickAt(10)
+  clickAt(22)
+  expect(play.mock.calls).toEqual([[2], [2]])
+  clickAt(30)
+  expect(play).toHaveBeenCalledTimes(2)
 
   speech.stop()
   expect(spoken()).toEqual([])
-  document.querySelector('strong')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  expect(play).toHaveBeenCalledTimes(1)
+  clickAt(10)
+  expect(play).toHaveBeenCalledTimes(2)
 })
 
 it('a repeated sentence spoken after its twin was muted marks its own place', () => {

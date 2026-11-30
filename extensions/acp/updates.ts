@@ -5,6 +5,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { SessionDoc, TurnDoc } from './refs.ts'
 import type { AcpSession, ConfigOption, LiveTool, LiveTurn } from './refs.ts'
 import { fileLinksAsPaths, mergeToolUpdate, toolCall, toolResult } from './tools.ts'
+import { record } from './json.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const agentName = 'Antigravity'
@@ -28,10 +29,6 @@ export const Turn = defineDoc<LiveTurn>({
 })
 
 export const str = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
-export const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
 
 function choices(raw: unknown): ConfigOption['options'] {
   return Array.isArray(raw)

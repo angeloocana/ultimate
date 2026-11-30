@@ -1,5 +1,4 @@
-import { CalendarClock, ChevronRight, Radar, Zap } from '@lucide/solid'
-import { Dynamic } from '@solidjs/web'
+import { ChevronRight } from '@lucide/solid'
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import {
   Collapsible,
@@ -22,7 +21,6 @@ import {
   active,
   attention,
   countdown,
-  automationKind,
   dotStatus,
   lookOf,
   looks,
@@ -32,6 +30,7 @@ import {
 import type { Look } from './looks.web.ts'
 import { openAutomation, openAutomationsPanel } from './navigation.web.ts'
 import { useAutomations } from './live.solid.tsx'
+import { KindIcon } from './parts.solid.tsx'
 import type { Automation } from './refs.ts'
 
 const FIRST = 5
@@ -139,7 +138,7 @@ function Row(props: { automation: Automation; now: number }) {
       <span class="min-w-0 flex-1 truncate text-[12.5px] text-foreground/85">
         {props.automation.name}
       </span>
-      <KindIcon automation={props.automation} />
+      <KindIcon automation={props.automation} class="size-2.5 shrink-0 text-muted-foreground/50" />
       <span
         class={cn(
           'shrink-0 font-mono text-[10px] tabular-nums',
@@ -168,18 +167,5 @@ function Dot(props: { look: Look }) {
     >
       <title>{appearance().word}</title>
     </svg>
-  )
-}
-
-const kindIcons = { event: Zap, context: Zap, script: Radar, schedule: CalendarClock }
-
-function KindIcon(props: { automation: Automation }) {
-  const kind = createMemo(() => automationKind(props.automation))
-  return (
-    <Dynamic
-      component={kindIcons[kind()]}
-      aria-label={kind()}
-      class="size-2.5 shrink-0 text-muted-foreground/50"
-    />
   )
 }

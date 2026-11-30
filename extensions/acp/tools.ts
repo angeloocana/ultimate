@@ -1,11 +1,8 @@
 import type { ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { createPatch } from 'diff'
+import { record } from './json.ts'
 
-const record = (value: unknown) =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
 const str = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 type Diff = { path: string; oldText: string; newText: string }
