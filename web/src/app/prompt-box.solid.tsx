@@ -427,39 +427,42 @@ export function PromptBox(props: PromptBoxProps) {
     <div class={cn('grid', minimal() && 'min-w-48 flex-1')}>
       {textarea()}
       <Show when={heard()}>
-        {(words) => (
-          <div
-            aria-hidden="true"
-            class={cn(
-              'pointer-events-none [grid-area:1/1] overflow-hidden font-sans leading-relaxed break-words whitespace-pre-wrap',
-              minimal()
-                ? 'max-h-60 px-3 py-1.5 text-[13px]'
-                : 'max-h-80 px-3.5 pt-3 pb-1 text-[14px]',
-            )}
-            data-ui="prompt-heard"
-            ref={(element) => {
-              const follow = () => {
-                element.scrollTop =
-                  editor && editor.scrollHeight > editor.clientHeight
-                    ? editor.scrollTop
-                    : element.scrollHeight
-              }
-              createEffect(() => [text(), words().text, words().pending], follow)
-              onSettled(() => {
-                editor?.addEventListener('scroll', follow)
-                return () => editor?.removeEventListener('scroll', follow)
-              })
-            }}
-          >
-            <span>{text()}</span>
-            <span class="text-muted-foreground/70">
-              {`${text() && !/\s$/.test(text()) && words().text ? ' ' : ''}${words().text}`}
-            </span>
-            <Show when={words().pending}>
-              <LoaderCircle class="ml-1 inline size-3 align-[-1px] text-muted-foreground motion-safe:animate-spin" />
-            </Show>
-          </div>
-        )}
+        {(words) => {
+          let element!: HTMLDivElement
+          const follow = () => {
+            element.scrollTop =
+              editor && editor.scrollHeight > editor.clientHeight
+                ? editor.scrollTop
+                : element.scrollHeight
+          }
+          createEffect(() => [text(), words().text, words().pending], follow)
+          onSettled(() => {
+            const field = editor
+            field?.addEventListener('scroll', follow)
+            return () => field?.removeEventListener('scroll', follow)
+          })
+          return (
+            <div
+              aria-hidden="true"
+              class={cn(
+                'pointer-events-none [grid-area:1/1] overflow-hidden font-sans leading-relaxed break-words whitespace-pre-wrap',
+                minimal()
+                  ? 'max-h-60 px-3 py-1.5 text-[13px]'
+                  : 'max-h-80 px-3.5 pt-3 pb-1 text-[14px]',
+              )}
+              data-ui="prompt-heard"
+              ref={element}
+            >
+              <span>{text()}</span>
+              <span class="text-muted-foreground/70">
+                {`${text() && !/\s$/.test(text()) && words().text ? ' ' : ''}${words().text}`}
+              </span>
+              <Show when={words().pending}>
+                <LoaderCircle class="ml-1 inline size-3 align-[-1px] text-muted-foreground motion-safe:animate-spin" />
+              </Show>
+            </div>
+          )
+        }}
       </Show>
     </div>
   )

@@ -8,7 +8,7 @@ import {
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { arr, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { PageAgentPages } from './api.ts'
@@ -36,9 +36,6 @@ const Answered = defineSignal({
 })
 
 export const userActions = ['claim', 'answer']
-
-const unwrap = <T extends object>(args: unknown) =>
-  (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Partial<T>
 
 export const actions = {
   claim: implementAction(ClaimAction, async (args, { host }) => {

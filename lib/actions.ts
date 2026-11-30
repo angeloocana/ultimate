@@ -12,6 +12,9 @@ type TypedAction<Args, Result, Returned, Ctx> = ((args: JsonValue, ctx: Ctx) => 
   readonly ref: ActionRef<Args, Result>
 }
 
+export const unwrap = <T extends object>(args: unknown) =>
+  (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Partial<T>
+
 export function implementAction<
   Args,
   Result,

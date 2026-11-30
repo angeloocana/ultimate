@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { defineExtension } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { openaiSecretOrNonOAuthKey } from '../../lib/openai.ts'
 import { secretsAuthContext } from '../../lib/secrets.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -110,9 +110,6 @@ function wav(pcm: Buffer) {
   header.writeUInt32LE(pcm.length, 40)
   return Buffer.concat([header, pcm])
 }
-
-const unwrap = <T extends object>(args: unknown) =>
-  (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Partial<T>
 
 export default function readAloud(host: ExtensionHost) {
   host.need(ConversationsApi)

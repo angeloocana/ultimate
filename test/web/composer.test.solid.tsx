@@ -551,6 +551,51 @@ it('dictation fills the box it was pressed in and lights only that box’s hairl
   await registry.setLoaders({})
 })
 
+it('shows the newest heard words when only the preview overflows', async ({ onTestFinished }) => {
+  let words = 'first words'
+  await registry.setLoaders({
+    '/extensions/dictate/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(Dictation, (props) => (
+            <Button onClick={() => props.preview({ text: words, pending: true })}>
+              Preview heard words
+            </Button>
+          )),
+        ],
+      },
+    }),
+  })
+  onTestFinished(() => registry.setLoaders({}))
+  await show(24)
+  fillComposer(24, 'short draft')
+  const container = renderSolid(() => <Composer />)
+  const preview = () => act([{ ref: 'Preview heard words', action: 'press' }])
+  expect(await preview()).toMatchObject({ ok: true })
+
+  const editor = container.querySelector('textarea')!
+  const overlay = container.querySelector<HTMLElement>('[data-ui="prompt-heard"]')!
+  Object.defineProperties(editor, { clientHeight: { value: 32 }, scrollHeight: { value: 32 } })
+  let top = 0
+  Object.defineProperties(overlay, {
+    clientHeight: { value: 320 },
+    scrollHeight: { value: 480 },
+    scrollTop: {
+      get: () => top,
+      set: (value: number) => {
+        top = Math.min(value, overlay.scrollHeight - overlay.clientHeight)
+      },
+    },
+  })
+
+  words += ` ${'more heard words '.repeat(100)}newest words`
+  expect(await preview()).toMatchObject({ ok: true })
+  expect(overlay.textContent).toMatch(/newest words$/)
+  expect(overlay.scrollTop + overlay.clientHeight).toBe(overlay.scrollHeight)
+  expect(editor.scrollTop).toBe(0)
+  expect(editor.value).toBe('short draft')
+})
+
 it('a transcript that arrives after the box switched drafts lands in the draft it was dictated for', async () => {
   let later: ((text: string) => void) | undefined
   await registry.setLoaders({
