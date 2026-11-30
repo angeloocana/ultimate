@@ -10,7 +10,7 @@ import type { Message } from '@earendil-works/pi-ai'
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { isInput } from '../../lib/entries.shared.ts'
+import { isInput, messageTextBlocks } from '../../lib/entries.shared.ts'
 import { ClassifyApi } from '../classify/api.ts'
 import type { ClassifyQuestion } from '../classify/api.ts'
 import { ContextUsageDoc } from '../conversations/api.ts'
@@ -69,13 +69,7 @@ const queryQuestion = (memories: Record<string, MemoryItem>) =>
 
 const textOf = (entry: EntryRecord) =>
   (entry.model ?? [])
-    .flatMap((message) =>
-      message.role !== 'user'
-        ? []
-        : typeof message.content === 'string'
-          ? [message.content]
-          : message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])),
-    )
+    .flatMap((message) => (message.role === 'user' ? messageTextBlocks(message.content) : []))
     .join('\n')
 
 const messageOf = (input: EntryRecord) =>

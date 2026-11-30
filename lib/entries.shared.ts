@@ -1,6 +1,13 @@
+import type { Message } from '@earendil-works/pi-ai'
 import type { ConversationId, EntryRecord, Tx } from '@earendil-works/pi-durable'
 
 export const isInput = (entry: EntryRecord) => entry.kind === 'pi.user' || entry.input === true
+
+export function messageTextBlocks(content: Readonly<Message['content']>) {
+  return typeof content === 'string'
+    ? [content]
+    : content.flatMap((block) => (block.type === 'text' ? [block.text] : []))
+}
 
 export function hasToolCall(entry: EntryRecord, call: string) {
   const message = entry.model?.[0]

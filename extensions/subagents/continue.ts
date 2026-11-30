@@ -14,7 +14,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { openChapter } from '../../lib/chapter-read.ts'
 import { chapterFiles, readChapters } from '../../lib/chapters.ts'
-import { isInput } from '../../lib/entries.shared.ts'
+import { isInput, messageTextBlocks } from '../../lib/entries.shared.ts'
 import { MessageEntry, NoteEntry } from '../entries/api.ts'
 import { Profile, Standing } from './api.ts'
 import { ContinuedEntry } from './refs.ts'
@@ -31,12 +31,7 @@ export function chapterTitle(home: string, chapter: string, id: ConversationId) 
 
 function messageText(entry: EntryRecord, role: 'user' | 'assistant') {
   return entry.model
-    ?.flatMap((message) => {
-      if (message.role !== role) return []
-      return typeof message.content === 'string'
-        ? [message.content]
-        : message.content.flatMap((block) => (block.type === 'text' ? [block.text] : []))
-    })
+    ?.flatMap((message) => (message.role === role ? messageTextBlocks(message.content) : []))
     .join('\n')
     .trim()
 }
