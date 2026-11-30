@@ -35,10 +35,15 @@ export const codexDue = (state: LimitsState | undefined, now: number) =>
   (state?.codexAskedAt ?? 0) + CODEX_EVERY <= now
 
 const accountOf = (token: string) => {
-  const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
-    'https://api.openai.com/auth'?: { chatgpt_account_id?: string }
+  try {
+    const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
+      'https://api.openai.com/auth'?: { chatgpt_account_id?: string }
+    } | null
+    return claims?.['https://api.openai.com/auth']?.chatgpt_account_id
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return undefined
   }
-  return claims['https://api.openai.com/auth']?.chatgpt_account_id
 }
 
 export async function fetchCodex(
