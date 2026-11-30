@@ -9,8 +9,7 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { chromium } from 'playwright-core'
-import type { Browser } from 'playwright-core'
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { browserBinary } from '../../../browser/server.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
@@ -46,17 +45,6 @@ const questions: JsonValue[] = [
     ],
   },
 ]
-
-let browser: Browser
-beforeAll(async () => {
-  browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  return () => browser.close()
-})
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -94,12 +82,19 @@ async function openCard() {
   await until(async () => !!(await ask()))
   const asked = (await ask())!
 
-  const browserContext = await browser.newContext({
+  const chromiumServer = await chromium.launchServer({
+    executablePath: await browserBinary(),
+    headless: true,
+    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
+    env: { ...process.env, TMPDIR: undefined },
+  })
+  // The tests exercise page exit themselves. Teardown need not wait for a graceful Chromium quit.
+  cleanup.push(() => chromiumServer.kill())
+  const browser = await chromium.connect(chromiumServer.wsEndpoint())
+  const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     serviceWorkers: 'block',
   })
-  cleanup.push(() => browserContext.close())
-  const page = await browserContext.newPage()
   await page.goto(`${server.url}/?conversation=${ultimate}`)
   const card = page.locator(`[data-questions-card="message:${asked.id}"]`)
   await card.locator('fieldset').nth(2).waitFor()
