@@ -14,6 +14,7 @@ import type {
   TaskRuntime,
 } from '@earendil-works/pi-durable'
 import { settledSubmission, submitAndSleep } from '../../lib/settled.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import { existsSync } from 'node:fs'
 import { onCommit } from '../../lib/commits.ts'
 import { readFile } from 'node:fs/promises'
@@ -180,7 +181,7 @@ async function reportFailure(
       status: 'running',
       checkpoint: {
         phase: 'report',
-        report: error instanceof Error ? error.message : String(error),
+        report: errorMessage(error),
       },
     }
   }, context)

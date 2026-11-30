@@ -34,6 +34,7 @@ import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { Access } from './request-security.ts'
 import { EventFeed, eventLog, eventStatusReader, uiChange } from './events.ts'
 import { contractOutline } from '../lib/api-files.ts'
+import { errorMessage } from '../lib/errors.shared.ts'
 import type { EventHost } from './events.ts'
 import { extensionApis } from './extension-apis.ts'
 import type { TraceReader } from './trace.ts'
@@ -352,7 +353,7 @@ export async function loadExtensions(
       try {
         await callback()
       } catch (error) {
-        failed ??= error instanceof Error ? error.message : String(error)
+        failed ??= errorMessage(error)
       }
     return failed
   }

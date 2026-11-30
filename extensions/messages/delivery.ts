@@ -33,6 +33,7 @@ import { EarlyReplies, remoteLabel, sameOwner, Serving, servesLine } from './add
 import { MessageEntry, ReplyEntry } from '../entries/api.ts'
 import { asleepUntilSettled, notify, settledSubmission, signalSettled } from '../../lib/settled.ts'
 import { defineEffect } from '../../lib/effect.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 
 export const REMOTE_ERROR_LIMIT = 10_000
 
@@ -188,7 +189,7 @@ export function delivery(host: ExtensionHost) {
         }
         const receipt = await place().catch(async (cause: unknown) => {
           if (runtime.signal.aborted) throw cause
-          const error = `Not delivered to ${task.input.toLabel}: ${cause instanceof Error ? cause.message : String(cause)}`
+          const error = `Not delivered to ${task.input.toLabel}: ${errorMessage(cause)}`
           await runtime.commit(async (tx) => {
             const stored = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.find(
               (item) => item.id === m.id,
@@ -408,7 +409,7 @@ export function delivery(host: ExtensionHost) {
             )
           } catch (cause) {
             if (runtime.signal.aborted) throw cause
-            error = `The reply did not reach ${remoteLabel(m.remote!)}: ${cause instanceof Error ? cause.message : String(cause)}`
+            error = `The reply did not reach ${remoteLabel(m.remote!)}: ${errorMessage(cause)}`
           }
           if (error && typeof m.from === 'number')
             await (

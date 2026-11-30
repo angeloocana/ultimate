@@ -22,7 +22,7 @@ import { UserInputEvent } from '../../shared/events.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { conversationIdentity } from '../../lib/ids.shared.ts'
 import { onCommit } from '../../lib/commits.ts'
-import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
+import { errorMessage, rebuiltOnOpen } from '../../lib/errors.shared.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { PauseApi } from '../pause/api.ts'
@@ -189,7 +189,7 @@ async function send(
     return {
       last: {
         ...attempt,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       },
     }
   }

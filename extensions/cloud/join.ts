@@ -1,7 +1,7 @@
 import { machineHostname } from '../../lib/machine.ts'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { httpBase } from '../../lib/cloud.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
 import { secretMetadata } from '../../lib/secrets.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { JoinResult, JoinState } from './refs.ts'
@@ -72,19 +72,17 @@ export async function join(
     await deps.setSecret(TOKEN, token)
     await deps.setSecret(SNAPSHOT_KEY, snapshotKey)
   } catch (error) {
-    return { ok: false, step: 'secrets', error: secretStoreOrSettingsFileError(error) }
+    return { ok: false, step: 'secrets', error: errorMessage(error) }
   }
   try {
     await deps.saveCloud({ url, machine })
   } catch (error) {
-    return { ok: false, step: 'settings', error: secretStoreOrSettingsFileError(error) }
+    return { ok: false, step: 'settings', error: errorMessage(error) }
   }
   return { ok: true, url, host, machine, projects }
 }
 
 const check = (error: string): JoinResult => ({ ok: false, step: 'check', error })
-const secretStoreOrSettingsFileError = (error: unknown) =>
-  error instanceof Error ? error.message : String(error)
 
 export const saveCloud = (userHome: string) => (cloud: { url: string; machine: string }) =>
   updateSettings(userSettingsPath(userHome), (settings) => {

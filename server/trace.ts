@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { EventContext } from '../shared/events.ts'
 import { batch, every } from '../lib/timers.shared.ts'
-import { meansNone } from '../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../lib/errors.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
 type TraceContext = EventContext & { traceId: string; parentCall: string }
@@ -79,7 +79,7 @@ const SECRET = /secret|token|password|key|auth/i
 
 function failure(error: unknown, credentials: boolean) {
   if (credentials) return error instanceof Error ? error.name : typeof error
-  return error instanceof Error ? error.message : String(error)
+  return errorMessage(error)
 }
 
 function toolError(result: ToolExecutionResult) {

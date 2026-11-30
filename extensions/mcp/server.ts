@@ -36,7 +36,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { CompleteSignInAction, ReconnectAction, SignInAction, StatusAction } from './refs.ts'
 import { oauthStore } from './oauth.ts'
 import type { McpServerStatus } from './refs.ts'
-import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
+import { errorMessage, rebuiltOnOpen } from '../../lib/errors.shared.ts'
 
 export const reloadOnSettings = true
 export const pollActions = ['status']
@@ -129,7 +129,7 @@ const expandAll = async (home: string, values: Record<string, string>, found: st
 const redact = (server: Server, error: unknown) =>
   server.resolvedSecretsForRedaction.reduce(
     (text, secret) => text.replaceAll(secret, '***'),
-    error instanceof Error ? error.message : String(error),
+    errorMessage(error),
   )
 
 async function configured(host: ExtensionHost) {

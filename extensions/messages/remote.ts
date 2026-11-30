@@ -9,6 +9,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { locate, postAction, selfAddress } from '../../lib/remote.ts'
 import { defineEffect, effectResult } from '../../lib/effect.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
 import { Messages, MessageSent } from './api.ts'
 import type { Message } from './api.ts'
@@ -253,7 +254,7 @@ export async function remoteAction(args: JsonValue, { host }: ActionContext) {
 async function noRouteBackTo(host: ExtensionHost, sender: { project: string; machine: string }) {
   const why = await locate(host, sender.project, sender.machine).then(
     (target) => ('current' in target ? `${sender.project} is this project` : undefined),
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    errorMessage,
   )
   if (why === undefined) return undefined
   const self = await selfAddress(host)

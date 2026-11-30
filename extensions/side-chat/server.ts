@@ -33,6 +33,7 @@ import { arr, bool, lit, num, obj, opt, str, union } from '@earendil-works/pi-sc
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
 import { imagesOf, isInput } from '../../lib/entries.shared.ts'
 import { offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
@@ -1248,7 +1249,7 @@ function quietTask(host: ExtensionHost) {
               )
           } catch (error) {
             if (runtime.signal.aborted) throw error
-            failed = error instanceof Error ? error.message : String(error)
+            failed = errorMessage(error)
           }
         const text = failed === undefined ? response?.text.trim() : undefined
         const summary = text && text !== NOTHING ? text : undefined

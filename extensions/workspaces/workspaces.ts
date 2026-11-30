@@ -14,7 +14,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
 import { git, isolatable } from '../../lib/git.ts'
-import { meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi, ExternalSessions } from '../conversations/api.ts'
@@ -164,7 +164,6 @@ async function workLostWithCheckout(
     ),
   }
 }
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const workHeldByRegisteredCheckout = (
   id: ConversationId,
   workspace: WorkspaceIndex['items'][string],
@@ -173,7 +172,7 @@ const workHeldByRegisteredCheckout = (
   registered
     ? workLostWithCheckout(workspace).then(
         (work) => ({ id, ...work }),
-        (error: unknown) => ({ id, uncommitted: 0, unlanded: 0, reason: failure(error) }),
+        (error: unknown) => ({ id, uncommitted: 0, unlanded: 0, reason: errorMessage(error) }),
       )
     : Promise.resolve({ id, uncommitted: 0, unlanded: 0 })
 async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
@@ -469,7 +468,7 @@ export function workspaces(host: Host) {
               String(task.input.id)
             ]
             saved.state = 'failed'
-            saved.error = (error instanceof Error ? error.message : String(error)).slice(-4000)
+            saved.error = errorMessage(error).slice(-4000)
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }, context)
         }
@@ -599,7 +598,7 @@ export function workspaces(host: Host) {
       }
       return undefined
     } catch (error) {
-      const reason = failure(error)
+      const reason = errorMessage(error)
       const present = await registeredCheckout(workspace)
       await host.harness().commit(async (tx) => {
         const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
@@ -724,7 +723,7 @@ export function workspaces(host: Host) {
           .find((line) => line.startsWith('branch refs/heads/'))
           ?.slice('branch refs/heads/'.length)
         const work = await workLostWithCheckout({ path, branch: branch ?? '', target }).catch(
-          (error: unknown) => ({ uncommitted: 0, unlanded: 0, reason: failure(error) }),
+          (error: unknown) => ({ uncommitted: 0, unlanded: 0, reason: errorMessage(error) }),
         )
         if (work.uncommitted || work.unlanded || work.reason) {
           kept.push(path)

@@ -16,7 +16,7 @@ import { withAbortSignal } from '@earendil-works/chord/context'
 import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
 import { git } from '../../lib/git.ts'
-import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
+import { errorMessage, overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
@@ -1001,7 +1001,7 @@ export function createLander(
               status: 'running',
               checkpoint: {
                 phase: 'card-failed',
-                error: error instanceof Error ? error.message : String(error),
+                error: errorMessage(error),
               },
             }
           }, context)

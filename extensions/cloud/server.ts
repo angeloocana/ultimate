@@ -6,6 +6,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import type { EventToken } from '../../shared/events.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { cloudConfig, fetchRegister } from '../../lib/cloud.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import { projectIdentity } from '../../lib/project-identity.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { CloudApi } from './api.ts'
@@ -135,7 +136,7 @@ async function upload(
     })
     return done
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorMessage(error)
     if (error instanceof Conflict) {
       running.conflict = { error: message, ...(error.latest ? { latest: error.latest } : {}) }
       running.lastError = undefined
