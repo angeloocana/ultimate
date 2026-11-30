@@ -1,4 +1,8 @@
-import { isConversationIdList, parseConversationId } from '../../lib/ids.shared.ts'
+import {
+  isConversationIdList,
+  isPositiveSafeInteger,
+  parseConversationId,
+} from '../../lib/ids.shared.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
@@ -52,8 +56,7 @@ const finish = (value: unknown) => ({
 })
 function workspaceId(args: ActionInput<{ id: number }>) {
   const id = unwrap(args).id
-  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
-    throw new Error('Expected a workspace conversation id')
+  if (!isPositiveSafeInteger(id)) throw new Error('Expected a workspace conversation id')
   return parseConversationId(id)
 }
 async function setupGit(host: ExtensionHost) {

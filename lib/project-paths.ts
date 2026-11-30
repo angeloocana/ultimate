@@ -14,3 +14,6 @@ export function projectHome(projectRoot: string, userHome = homedir()) {
   const hash = createHash('sha256').update(projectRoot).digest('hex').slice(0, 8)
   return join(userHome, '.ultimate', 'projects', `${basename(projectRoot)}-${hash}`)
 }
+export function worktreeBranchPrefix(home: string) {
+  return `ultimate/${createHash('sha256').update(home).digest('hex').slice(0, 6)}-`
+}

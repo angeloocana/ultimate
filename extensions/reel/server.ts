@@ -5,7 +5,7 @@ import { defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durabl
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { ConversationSummary } from '../../shared/protocol.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import { AskedCalls, Messages } from '../messages/api.ts'
 import { FramesAction } from './refs.ts'
@@ -164,7 +164,7 @@ export default defineExtension({ name: 'reel' })
 export const actions = {
   frames: implementAction(FramesAction, async (args, { host }: { host: ExtensionHost }) => {
     const { conversation, message } = unwrap(args)
-    if (typeof conversation !== 'number' || !Number.isSafeInteger(conversation) || conversation < 1)
+    if (!isPositiveSafeInteger(conversation))
       throw new Error('Expected { conversation } as a conversation id')
     if (message !== undefined && typeof message !== 'number')
       throw new Error('Expected { message } as a message id')

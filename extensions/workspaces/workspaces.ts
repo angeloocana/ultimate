@@ -1,6 +1,5 @@
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
-import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
@@ -16,6 +15,7 @@ import { exec } from '../../lib/exec.ts'
 import { git, isolatable } from '../../lib/git.ts'
 import { errorMessage, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
+import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi, ExternalSessions } from '../conversations/api.ts'
 import { Branches } from './api.ts'
@@ -1027,7 +1027,7 @@ export function workspaces(host: Host) {
       const { source, target } = checkout
       const index = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
       if (index.items[String(id)]) throw new Error('Conversation already has a workspace')
-      const branch = `ultimate/${createHash('sha256').update(host.home).digest('hex').slice(0, 6)}-${id}`
+      const branch = `${worktreeBranchPrefix(host.home)}${id}`
       let path = await treePath(await host.projectSettings(), treeName(branch))
       if (!path) {
         await mkdir(join(host.home, 'worktrees'), { recursive: true })
