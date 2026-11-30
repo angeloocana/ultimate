@@ -1,8 +1,9 @@
-import { lstat, readFile, writeFile, unlink, rename } from 'node:fs/promises'
+import { lstat, readFile, unlink } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { identify } from './process-group.ts'
 import { pace } from './timers.shared.ts'
 import { ignoring, isMissing, isNoProcess, sqliteCode } from './errors.shared.ts'
+import { writeTextAtomically } from './json-file.ts'
 export function alive(pid: number) {
   try {
     process.kill(pid, 0)
@@ -74,17 +75,8 @@ export async function acquireLock(
   const deadline = Date.now() + waitMs
   const database = new DatabaseSync(path + '.db')
   database.exec('PRAGMA busy_timeout = 0')
-  async function update(next: typeof value) {
-    const temporary = `${path}.${value.pid}`
-    try {
-      await writeFile(temporary, JSON.stringify(next))
-      await rename(temporary, path)
-    } finally {
-      await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error
-      })
-    }
-  }
+  const update = (next: typeof value) =>
+    writeTextAtomically(path, JSON.stringify(next), { followSymlinks: false })
   try {
     for (;;) {
       try {

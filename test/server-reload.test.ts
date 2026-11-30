@@ -293,7 +293,10 @@ export const actions = {
     const { server, options } = await fixture(true, {
       'reload-probe': `
 export default () => ({ name: 'reload-probe' })
-export const actions = { reload: (_, { host }) => host.reloadExtensions() }
+export const actions = {
+  reload: (_, { host }) => host.reloadExtensions(),
+  trust: (_, { host }) => host.setProjectDecision(true),
+}
 `,
     })
     const stream = await attach(server)
@@ -315,6 +318,13 @@ export const actions = { reload: (_, { host }) => host.reloadExtensions() }
       server.extensions.invoke('reload-probe', 'reload', null, new AbortController().signal),
     ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
     expect(server.host.build().extensions.counter).toBe(loaded)
+    const trustFile = join(options.userHome, '.ultimate/trust.json')
+    const trust = () => readFile(trustFile, 'utf8').catch(() => 'missing')
+    const trustBefore = await trust()
+    await expect(
+      server.extensions.invoke('reload-probe', 'trust', null, new AbortController().signal),
+    ).rejects.toThrow('The core changed on disk: decide on project trust after the restart')
+    expect(await trust()).toBe(trustBefore)
     await rm(join(options.ultimateRoot, 'shared/landed.ts'))
     await until(() => server.host.build().extensions.counter !== loaded)
     const installed = server.host.registry.snapshot().extension('counter')!

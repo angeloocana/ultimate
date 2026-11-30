@@ -31,9 +31,9 @@ export async function writeTarget(path: string): Promise<string> {
 export async function writeTextAtomically(
   path: string,
   text: string,
-  { mode }: { mode?: number } = {},
+  { mode, followSymlinks = true }: { mode?: number; followSymlinks?: boolean } = {},
 ) {
-  const target = await writeTarget(path)
+  const target = followSymlinks ? await writeTarget(path) : path
   await mkdir(dirname(target), { recursive: true })
   const temporary = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`)
   try {
