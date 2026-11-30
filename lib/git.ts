@@ -3,12 +3,19 @@ import { join } from 'node:path'
 import { exec } from './exec.ts'
 import { meansNone } from './errors.shared.ts'
 
+export type Git = (...args: string[]) => Promise<string>
+
 type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
 
 export async function git(cwd: string | GitOptions, ...args: string[]) {
   const options = typeof cwd === 'string' ? { cwd } : cwd
   const { stdout } = await exec('git', args, { timeout: 30000, maxBuffer: 1024 * 1024, ...options })
   return stdout.trim()
+}
+
+export function currentBranch(cwd: string | Git) {
+  const run = typeof cwd === 'string' ? (...args: string[]) => git(cwd, ...args) : cwd
+  return run('symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
 }
 
 export async function refFiles(cwd: string, branch?: string) {
@@ -37,7 +44,7 @@ export async function isolatable(
   const top = await git(cwd, 'rev-parse', '--show-toplevel').catch(meansNone)
   if (!top) return { reason: noRepository }
   const source = await realpath(top)
-  const target = await git(source, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  const target = await currentBranch(source)
   if (!target) return { reason: 'Isolation needs a checked-out branch' }
   if (!(await git(source, 'rev-parse', '--verify', '--quiet', 'HEAD').catch(() => '')))
     return { reason: noCommit }

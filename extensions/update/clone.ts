@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Git } from '../../lib/fast-forward.ts'
+import type { Git } from '../../lib/git.ts'
 import { fetchOrigin, standing } from '../../lib/fast-forward.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
 import { errorMessage, meansNone } from '../../lib/errors.shared.ts'

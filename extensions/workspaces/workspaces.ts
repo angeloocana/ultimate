@@ -12,7 +12,7 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
-import { git, isolatable } from '../../lib/git.ts'
+import { currentBranch, git, isolatable } from '../../lib/git.ts'
 import { errorMessage, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
@@ -748,9 +748,7 @@ export function workspaces(host: Host) {
       if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
       const dirty = await git(workspace.path, 'status', '--porcelain')
       if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
-      if (
-        (await git(source, 'symbolic-ref', '--short', 'HEAD').catch(() => '')) !== workspace.target
-      )
+      if ((await currentBranch(source)) !== workspace.target)
         throw new Error(`Target branch changed; check out ${workspace.target} first`)
       if ((await git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
         throw new Error('Workspace branch changed')
@@ -1069,12 +1067,8 @@ export function workspaces(host: Host) {
         ),
         tip: await git(workspace.path, 'rev-parse', 'HEAD').catch(() => null),
         sourceTip: await git(workspace.source, 'rev-parse', 'HEAD').catch(() => null),
-        currentBranch: await git(workspace.path, 'symbolic-ref', '--short', 'HEAD').catch(
-          () => null,
-        ),
-        sourceBranch: await git(workspace.source, 'symbolic-ref', '--short', 'HEAD').catch(
-          () => null,
-        ),
+        currentBranch: (await currentBranch(workspace.path)) || null,
+        sourceBranch: (await currentBranch(workspace.source)) || null,
       }
     },
     async discard(id: ConversationId, context: Context) {

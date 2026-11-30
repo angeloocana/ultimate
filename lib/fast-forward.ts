@@ -1,6 +1,6 @@
 import { errorMessage } from './errors.shared.ts'
-
-export type Git = (...args: string[]) => Promise<string>
+import { currentBranch } from './git.ts'
+import type { Git } from './git.ts'
 
 export function otherTransport(url: string): string | undefined {
   const ssh = /^(?:ssh:\/\/)?git@github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/*$/i.exec(
@@ -61,7 +61,7 @@ export async function standing(git: Git): Promise<Standing> {
     .split(/\s+/)
     .map(Number)
   const result: Standing = { branch, remote, ahead, behind }
-  const current = await git('symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  const current = await currentBranch(git)
   if (await git('status', '--porcelain', '--untracked-files=no'))
     result.refused = 'The checkout has uncommitted changes'
   else if (current !== branch)
