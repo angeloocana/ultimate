@@ -17,20 +17,10 @@ import {
   useExtensionUiState,
   useNow,
 } from '@/sdk/solid'
-import {
-  active,
-  attention,
-  countdown,
-  dotStatus,
-  lookOf,
-  looks,
-  stateLine,
-  worstFirst,
-} from './looks.web.ts'
-import type { Look } from './looks.web.ts'
+import { active, attention, countdown, lookOf, looks, stateLine, worstFirst } from './looks.web.ts'
 import { openAutomation, openAutomationsPanel } from './navigation.web.ts'
 import { useAutomations } from './live.solid.tsx'
-import { KindIcon } from './parts.solid.tsx'
+import { Dot, KindIcon } from './parts.solid.tsx'
 import type { Automation } from './refs.ts'
 
 const FIRST = 5
@@ -134,7 +124,7 @@ function Row(props: { automation: Automation; now: number }) {
       title={`${props.automation.id} · ${props.automation.name}\n${looks[look()].word} · ${stateLine(props.automation, props.now, formatTime)}`}
       variant={null}
     >
-      <Dot look={look()} />
+      <Dot look={look()} class="pointer-events-none" />
       <span class="min-w-0 flex-1 truncate text-[12.5px] text-foreground/85">
         {props.automation.name}
       </span>
@@ -150,22 +140,5 @@ function Row(props: { automation: Automation; now: number }) {
         {short(props.automation, props.now)}
       </span>
     </Button>
-  )
-}
-
-function Dot(props: { look: Look }) {
-  const appearance = () => looks[props.look]
-  return (
-    <svg
-      aria-label={appearance().word}
-      class={cn(
-        'pointer-events-none inline-block size-1.5 shrink-0 rounded-full',
-        appearance().dot,
-        appearance().busy && 'animate-pulse-dot',
-      )}
-      data-status={dotStatus(props.look)}
-    >
-      <title>{appearance().word}</title>
-    </svg>
   )
 }

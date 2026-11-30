@@ -31,7 +31,7 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
 import { arr, bool, lit, num, obj, opt, str, union } from '@earendil-works/pi-schema'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
@@ -693,9 +693,6 @@ async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
     size += said.at(-1 - kept++)!.length
   return { words: said.slice(said.length - kept), earlier: said.length - kept }
 }
-
-const unwrap = <T extends object>(args: unknown) =>
-  (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Partial<T>
 
 export const actions = {
   status: implementAction(StatusAction, async (args, { host }) => {
