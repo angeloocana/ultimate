@@ -3,7 +3,6 @@ import { clauses, createPlayer, fetchedVoice, splitReply } from '../speech.web.t
 import { until } from '../../../test/helpers.ts'
 
 function fakeVoice(options: { refuse?: () => Error | undefined } = {}) {
-  let selected: 'openai' | 'system' = 'openai'
   const spoken: string[] = []
   const system = {
     say: (text: string) => spoken.push(text),
@@ -50,12 +49,11 @@ function fakeVoice(options: { refuse?: () => Error | undefined } = {}) {
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine: () => (selected === 'openai' ? engine : system),
+    engine,
   })
   const request = (text: string) => requests.find((item) => item.text === text)!
   const select = (to: 'openai' | 'system') => {
-    selected = to
-    player.switched()
+    player.switched(to === 'openai' ? engine : system)
   }
   return { player, engine, requests, request, audio, failures, select, spoken }
 }
@@ -194,11 +192,11 @@ it('a refusal from a sentence that was cut off never pauses the one playing now'
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine: () => ({
+    engine: {
       say: (_text, _rate, events) => void refusals.push(events.blocked),
       halt() {},
       reset() {},
-    }),
+    },
   })
   player.load('a', splitReply([{ text: 'One.', final: true }]).sentences, false)
   player.play(0)
@@ -267,11 +265,11 @@ it('reloading the reply that plays to seek in it keeps its idle waiter until the
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine: () => ({
+    engine: {
       say: (_text, _rate, events) => void ends.push(events.end),
       halt() {},
       reset() {},
-    }),
+    },
   })
   const sentences = splitReply([{ text: 'One. Two. Three.', final: true }]).sentences
   player.load('turn', [sentences[0], sentences[2]], false)

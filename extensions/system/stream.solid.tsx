@@ -111,13 +111,19 @@ function useStream(filter: Accessor<SystemFilter>, live: Accessor<boolean>) {
   const newest = useAction(
     StreamAction,
     { ...untrack(filter), limit: pageSize },
-    { conversation: ROOT, onError: keepLast, every: () => (live() ? pollMs : undefined) },
+    {
+      conversation: ROOT,
+      onError: keepLast,
+      every: () => (live() ? pollMs : undefined),
+    },
   )
+  let arrived: Page | undefined
   createEffect(
-    () => newest.data(),
-    (page) => {
-      target = page
-      catchUp()
+    () => ({ page: newest.data(), current: state() }),
+    ({ page, current }) => {
+      if (page === arrived) return
+      arrived = target = page
+      catchUp(current)
     },
   )
   createEffect(
@@ -136,62 +142,64 @@ function useStream(filter: Accessor<SystemFilter>, live: Accessor<boolean>) {
 function Row(props: { row: SystemRow }) {
   const row = () => props.row
   return (
-    <Collapsible data-row={row().id} disabled={!row().trace} render={(item) => <li {...item} />}>
-      <div class="flex min-w-0 items-start gap-1.5 px-3 py-[3px] font-mono text-[10.5px] leading-[18px] text-muted-foreground hover:bg-muted/40 pointer-coarse:py-1.5">
-        <CollapsibleTrigger
-          aria-label={`${row().name} · event or call ${row().id}`}
-          disabled={!row().trace}
-          class="inline-flex w-auto min-w-0 flex-1 items-start justify-start gap-1.5 rounded-md text-left text-[length:inherit] leading-[inherit] font-normal whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none"
-          title={row().summary}
-        >
-          <time class="w-14 shrink-0 tabular-nums text-muted-foreground/60" datetime={row().at}>
-            {clock(row().at)}
-          </time>
-          <KindIcon kind={row().kind} ok={row().ok} />
-          <span
-            class={cn(
-              'min-w-0 truncate md:shrink-0',
-              row().ok ? 'text-foreground/85' : 'text-error',
-            )}
+    <li>
+      <Collapsible data-row={row().id} disabled={!row().trace}>
+        <div class="flex min-w-0 items-start gap-1.5 px-3 py-[3px] font-mono text-[10.5px] leading-[18px] text-muted-foreground hover:bg-muted/40 pointer-coarse:py-1.5">
+          <CollapsibleTrigger
+            aria-label={`${row().name} · event or call ${row().id}`}
+            disabled={!row().trace}
+            class="inline-flex w-auto min-w-0 flex-1 items-start justify-start gap-1.5 rounded-md text-left text-[length:inherit] leading-[inherit] font-normal whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none"
+            title={row().summary}
           >
-            {row().name}
-          </span>
-          <span class="min-w-0 flex-1 truncate text-muted-foreground/70 max-md:hidden">
-            {row().error ?? row().summary}
-          </span>
-        </CollapsibleTrigger>
-        <Show when={row().conversation}>
-          {(id) => (
-            <Button
-              aria-label={`Open #${id()} from event or call ${row().id}`}
-              size={null}
-              variant={null}
-              class="min-w-0 max-w-[40%] shrink justify-start rounded-sm font-sans text-[11px] font-normal text-foreground/75 hover:text-foreground md:max-w-64"
-              onClick={() => {
-                showSurface('agent')
-                switchConversation(id())
-              }}
-              title={`Open #${id()}`}
+            <time class="w-14 shrink-0 tabular-nums text-muted-foreground/60" datetime={row().at}>
+              {clock(row().at)}
+            </time>
+            <KindIcon kind={row().kind} ok={row().ok} />
+            <span
+              class={cn(
+                'min-w-0 truncate md:shrink-0',
+                row().ok ? 'text-foreground/85' : 'text-error',
+              )}
             >
-              <ConversationRef id={id()} />
-            </Button>
-          )}
+              {row().name}
+            </span>
+            <span class="min-w-0 flex-1 truncate text-muted-foreground/70 max-md:hidden">
+              {row().error ?? row().summary}
+            </span>
+          </CollapsibleTrigger>
+          <Show when={row().conversation}>
+            {(id) => (
+              <Button
+                aria-label={`Open #${id()} from event or call ${row().id}`}
+                size={null}
+                variant={null}
+                class="min-w-0 max-w-[40%] shrink justify-start rounded-sm font-sans text-[11px] font-normal text-foreground/75 hover:text-foreground md:max-w-64"
+                onClick={() => {
+                  showSurface('agent')
+                  switchConversation(id())
+                }}
+                title={`Open #${id()}`}
+              >
+                <ConversationRef id={id()} />
+              </Button>
+            )}
+          </Show>
+          <span class="w-12 shrink-0 text-right tabular-nums">
+            {row().ms === undefined ? '' : formatDuration(row().ms!)}
+          </span>
+        </div>
+        <Show when={!row().ok && row().error}>
+          <p class="truncate px-3 pb-0.5 pl-[5.5rem] font-mono text-[10.5px] text-error/90 md:hidden">
+            {row().error}
+          </p>
         </Show>
-        <span class="w-12 shrink-0 text-right tabular-nums">
-          {row().ms === undefined ? '' : formatDuration(row().ms!)}
-        </span>
-      </div>
-      <Show when={!row().ok && row().error}>
-        <p class="truncate px-3 pb-0.5 pl-[5.5rem] font-mono text-[10.5px] text-error/90 md:hidden">
-          {row().error}
-        </p>
-      </Show>
-      <CollapsibleContent>
-        <Show when={row().trace} keyed>
-          {(trace) => <TraceTree trace={trace} />}
-        </Show>
-      </CollapsibleContent>
-    </Collapsible>
+        <CollapsibleContent>
+          <Show when={row().trace} keyed>
+            {(trace) => <TraceTree trace={trace} />}
+          </Show>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   )
 }
 

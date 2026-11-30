@@ -300,9 +300,10 @@ export function createPlayer(options: {
   enabled: () => boolean
   listening: () => boolean
   frame: (fn: () => void) => () => void
-  engine: () => SpeechEngine
+  engine: SpeechEngine
 }) {
-  let engine = options.engine()
+  let wanted = options.engine
+  let engine = wanted
   let items: Sentence[] = []
   const state = cell<PlayerState>({
     index: -1,
@@ -379,15 +380,14 @@ export function createPlayer(options: {
   }
 
   function pick() {
-    const picked = options.engine()
-    if (picked === engine) return
+    if (wanted === engine) return
     engine.reset()
-    engine = picked
+    engine = wanted
   }
 
   const prefetchNext = () => {
     const next = items[state.get().index + 1]
-    if (next && state.get().playing && options.engine() === engine) engine.prefetch?.(next.text)
+    if (next && state.get().playing && wanted === engine) engine.prefetch?.(next.text)
   }
 
   const halt = () => {
@@ -430,7 +430,8 @@ export function createPlayer(options: {
       else prefetchNext()
     },
     play,
-    switched() {
+    switched(next: SpeechEngine) {
+      wanted = next
       const now = state.get()
       if (now.playing) play(Math.max(0, now.index))
       else pick()
