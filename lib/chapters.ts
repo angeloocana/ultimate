@@ -9,11 +9,11 @@ export const CHAPTERS_FILE = 'chapters.json'
 export const PENDING_CHAPTER = 'pending-chapter.json'
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 
-export interface Chapter {
+interface Chapter {
   name: string
   createdAt?: number
 }
-export interface Chapters {
+interface Chapters {
   active: string
   chapters: Chapter[]
 }

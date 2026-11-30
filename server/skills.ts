@@ -4,9 +4,9 @@ import { useProjectSetup } from '../lib/project-setup.ts'
 import { loadSkills, stripFrontmatter } from '@earendil-works/pi-coding-agent'
 import type { Skill } from '@earendil-works/pi-coding-agent'
 
-export type SkillScope = 'clone' | 'user' | 'project'
+type SkillScope = 'clone' | 'user' | 'project'
 
-export type ScopedSkill = Skill & { scope: SkillScope; overrides: string[] }
+type ScopedSkill = Skill & { scope: SkillScope; overrides: string[] }
 
 export function projectSkills(
   host: { ultimateRoot: string; projectRoot: string; userHome: string },

@@ -106,7 +106,7 @@ export interface ExtensionInfo {
     error?: string
   }
 }
-export interface BuildEntry {
+interface BuildEntry {
   id: string
   at: string
   generation: number
@@ -219,7 +219,7 @@ export interface ReadSpec {
   args: JsonValue
   conversation?: number
 }
-export type ViewSubscription = { sub: number; conversation?: number; docs: string[]; view: boolean }
+type ViewSubscription = { sub: number; conversation?: number; docs: string[]; view: boolean }
 export type ReadSubscription = { sub: number; read: ReadSpec; every?: ReadAgainAfterMs }
 export const MAX_SUBSCRIPTION_BATCH_BYTES = 1024 * 1024
 export interface SubscriptionsRequest {

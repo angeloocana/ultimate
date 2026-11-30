@@ -68,7 +68,7 @@ export interface ReactorStatus {
   failure?: { error: string; at: string; entryId?: EntryId }
 }
 
-export interface ReactOptions {
+interface ReactOptions {
   from?: 'start' | 'now' | { cursorOf: string }
 }
 

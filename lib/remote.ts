@@ -9,9 +9,7 @@ import type { ExtensionHost } from '../server/extensions.ts'
 export const REMOTE_BYTES = 1024 * 1024
 
 type LocalProject = { name: string; root?: string; current: boolean; running?: { url: string } }
-export type Target =
-  | { current: true }
-  | { url: string; label: string; name: string; machine?: string }
+type Target = { current: true } | { url: string; label: string; name: string; machine?: string }
 
 const naming = (project: string) => (item: { name?: string; key?: string }) =>
   [item.name, item.key].some((value) => value?.toLowerCase() === project.toLowerCase())

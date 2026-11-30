@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/collapsible.solid.tsx'
 import { Shimmer } from './shimmer.solid.tsx'
 
-export type ReasoningProps = Omit<ComponentProps<typeof Collapsible>, 'children' | 'class'> & {
+type ReasoningProps = Omit<ComponentProps<typeof Collapsible>, 'children' | 'class'> & {
   children: string
   class?: string
   streaming?: boolean

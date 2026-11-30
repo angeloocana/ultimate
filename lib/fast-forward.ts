@@ -38,7 +38,7 @@ export async function fetchOrigin(git: Git): Promise<void> {
   }
 }
 
-export type Standing = {
+type Standing = {
   branch: string
   remote: string
   ahead: number
@@ -72,7 +72,7 @@ export async function standing(git: Git): Promise<Standing> {
 
 export class Refusal extends Error {}
 
-export type FastForward = Standing & {
+type FastForward = Standing & {
   before: string
   after: string
   lockfile: boolean

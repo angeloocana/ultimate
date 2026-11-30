@@ -5,7 +5,7 @@ import { constants } from 'node:fs'
 import { join } from 'node:path'
 import { isMissing, meansNone } from './errors.shared.ts'
 
-export type Store = { secrets: Record<string, { value: string; updatedAt: string }> }
+type Store = { secrets: Record<string, { value: string; updatedAt: string }> }
 export function validateName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(name))
     throw new Error('Secret name must match ^[A-Z][A-Z0-9_]*$')

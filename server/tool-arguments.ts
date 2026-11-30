@@ -17,7 +17,7 @@ import type { CallTrace } from './trace.ts'
 
 export const MAX_WHITESPACE_RUN = 1000
 
-export type ModelTrace = {
+type ModelTrace = {
   begin: CallTrace['begin']
   conversationOf(sessionId: string | undefined): ConversationId | undefined
 }

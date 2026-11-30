@@ -6,7 +6,7 @@ const measuredBytesPerEstimatedToken = 4
 export const tokensOf = (bytes: number) => Math.round(bytes / measuredBytesPerEstimatedToken)
 
 export const areas = ['core', 'extensions', 'tests', 'docs', 'skills', 'agents', 'other'] as const
-export type Area = (typeof areas)[number]
+type Area = (typeof areas)[number]
 
 const generatedOrNonText = (path: string) =>
   path === 'pnpm-lock.yaml' || /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|mp3|wav|ogg|svg)$/i.test(path)

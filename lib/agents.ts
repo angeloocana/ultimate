@@ -206,7 +206,7 @@ export function definitionAgent(
   }
 }
 
-export interface AgentDiscovery {
+interface AgentDiscovery {
   definitions: (AgentDefinition & { source: Source })[]
   errors: { name: string; path: string; source: Source; error: string }[]
   replaced: { name: string; path: string; source: Source }[]

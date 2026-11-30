@@ -1,4 +1,4 @@
-export type FileKind = 'image' | 'audio' | 'video' | 'archive' | 'sheet' | 'code' | 'text' | 'file'
+type FileKind = 'image' | 'audio' | 'video' | 'archive' | 'sheet' | 'code' | 'text' | 'file'
 
 export function fileKind(name: string, mimeType: string): FileKind {
   const extension = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? ''

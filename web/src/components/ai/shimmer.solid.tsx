@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web'
 import { cn } from 'cn'
 import type { Component } from 'solid-js'
 
-export interface ShimmerProps {
+interface ShimmerProps {
   children: string
   as?: keyof JSX.IntrinsicElements | Component<JSX.IntrinsicElements['span']>
   class?: string

@@ -11,7 +11,7 @@ type Node = {
   declarations?: { id?: { name?: string }; init?: Node | null }[]
 }
 
-export type Declared = { requires: string[]; wants: string[] }
+type Declared = { requires: string[]; wants: string[] }
 
 const unwrapped = (node: Node): Node =>
   ['TSAsExpression', 'TSSatisfiesExpression'].includes(node.type)

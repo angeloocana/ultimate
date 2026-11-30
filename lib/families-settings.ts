@@ -28,7 +28,7 @@ async function readStored(path: string): Promise<Stored> {
   return value
 }
 
-export type FamilyLayers = {
+type FamilyLayers = {
   user: Layer
   base: Layer
   from: 'project' | 'recent' | 'builtin'

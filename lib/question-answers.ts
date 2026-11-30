@@ -4,7 +4,7 @@ type Question = {
   ref?: string
   options?: { label: string; key?: string }[]
 }
-export type Answer = { question: string; answer: string | string[] }
+type Answer = { question: string; answer: string | string[] }
 export type Reply = { answers?: Answer[]; note?: string; text?: string }
 
 const filled = (text: unknown) => typeof text === 'string' && !!text.trim()

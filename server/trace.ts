@@ -15,7 +15,7 @@ import { batch, every } from '../lib/timers.shared.ts'
 import { meansNone } from '../lib/errors.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
-export type TraceContext = EventContext & { traceId: string; parentCall: string }
+type TraceContext = EventContext & { traceId: string; parentCall: string }
 export type CallKind = 'service' | 'action' | 'reactor' | 'tool' | 'model'
 export interface Call {
   kind: CallKind
@@ -52,7 +52,7 @@ type IsoTimestamp = string
 type EpochMilliseconds = number
 type ExclusiveCallWriteSequence = number
 
-export interface TraceQuery {
+interface TraceQuery {
   trace?: string
   conversation?: ConversationId
   since?: IsoTimestamp

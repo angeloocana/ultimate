@@ -1,6 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 
-export type ModelRef = { provider: string; modelId: string }
+type ModelRef = { provider: string; modelId: string }
 
 export type FamilySpec = { model?: string; thinking?: ModelThinkingLevel; color?: string }
 
@@ -24,7 +24,7 @@ export const FAMILY_COLORS = {
   indigo: '#818cf8',
   slate: '#94a3b8',
 } as const
-export type FamilyColor = keyof typeof FAMILY_COLORS
+type FamilyColor = keyof typeof FAMILY_COLORS
 
 export const BUILTIN_FAMILIES: Record<string, FamilySpec & { color: FamilyColor }> = {
   default: { color: 'sky' },

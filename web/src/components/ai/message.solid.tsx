@@ -2,7 +2,7 @@ import type { JSX } from '@solidjs/web'
 import { cn } from 'cn'
 import { omit } from 'solid-js'
 
-export type MessageProps = JSX.IntrinsicElements['div'] & { from: 'user' | 'assistant' }
+type MessageProps = JSX.IntrinsicElements['div'] & { from: 'user' | 'assistant' }
 
 export function Message(props: MessageProps) {
   const rest = omit(props, 'class', 'from')

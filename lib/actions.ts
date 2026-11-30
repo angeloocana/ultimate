@@ -8,7 +8,7 @@ export type ActionInput<Args> = [Args] extends [null]
     ? { readonly [K in keyof Args]?: unknown } | string | number | boolean | JsonValue[] | null
     : JsonValue
 
-export type TypedAction<Args, Result, Returned, Ctx> = ((args: JsonValue, ctx: Ctx) => Returned) & {
+type TypedAction<Args, Result, Returned, Ctx> = ((args: JsonValue, ctx: Ctx) => Returned) & {
   readonly ref: ActionRef<Args, Result>
 }
 

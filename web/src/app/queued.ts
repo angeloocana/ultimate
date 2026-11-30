@@ -1,7 +1,7 @@
 import type { ConversationId, InboxItem } from '@earendil-works/pi-durable'
 import { HttpError } from '../sdk/api.ts'
 
-export type QueuedInput = { text: string; images: { data: string; mimeType: string }[] }
+type QueuedInput = { text: string; images: { data: string; mimeType: string }[] }
 
 type QueueApi = {
   cancelSubmission: (submissionId: number, id?: ConversationId) => Promise<unknown>

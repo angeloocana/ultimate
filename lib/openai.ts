@@ -2,7 +2,7 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { ExtensionHost } from '../server/extensions.ts'
 import { readSecret } from './secrets.ts'
 
-export type OpenAiError = { status: number; message?: string; code?: string }
+type OpenAiError = { status: number; message?: string; code?: string }
 
 export const OPENAI_SECRET = 'OPENAI_API_KEY'
 

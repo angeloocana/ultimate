@@ -5,7 +5,7 @@ import { alive, readOwner } from '../lib/lock.ts'
 import { debounce } from '../lib/timers.shared.ts'
 import { rebuiltOnOpen, meansNone, settled } from '../lib/errors.shared.ts'
 
-export type ProjectConversation = Pick<
+type ProjectConversation = Pick<
   ConversationSummary,
   'id' | 'title' | 'label' | 'cwd' | 'inputAt' | 'answerAt'
 >

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { exec } from './exec.ts'
 import { meansNone } from './errors.shared.ts'
 
-export type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
+type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
 
 export async function git(cwd: string | GitOptions, ...args: string[]) {
   const options = typeof cwd === 'string' ? { cwd } : cwd

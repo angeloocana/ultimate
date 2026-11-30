@@ -4,7 +4,7 @@ import type { Device, UiSource } from '../shared/events.ts'
 import { SOURCE_HEADER } from '../shared/protocol.ts'
 import { meansNone } from '../lib/errors.shared.ts'
 
-export interface AccessRule {
+interface AccessRule {
   origin: string
   verify(request: {
     headers: IncomingHttpHeaders
