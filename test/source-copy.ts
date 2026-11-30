@@ -25,9 +25,10 @@ export async function copySource(root: string) {
   await writeFile(
     config,
     `import { fileURLToPath } from 'node:url'
-import base from './vite.config.source.ts'
 const { fixtureConfig } = await import(new URL(${JSON.stringify(fixture)}).href)
-export default fixtureConfig(fileURLToPath(new URL('.', import.meta.url)), base)
+export default fixtureConfig(fileURLToPath(new URL('.', import.meta.url)), () =>
+  import('./vite.config.source.ts').then((module) => module.default),
+)
 `,
   )
 }
