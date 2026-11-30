@@ -1,4 +1,8 @@
-import { conversationIdentity, parseConversationId } from '../../lib/ids.shared.ts'
+import {
+  conversationIdentity,
+  isConversationIdList,
+  parseConversationId,
+} from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import { join } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
@@ -336,12 +340,8 @@ async function recordConclusion(
 
 function conversationIds(args: ActionInput<{ ids: number[] }>): ConversationId[] {
   const ids = unwrap(args).ids
-  if (
-    !Array.isArray(ids) ||
-    ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
-  )
-    throw new Error('Expected conversation ids')
-  return [...new Set(ids.map((id) => parseConversationId(Number(id))))]
+  if (!isConversationIdList(ids)) throw new Error('Expected conversation ids')
+  return [...new Set(ids.map(parseConversationId))]
 }
 
 function resume(host: ExtensionHost, ids: ConversationId[]) {

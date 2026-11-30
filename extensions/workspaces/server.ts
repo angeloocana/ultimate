@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isConversationIdList, parseConversationId } from '../../lib/ids.shared.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
@@ -78,22 +78,13 @@ export const actions = {
   }),
   progress: implementAction(ProgressAction, (args, { host }) => {
     const ids = unwrap(args).ids
-    if (
-      !Array.isArray(ids) ||
-      ids.length > 100 ||
-      ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
-    )
-      throw new Error('Expected at most 100 conversation ids')
-    return workspaces(host).progress((ids as number[]).map(parseConversationId), context)
+    if (!isConversationIdList(ids, 100)) throw new Error('Expected at most 100 conversation ids')
+    return workspaces(host).progress(ids.map(parseConversationId), context)
   }),
   pending: implementAction(PendingAction, (args, { host }) => {
     const ids = unwrap(args).ids
-    if (
-      !Array.isArray(ids) ||
-      ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
-    )
-      throw new Error('Expected workspace conversation ids')
-    return workspaces(host).pending((ids as number[]).map(parseConversationId), context)
+    if (!isConversationIdList(ids)) throw new Error('Expected workspace conversation ids')
+    return workspaces(host).pending(ids.map(parseConversationId), context)
   }),
   async create(args: JsonValue, { host }: ActionContext) {
     const input = (args ?? {}) as { cwd?: string; title?: string }
