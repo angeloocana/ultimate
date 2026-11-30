@@ -4,10 +4,10 @@ import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, inject, it } from 'vitest'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { projectHome } from '../../lib/project-paths.ts'
-import { attach, temp, sourceCopy, cleanEnv, until, post as requestPost } from '../helpers.ts'
+import { attach, temp, cleanEnv, until, post as requestPost } from '../helpers.ts'
 
 const children: ChildProcess[] = []
 afterEach(async () => {
@@ -51,7 +51,7 @@ it('prints usage for --help and exits 0', async () => {
 
 it('prints a single-line error for a missing project', async () => {
   const userHome = await temp()
-  const ultimateRoot = await sourceCopy(userHome)
+  const ultimateRoot = inject('prebuiltWeb').root
   const missing = join(userHome, 'missing')
   const child = spawn(
     process.execPath,
@@ -74,7 +74,7 @@ it('prints a single-line error for a missing project', async () => {
 
 it('starts two project supervisors concurrently on distinct free ports and storage, serving hello live', async () => {
   const userHome = await temp()
-  const ultimateRoot = await sourceCopy(userHome)
+  const ultimateRoot = inject('prebuiltWeb').root
   const projects = [await temp(), await temp()]
   await extension(join(projects[0], '.ultimate'), 'hello', 'live')
   const launch = (project: string) => {

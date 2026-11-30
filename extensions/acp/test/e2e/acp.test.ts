@@ -2,9 +2,9 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AgentDoc } from '@earendil-works/pi-durable'
 import { execFileSync } from 'node:child_process'
 import { lstat, mkdir, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, it, vi } from 'vitest'
+import { expect, inject, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
 import { fauxServer, post, temp, until } from '../../../../test/helpers.ts'
@@ -32,7 +32,7 @@ it('streams the fake ACP agent, binds approval to the request, and saves output 
   )
   const open = () =>
     fauxServer({
-      ultimateRoot: resolve('.'),
+      ultimateRoot: inject('prebuiltWeb').root,
       projectRoot,
       home: join(home, 'state'),
       userHome: home,
@@ -137,7 +137,12 @@ it('refuses the browser agent source and the in-process agent action', async () 
     join(userHome, '.ultimate/settings.json'),
     JSON.stringify({ extensions: { enable: ['acp'] } }),
   )
-  const server = await fauxServer({ ultimateRoot: resolve('.'), home, userHome })
+  const server = await fauxServer({
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot: await temp(),
+    home,
+    userHome,
+  })
   try {
     for (const name of ['start', 'prompt', 'cancel', 'permit', 'config']) {
       const response = await fetch(`${server.url}/api/extensions/acp/actions/${name}`, {

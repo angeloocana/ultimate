@@ -2,15 +2,17 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { cleanEnv, removeTemp, sourceCopy, temp, until } from '../../../../test/helpers.ts'
+import { expect, inject, it } from 'vitest'
+import { cleanEnv, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 // systemd stops a unit by sending SIGTERM to its whole control group: the server child gets it too, starts closing,
 // and the supervisor's `exit` reaches it while the Tailscale teardown still runs. The mapping must still go.
 it('removes the Tailscale mapping when SIGTERM reaches the supervisor and its child at once', async () => {
   const home = await temp('ultimate-tailscale-stop-')
   try {
-    const root = await sourceCopy(home)
+    const root = inject('prebuiltWeb').root
+    const project = join(home, 'project')
+    await mkdir(project)
     await mkdir(join(home, '.ultimate'), { recursive: true })
     await writeFile(
       join(home, '.ultimate/settings.json'),
@@ -56,18 +58,22 @@ else if (args[0] === 'serve') {
       Object.keys(
         (JSON.parse(await readFile(config, 'utf8')) as { serve: { Web?: object } }).serve.Web ?? {},
       )
-    const supervisor = spawn(process.execPath, [join(root, 'bin/ultimate.ts'), root, '--no-open'], {
-      cwd: root,
-      detached: true,
-      env: cleanEnv({
-        HOME: home,
-        ULTIMATE_HOME: join(home, 'state'),
-        ULTIMATE_PORT: '0',
-        ULTIMATE_NO_OPEN: '1',
-        TAILSCALE_COMMAND: cli,
-      }),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const supervisor = spawn(
+      process.execPath,
+      [join(root, 'bin/ultimate.ts'), project, '--no-open'],
+      {
+        cwd: project,
+        detached: true,
+        env: cleanEnv({
+          HOME: home,
+          ULTIMATE_HOME: join(home, 'state'),
+          ULTIMATE_PORT: '0',
+          ULTIMATE_NO_OPEN: '1',
+          TAILSCALE_COMMAND: cli,
+        }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
     let output = ''
     supervisor.stdout.on('data', (chunk) => (output += chunk))
     supervisor.stderr.on('data', (chunk) => (output += chunk))
