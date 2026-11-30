@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, vi } from 'vitest'
-import { createWeb } from '../server/web.ts'
+import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
+import { createWeb, webFacets } from '../server/web.ts'
 import type { WebBuildRequest } from '../server/web-build.ts'
 import { until } from './helpers.ts'
 
@@ -77,6 +78,65 @@ test('a page load after a source change gets the last bundle this process built 
     releases[1]()
     await until(() => !web.info().building)
     expect(await page(web)).toContain('build 2')
+  } finally {
+    for (const release of releases) release()
+    await web.close()
+  }
+})
+
+test('a page load after a trust revoke waits for the rebuild instead of serving the revoked facet', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-revoke-')))
+  const userHome = join(root, 'home')
+  const projectRoot = join(root, 'project')
+  const facet = join(projectRoot, '.ultimate/extensions/my-app/web.solid.tsx')
+  const trust = new ProjectTrustStore(join(userHome, '.ultimate'))
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await mkdir(join(projectRoot, '.ultimate/extensions/my-app'), { recursive: true })
+  await writeFile(facet, 'export default {}')
+  trust.set(projectRoot, true)
+  const ultimateRoot = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1)
+  const releases: (() => void)[] = []
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    const facets = await webFacets(ultimateRoot, projectRoot, userHome)
+    await new Promise<void>((resolve) => releases.push(resolve))
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), `<head></head>${facets.join(' ')}`)
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
+    return { stdout: '', stderr: '' }
+  })
+  let change: ((file: string) => Promise<void> | void) | undefined
+  const web = await createWeb({
+    ultimateRoot,
+    projectRoot,
+    userHome,
+    home: join(root, 'state'),
+    watch: (attach) =>
+      attach({
+        add: () => {},
+        on: (event: string, handler: typeof change) => {
+          if (event === 'change') change = handler
+        },
+        off: () => {},
+      } as never),
+    before: async () => {},
+    held: () => false,
+    pages: () => 0,
+    changed: () => {},
+    notice: (message) => expect.fail(message),
+  })
+  try {
+    const first = page(web)
+    await until(() => releases.length === 1)
+    releases[0]()
+    expect(await first).toContain(facet)
+
+    trust.set(projectRoot, false)
+    await change!(join(userHome, '.ultimate/trust.json'))
+    const second = page(web)
+    await until(() => releases.length === 2)
+    releases[1]()
+    expect(await second).not.toContain(facet)
   } finally {
     for (const release of releases) release()
     await web.close()
