@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
+import { errorMessage } from './errors.shared.ts'
 import { mergeFamilies, parseFamilies } from './families.shared.ts'
 import type { Families } from './families.shared.ts'
 import { readJson, updateJson } from './json-file.ts'
@@ -46,9 +47,7 @@ export async function readFamilyLayers(
     try {
       return parseFamilies(value)
     } catch (error) {
-      errors.push(
-        `${where}: ${error instanceof Error ? error.message : String(error)}. None of its families apply until it is fixed.`,
-      )
+      errors.push(`${where}: ${errorMessage(error)}. None of its families apply until it is fixed.`)
       return parseFamilies(undefined)
     }
   }

@@ -19,7 +19,7 @@ import { providerKeyStandsIn } from '../../lib/openai.ts'
 import { readFamilyLayers } from '../../lib/families-settings.ts'
 import { isolatable } from '../../lib/git.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { readSecret, secretMetadata } from '../../lib/secrets.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -390,7 +390,7 @@ function checkAreaWithDeferredThrowHandling(
     .catch((error: unknown): SetupIssue => ({
       area: 'Setup check',
       status: 'info',
-      summary: `one check failed: ${error instanceof Error ? error.message : String(error)}`,
+      summary: `one check failed: ${errorMessage(error)}`,
     }))
 }
 

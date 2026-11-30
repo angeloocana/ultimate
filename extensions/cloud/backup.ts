@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { httpBase } from '../../lib/cloud.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
 import { uploadSnapshot } from './snapshot.ts'
 import type { LastBackup } from './types.ts'
@@ -140,7 +140,7 @@ const FIRST_MATCH_FAILURE_REASONS: [RegExp, string][] = [
 ]
 export function classify(error: unknown) {
   if (error instanceof Conflict) return 'conflict'
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorMessage(error)
   const known = FIRST_MATCH_FAILURE_REASONS.find(([pattern]) => pattern.test(message))
   if (known) return known[1]
   const status = /returned ([45]\d\d)\b/.exec(message)

@@ -1,4 +1,4 @@
-import { inProcess, meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, inProcess, meansNone } from '../../lib/errors.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 
@@ -39,8 +39,7 @@ export const screenSupported = () =>
   typeof navigator.mediaDevices?.getDisplayMedia === 'function' &&
   typeof MediaRecorder !== 'undefined'
 
-const failureText = (failure: unknown) =>
-  `Could not record the screen: ${failure instanceof Error ? failure.message : String(failure)}`
+const failureText = (failure: unknown) => `Could not record the screen: ${errorMessage(failure)}`
 
 const declined = (failure: unknown) =>
   failure instanceof DOMException && failure.name === 'NotAllowedError'

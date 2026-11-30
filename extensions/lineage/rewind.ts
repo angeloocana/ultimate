@@ -14,7 +14,7 @@ import {
 import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import { git } from '../../lib/git.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Committed } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -409,7 +409,7 @@ export function rewindTask(host: ExtensionHost) {
               status: 'terminal',
               outcome: {
                 status: 'failed',
-                error: { message: error instanceof Error ? error.message : String(error) },
+                error: { message: errorMessage(error) },
               },
             }),
             ctx,

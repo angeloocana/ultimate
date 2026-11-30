@@ -1,5 +1,5 @@
 import type { Readable, Writable } from 'node:stream'
-import { inProcess } from '../../lib/errors.shared.ts'
+import { errorMessage, inProcess } from '../../lib/errors.shared.ts'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Message = {
@@ -40,7 +40,7 @@ export function connectRpc(input: Readable, output: Writable, handlers: RpcHandl
           id,
           error: {
             code: error instanceof RpcError ? error.code : -32603,
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
           },
         }),
     )

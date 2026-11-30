@@ -1,3 +1,5 @@
+import { errorMessage } from './errors.shared.ts'
+
 export type Git = (...args: string[]) => Promise<string>
 
 export function otherTransport(url: string): string | undefined {
@@ -12,8 +14,6 @@ export function otherTransport(url: string): string | undefined {
   return undefined
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
-
 export async function fetchOrigin(git: Git): Promise<void> {
   try {
     await git('fetch', '--quiet', 'origin')
@@ -24,9 +24,12 @@ export async function fetchOrigin(git: Git): Promise<void> {
     try {
       await git('fetch', '--quiet', alternative, '+refs/heads/*:refs/remotes/origin/*')
     } catch (second) {
-      throw new Error(`${message(error)}\nRetry over ${alternative}: ${message(second)}`, {
-        cause: second,
-      })
+      throw new Error(
+        `${errorMessage(error)}\nRetry over ${alternative}: ${errorMessage(second)}`,
+        {
+          cause: second,
+        },
+      )
     }
     const head = await git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD').catch(() => '')
     if (head) return

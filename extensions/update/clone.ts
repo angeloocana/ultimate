@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Git } from '../../lib/fast-forward.ts'
 import { fetchOrigin, standing } from '../../lib/fast-forward.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
 import { corePath, packagePath } from '../../lib/layers.ts'
 import { acquireLock } from '../../lib/lock.ts'
 import type { Layers, UpdateState } from './refs.ts'
@@ -37,10 +37,7 @@ export async function fetchIfDue(git: Git, root: string, now: number, force = fa
   const cloneFetchStillFresh =
     !force && cloneFetchMtimeMs !== undefined && now - cloneFetchMtimeMs < FETCH_EVERY
   if (cloneFetchStillFresh) return undefined
-  return fetchOrigin(git).then(
-    () => undefined,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  )
+  return fetchOrigin(git).then(() => undefined, errorMessage)
 }
 
 export async function withLock<T>(

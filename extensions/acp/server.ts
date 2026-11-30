@@ -11,7 +11,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { implementAction } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
-import { inProcess } from '../../lib/errors.shared.ts'
+import { errorMessage, inProcess } from '../../lib/errors.shared.ts'
 import { batch, deadline } from '../../lib/timers.shared.ts'
 import { spawn, execFile } from '../../lib/spawn.ts'
 import type { ActionContext } from '../../server/actions.ts'
@@ -96,7 +96,7 @@ export function makeClient(host: ExtensionHost) {
       const session = await tx.doc(Session, id)
       if (session.status !== 'offline') session.status = 'error'
       delete session.permission
-      session.error = error instanceof Error ? error.message : String(error)
+      session.error = errorMessage(error)
       await settleTurn(tx, id)
       await appendAssistant(tx, id, [], 'error', session.error)
     })

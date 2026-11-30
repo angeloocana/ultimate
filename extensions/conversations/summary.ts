@@ -31,6 +31,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { Trees } from './api.ts'
 import { summaryModel } from './summary-model.ts'
 import { isInput } from '../../lib/entries.shared.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import type { SummaryModel, SummaryModelHost } from './summary-model.ts'
 import type { SummaryRecord, SummaryStatus, SummaryDiscard } from './types.ts'
 import {
@@ -712,7 +713,7 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
           }
         } catch (error) {
           if (runtime.signal.aborted) throw error
-          summaryFailure = error instanceof Error ? error.message : String(error)
+          summaryFailure = errorMessage(error)
         }
         const completed = submissionsForAnswer(
           await Promise.all(

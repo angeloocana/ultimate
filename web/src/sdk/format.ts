@@ -54,9 +54,7 @@ export function prettyName(folder: string) {
 export { plural } from '../../../lib/plural.web.ts'
 
 /** What to show for a thrown value: an Error's message, anything else as a string. */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+export { errorMessage } from '../../../lib/errors.shared.ts'
 
 const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockWithSeconds = new Intl.DateTimeFormat([], {
