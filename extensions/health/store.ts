@@ -12,6 +12,7 @@ export interface HealthEntry {
   error?: string
   lastUsed?: EpochMilliseconds
   lastAuth?: EpochMilliseconds
+  billing?: EpochMilliseconds[]
   transient?: EpochMilliseconds[]
 }
 
@@ -129,15 +130,18 @@ export function failureKind(
 }
 
 const spansFailureWindow = (failures: number[]) =>
-  failures.length && failures.at(-1)! - failures[0] >= STREAK_WINDOW
+  failures.length > 0 && failures.at(-1)! - failures[0] >= STREAK_WINDOW
+
+const streakReached = (failures: number[] | undefined, lastSuccess: number, since: number) => {
+  const recent = (failures ?? []).filter((at) => at > lastSuccess && at > since)
+  return recent.length >= STREAK || spansFailureWindow(recent)
+}
 
 function failingCause(entry: HealthEntry, since = -Infinity): ProviderHealth['cause'] | undefined {
   const lastSuccess = entry.lastOk ?? -Infinity
   if (entry.lastAuth !== undefined && entry.lastAuth > lastSuccess) return 'auth'
-  const recentFailures = (entry.transient ?? []).filter((at) => at > lastSuccess && at > since)
-  const failureCountReached = recentFailures.length >= STREAK
-  if (failureCountReached || spansFailureWindow(recentFailures))
-    return failureKind(entry.error ?? '') === 'billing' ? 'billing' : 'transient'
+  if (streakReached(entry.billing, lastSuccess, since)) return 'billing'
+  if (streakReached(entry.transient, lastSuccess, since)) return 'transient'
   return undefined
 }
 
@@ -153,8 +157,14 @@ function apply(before: HealthEntry, update: HealthEntry): HealthEntry {
   return merge(before, {
     ...update,
     ...(kind === 'auth' ? { lastAuth: newestFailure } : {}),
-    ...(kind === 'transient' || kind === 'billing' ? { transient: [newestFailure] } : {}),
+    ...(kind === 'billing' ? { billing: [newestFailure] } : {}),
+    ...(kind === 'transient' ? { transient: [newestFailure] } : {}),
   })
+}
+
+const mergeStreak = (a?: EpochMilliseconds[], b?: EpochMilliseconds[]) => {
+  const latest = [...new Set([...(a ?? []), ...(b ?? [])])].toSorted((x, y) => x - y).slice(-STREAK)
+  return latest.length ? latest : undefined
 }
 
 export function merge(a: HealthEntry, b: HealthEntry): HealthEntry {
@@ -163,10 +173,10 @@ export function merge(a: HealthEntry, b: HealthEntry): HealthEntry {
     const value = Math.max(a[key] ?? -Infinity, b[key] ?? -Infinity)
     if (Number.isFinite(value)) merged[key] = value
   }
-  const latestFailuresAscending = [...new Set([...(a.transient ?? []), ...(b.transient ?? [])])]
-    .toSorted((x, y) => x - y)
-    .slice(-STREAK)
-  if (latestFailuresAscending.length) merged.transient = latestFailuresAscending
+  const billing = mergeStreak(a.billing, b.billing)
+  if (billing) merged.billing = billing
+  const transient = mergeStreak(a.transient, b.transient)
+  if (transient) merged.transient = transient
   const newestFailure = (b.lastFail ?? -Infinity) >= (a.lastFail ?? -Infinity) ? b : a
   const error = newestFailure.error ?? (newestFailure === b ? a.error : b.error)
   if (merged.lastFail !== undefined && error !== undefined) merged.error = error
@@ -182,6 +192,12 @@ function parseOrEmptyHealthFile(text: string): unknown {
   } catch {
     return {}
   }
+}
+
+const readStreak = (value: unknown) => {
+  if (!Array.isArray(value)) return undefined
+  const times = value.filter((at): at is number => stamp(at) !== undefined)
+  return times.length ? times.toSorted((x, y) => x - y).slice(-STREAK) : undefined
 }
 
 async function readFileHealth(userHome: string): Promise<HealthFile> {
@@ -205,10 +221,10 @@ async function readFileHealth(userHome: string): Promise<HealthFile> {
         if (at !== undefined) entry[key] = at
       }
       if (typeof fields.error === 'string') entry.error = sanitize(fields.error)
-      if (Array.isArray(fields.transient)) {
-        const transient = fields.transient.filter((at) => stamp(at) !== undefined) as number[]
-        if (transient.length) entry.transient = transient.toSorted((x, y) => x - y).slice(-STREAK)
-      }
+      const billing = readStreak(fields.billing)
+      if (billing) entry.billing = billing
+      const transient = readStreak(fields.transient)
+      if (transient) entry.transient = transient
       providers[provider] = entry
     }
   return { providers }
@@ -218,7 +234,7 @@ const toHealth = (file: HealthFile, now: number): ProviderHealth[] =>
   Object.entries(file.providers)
     .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([provider, entry]) => {
-      const { lastAuth: _auth, transient: _transient, ...publicHealth } = entry
+      const { lastAuth: _auth, billing: _billing, transient: _transient, ...publicHealth } = entry
       const streakExpiryCutoff = now - STALE
       const cause = failingCause(entry, streakExpiryCutoff)
       return {

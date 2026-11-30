@@ -21,7 +21,7 @@ import {
 import { MEMORY_SURFACE, useOpenMemory } from '../lineage/ui.solid.tsx'
 import type { GithubRepo } from '../workspaces/refs.ts'
 import { useProjectRepo } from '../workspaces/ui.solid.tsx'
-import { ProjectSwitch } from './points.web.ts'
+import { ProjectSwitch, RowEnd } from './points.web.ts'
 import { useMemorySummary } from './root.solid.tsx'
 import { shell, useSidebarState, useSurface } from './state.solid.tsx'
 import { ProjectSwatch, RepoLabel } from './ui.solid.tsx'
@@ -125,6 +125,7 @@ export function Project(props: { root?: ConversationId; shown: boolean; children
             >
               {name()}
             </Button>
+            <Provided point={RowEnd} input={{ conversation: root() }} />
             <Show when={!open()}>
               <MemoryHint root={root()} />
             </Show>

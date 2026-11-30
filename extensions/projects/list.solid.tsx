@@ -10,7 +10,7 @@ const NAVIGATION_EXPIRY_MS = 15_000
 
 const [opening, setOpening] = createRoot(() => createSignal<string>())
 let cancelOpening: (() => void) | undefined
-const open = (url: string | undefined) => {
+export const open = (url: string | undefined) => {
   cancelOpening?.()
   setOpening(url)
   if (url) cancelOpening = deadline(NAVIGATION_EXPIRY_MS, () => setOpening())
@@ -46,7 +46,10 @@ export function useVisibleReads(active: () => boolean = () => true) {
   return { projects, showCount, whileVisible }
 }
 
-export function useProjectLink(project: () => RunningProject) {
+export function useProjectLink(
+  project: () => RunningProject,
+  shownMachine: () => boolean = () => false,
+) {
   const name = () => prettyName(project().name)
   const pending = () => opening() === project().url
   const busy = () => (project().busy ?? 0) > 0
@@ -58,9 +61,10 @@ export function useProjectLink(project: () => RunningProject) {
   const title = createMemo(() =>
     [
       name(),
+      shownMachine() && project().machine,
       project().repo?.name,
       port(),
-      unreachable() && to().reason,
+      !here() && to().reason,
       questions() && `${questions()} for you`,
       busy() && 'working',
       here() && to().reason,

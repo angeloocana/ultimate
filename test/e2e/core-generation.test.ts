@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { post, sourceCopy, temp, until } from '../helpers.ts'
-import { fixture, homes } from './supervisor-helpers.ts'
+import { fixture } from './supervisor-helpers.ts'
 
 type Answer = { facet: string; core: string | null; generation: string }
 
@@ -29,7 +29,6 @@ async function which(url: string): Promise<Answer | undefined> {
 describe('Ultimates sharing one clone', () => {
   it('reload extension edits, never run a newer checkout on an old core, and keep serving when the new core fails', async () => {
     const parent = await temp('ultimate-shared-clone-')
-    homes.push(parent)
     const clone = await sourceCopy(parent)
     const facet = join(clone, 'extensions/core-probe/server.ts')
     await mkdir(join(clone, 'extensions/core-probe'))
