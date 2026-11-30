@@ -331,6 +331,78 @@ export const actions = {
     const section = installed.sections![0]
     expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('new')
   })
+  it('refuses to activate a facet and stops the pass if an existing core file changes mid-reload', async () => {
+    const control = {
+      version: 'v1',
+      mutate: false,
+      original: '',
+      loads: [] as string[],
+      disposed: [] as string[],
+    }
+    ;(globalThis as { testMidPassCoreChange?: typeof control }).testMidPassCoreChange = control
+    try {
+      const { server, options } = await fixture(false, {
+        'a-mid': `
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { defineExtension, section } from '@earendil-works/pi-durable'
+export const reloadOnSettings = true
+export default async (host) => {
+  const control = globalThis.testMidPassCoreChange
+  const version = control.version
+  control.loads.push('a-mid:' + version)
+  if (control.mutate) {
+    control.mutate = false
+    const file = join(host.ultimateRoot, 'server/main.ts')
+    control.original = await readFile(file, 'utf8')
+    await writeFile(file, control.original + '\\n// mid-pass edit\\n')
+    host.onClose(async () => { control.disposed.push(version) })
+  }
+  return defineExtension({ name: 'a-mid', sections: [section('a-mid', () => version)] })
+}
+export const actions = {
+  reload: (_, { host }) => host.reloadExtensions(),
+}
+`,
+        'b-after': `
+import { defineExtension, section } from '@earendil-works/pi-durable'
+export const reloadOnSettings = true
+export default () => {
+  const control = globalThis.testMidPassCoreChange
+  const version = control.version
+  control.loads.push('b-after:' + version)
+  return defineExtension({ name: 'b-after', sections: [section('b-after', () => version)] })
+}
+`,
+      })
+      const rendered = async (name: string) =>
+        server.host.registry
+          .snapshot()
+          .extension(name)!
+          .sections![0].render({} as never, context)
+      expect(await rendered('a-mid')).toBe('v1')
+      expect(await rendered('b-after')).toBe('v1')
+      expect(server.host.builds.coreChanged()).toBe(false)
+
+      control.loads = []
+      control.version = 'v2'
+      control.mutate = true
+      await expect(
+        server.extensions.invoke('a-mid', 'reload', null, new AbortController().signal),
+      ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
+      expect(control.loads).toEqual(['a-mid:v2'])
+      expect(control.disposed).toEqual(['v2'])
+      expect(await rendered('a-mid')).toBe('v1')
+      expect(await rendered('b-after')).toBe('v1')
+
+      await writeFile(join(options.ultimateRoot, 'server/main.ts'), control.original)
+      await until(
+        async () => (await rendered('a-mid')) === 'v2' && (await rendered('b-after')) === 'v2',
+      )
+    } finally {
+      delete (globalThis as { testMidPassCoreChange?: typeof control }).testMidPassCoreChange
+    }
+  })
   it('loads no extension while an onBeforeLoad callback still waits, such as for an install', async () => {
     const install = { installed: true, waiting: 0, finish: () => {} }
     ;(globalThis as { testInstall?: typeof install }).testInstall = install
