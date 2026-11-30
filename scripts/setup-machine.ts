@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { meansNone } from '../lib/errors.shared.ts'
 
-export interface UnitOptions {
+interface UnitOptions {
   clone: string
   project: string
   home: string
@@ -14,7 +14,7 @@ export interface UnitOptions {
   path: string
 }
 
-export interface Unit {
+interface Unit {
   name: string
   content: string
 }
@@ -54,7 +54,7 @@ function unit(description: string, service: string[]) {
 
 const systemdSpecialCharacters = /[\s"'\\%$]/
 
-export function checkPaths(paths: Record<string, string>) {
+function checkPaths(paths: Record<string, string>) {
   for (const [name, path] of Object.entries(paths))
     if (systemdSpecialCharacters.test(path))
       throw new Error(
@@ -100,7 +100,7 @@ export function loginPath(
   return [login, current].filter(Boolean).join(':')
 }
 
-export function servicePath(node: string, path: string, misread?: RegExp) {
+function servicePath(node: string, path: string, misread?: RegExp) {
   const persistentAbsoluteUserPaths = path
     .split(':')
     .filter(
@@ -149,7 +149,7 @@ export function renderUnits(options: UnitOptions): Unit[] {
   }))
 }
 
-export interface Agent {
+interface Agent {
   label: string
   name: string
   content: string
@@ -165,7 +165,7 @@ const xml = (value: string) =>
 
 const string = (value: string) => `<string>${xml(value)}</string>`
 
-export const agentLog = (home: string, label: string) =>
+const agentLog = (home: string, label: string) =>
   join(home, 'Library/Logs/ultimate', `${label}.log`)
 
 export function renderAgents(options: UnitOptions): Agent[] {

@@ -6,7 +6,7 @@ import { cycles } from '../server/extension-apis.ts'
 import { declaredExtensions } from '../lib/declared.ts'
 
 type Kind = 'import' | 'type' | 'need' | 'want' | 'requires'
-export type Graph = Map<string, { core: boolean; deps: Map<string, Set<Kind>> }>
+type Graph = Map<string, { core: boolean; deps: Map<string, Set<Kind>> }>
 
 const sources = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {

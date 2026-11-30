@@ -149,6 +149,7 @@ async function project(setup = '') {
   const root = await temp()
   await linkDependencies(root)
   await mkdir(join(root, 'web'))
+  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(root, 'vite.config.ts'),
     "export default { root: 'web', optimizeDeps: { noDiscovery: true } }",
