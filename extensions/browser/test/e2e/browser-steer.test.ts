@@ -1,17 +1,15 @@
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { expect, it } from 'vitest'
 import { context } from '../../../../server/harness.ts'
-import { fauxServer, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltServer, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 // A branch's `until` held its run for 10 minutes; a steer could not reach it before the wait timed out (#531986).
 it('ends a browser until when a steer arrives, and lets the run go on', async () => {
   const home = await temp('ultimate-browser-steer-')
-  const server = await fauxServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: resolve('.'),
+  const server = await prebuiltServer({
     userHome: home,
     home: join(home, 'state'),
     port: 0,
