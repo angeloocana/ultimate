@@ -8,7 +8,7 @@ import { exec } from '../lib/exec.ts'
 import { git } from '../lib/git.ts'
 import { extensionGraph } from './deps.ts'
 
-export type Suite = 'fast' | 'e2e'
+type Suite = 'fast' | 'e2e'
 
 const suites: Suite[] = ['fast', 'e2e']
 const configs: Record<Suite, string[]> = {

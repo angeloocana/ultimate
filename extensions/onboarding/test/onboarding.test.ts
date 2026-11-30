@@ -1,12 +1,17 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { expect, it, vi } from 'vitest'
+import { join } from 'node:path'
+import { beforeAll, expect, it, vi } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import { fauxServer, post, temp, removeTemp } from '../../../test/helpers.ts'
+import { fauxServer, post, sourceCopy, temp, removeTemp } from '../../../test/helpers.ts'
 import { context } from '../../../server/harness.ts'
 import { git } from '../../../lib/git.ts'
 import { updateSettings } from '../../../lib/settings.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 it('reports what an undecided project setup would add, validates first-run choices, and remembers the first run', async () => {
   const home = await temp('ultimate-onboarding-')
@@ -32,7 +37,7 @@ it('reports what an undecided project setup would add, validates first-run choic
     JSON.stringify({ extensions: { disable: ['plan'] } }),
   )
   const options = {
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),
@@ -102,7 +107,7 @@ it('offers setup only to named definitions, refuses inapplicable cards, and dedu
     '---\nname: setup-guide\ndescription: Setup guide\nresident: true\ntools: [setup, codemode]\n---\nHelp with setup.',
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),

@@ -66,7 +66,7 @@ export function findProject(
   return matches[0]
 }
 
-export interface RestoreOptions {
+interface RestoreOptions {
   url: string
   token: string
   secret: string
@@ -188,7 +188,7 @@ async function replayRestoreSteps(home: string, journal: RestoreJournal) {
   return { backup, moves, dir, database }
 }
 
-export const finishRestore = (home: string) =>
+const finishRestore = (home: string) =>
   locked(home, async () => {
     const journal: RestoreJournal | undefined = await readJournal(home)
     if (!journal?.restore) throw new Error(`No interrupted restore in ${home}`)

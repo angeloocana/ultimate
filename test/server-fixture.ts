@@ -31,6 +31,7 @@ export async function fixture(extra = false, sources?: Record<string, string>, e
   })
   await mkdir(join(ultimateRoot, 'web'), { recursive: true })
   await linkDependencies(ultimateRoot)
+  await writeFile(join(ultimateRoot, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(ultimateRoot, 'vite.config.ts'),
     "import { defineConfig } from 'vite-plus'; export default defineConfig({ root: 'web', cacheDir: '.vite-cache', optimizeDeps: { noDiscovery: true } })",

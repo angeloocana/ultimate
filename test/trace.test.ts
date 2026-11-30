@@ -90,6 +90,7 @@ async function start() {
   const root = await temp('ultimate-trace-')
   await linkDependencies(root)
   await mkdir(join(root, 'web'))
+  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   // On macOS chokidar shares one FSEvents stream per tree across a process's servers; a server joining it receives
   // the late events of its own fresh files and restarts Vite mid-test. Without usePolling: false chokidar falls back to
   // polling on macOS instead of fs.watch.

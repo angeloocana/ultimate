@@ -543,6 +543,7 @@ it('returns a trace tree with its events on a running server', async () => {
   const root = await temp('ultimate-system-')
   await linkDependencies(root)
   await mkdir(join(root, 'web'))
+  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(root, 'vite.config.ts'),
     "export default { root: 'web', optimizeDeps: { noDiscovery: true } }",
