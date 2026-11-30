@@ -1,7 +1,7 @@
 import { attached } from './attachments.ts'
 import type { DraftFile, PastedImage } from './attachments.ts'
 
-export const maxStoredImageChars = 2_000_000
+const maxStoredImageChars = 2_000_000
 
 export function storedImages(key: string): PastedImage[] {
   const stored = localStorage.getItem(`${key}.images`)

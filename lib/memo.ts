@@ -7,7 +7,7 @@ const unreadable = (error: unknown) => {
   return ['ENOENT', 'ENOTDIR'].includes(code) ? '-' : `!${code}`
 }
 
-export async function signature(paths: readonly string[]) {
+async function signature(paths: readonly string[]) {
   const stats = await Promise.all(
     paths.map((path) =>
       stat(path, { bigint: true }).then(

@@ -19,7 +19,7 @@ interface Entry {
 
 let nextRev = 0
 
-export const readKey = ({ extension, action, args, conversation }: ReadSpec) =>
+const readKey = ({ extension, action, args, conversation }: ReadSpec) =>
   JSON.stringify([extension, action, args ?? null, conversation ?? null])
 
 const failure = (error: unknown, status?: number) => ({

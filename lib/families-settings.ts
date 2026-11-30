@@ -14,7 +14,7 @@ type Layer = ReturnType<typeof parseFamilies>
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
-export function projectKey(projectRoot: string) {
+function projectKey(projectRoot: string) {
   try {
     return decisionRoot(projectRoot)
   } catch {

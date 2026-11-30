@@ -71,7 +71,7 @@ export function reportMessage({ error, ...info }: Report): string {
   return `${info.kind.replaceAll('_', ' ')}${reason}${about}. ${String(error)}`
 }
 
-export function compactionProfile(contextWindow: number): Partial<CompactionPolicy> {
+function compactionProfile(contextWindow: number): Partial<CompactionPolicy> {
   if (contextWindow >= 1_000_000)
     return { reserveTokens: 32768, keepRecentTokens: 60000, backgroundTokens: 131072 }
   if (contextWindow >= 500_000)

@@ -7,7 +7,7 @@ export type EffectOutcome<R extends JsonValue> =
   | { ok: true; value: R }
   | { ok: false; error: string }
 
-export const STOPPED: EffectOutcome<never> = { ok: false, error: 'stopped' }
+const STOPPED: EffectOutcome<never> = { ok: false, error: 'stopped' }
 
 export function defineEffect<I extends JsonValue, R extends JsonValue>(
   name: string,

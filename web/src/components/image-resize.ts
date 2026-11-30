@@ -1,6 +1,6 @@
 import { maxImageBytes } from '../../../shared/protocol.ts'
 
-export const maxImageSide = 2000
+const maxImageSide = 2000
 
 export type FittedImage = { blob: Blob; note?: string }
 

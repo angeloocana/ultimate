@@ -12,7 +12,7 @@ import { Shortcut } from './palette.solid.tsx'
 import { isPreview, projectName } from './project.ts'
 import { sidebarWidthBeyondPhone as alignSurfaceTabsWithSidebar } from './shell.solid.tsx'
 
-export function ProjectChip() {
+function ProjectChip() {
   const system = useSystem()
   const name = () => projectName(system())
   const preview = () => {
@@ -36,7 +36,7 @@ export function ProjectChip() {
   )
 }
 
-export function Wordmark(props: { onClick?: () => void; label?: string }) {
+function Wordmark(props: { onClick?: () => void; label?: string }) {
   return (
     <Show
       when={props.onClick}

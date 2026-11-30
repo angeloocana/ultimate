@@ -141,7 +141,7 @@ function Trail() {
   )
 }
 
-export function useRegion(region: 'sidebar' | 'panels') {
+function useRegion(region: 'sidebar' | 'panels') {
   return useExternal(() => layout.has(region), layout.subscribe)
 }
 

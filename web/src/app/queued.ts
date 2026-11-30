@@ -26,7 +26,7 @@ export function queuedInput(item: InboxItem): QueuedInput | undefined {
   }
 }
 
-export const queuedLine = (text: string) => text.replace(/\s*\n\s*/g, ' ↵ ')
+const queuedLine = (text: string) => text.replace(/\s*\n\s*/g, ' ↵ ')
 
 export function previewParts(
   text: string,

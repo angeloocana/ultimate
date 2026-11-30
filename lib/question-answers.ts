@@ -9,7 +9,7 @@ export type Reply = { answers?: Answer[]; note?: string; text?: string }
 
 const filled = (text: unknown) => typeof text === 'string' && !!text.trim()
 
-export function validAnswers(value: unknown): value is Answer[] {
+function validAnswers(value: unknown): value is Answer[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -23,7 +23,7 @@ export function validAnswers(value: unknown): value is Answer[] {
   )
 }
 
-export function checkAnswers(answers: { question: string }[], questions: readonly Question[]) {
+function checkAnswers(answers: { question: string }[], questions: readonly Question[]) {
   if (
     new Set(answers.map((a) => a.question)).size !== answers.length ||
     answers.some((a) => !questions.some((q) => q.text === a.question))

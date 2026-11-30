@@ -21,7 +21,7 @@ const languageOf = (name: string): BundledLanguage | 'text' => {
   return isBundled(id) ? id : 'text'
 }
 
-export const supportsLanguage = (name: string) => languageOf(name) !== 'text'
+const supportsLanguage = (name: string) => languageOf(name) !== 'text'
 
 const extensions: Record<string, string> = {
   cjs: 'js',

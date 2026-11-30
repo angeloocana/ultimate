@@ -6,7 +6,7 @@ export type OpenAiError = { status: number; message?: string; code?: string }
 
 export const OPENAI_SECRET = 'OPENAI_API_KEY'
 
-export function openaiProviderKeyUsable(
+function openaiProviderKeyUsable(
   runtime: Pick<
     ModelRuntime,
     'getProviderAuthStatus' | 'isUsingOAuth' | 'getProvider' | 'getAllModels'
@@ -38,7 +38,7 @@ export async function openaiSecretOrNonOAuthKey(
   return (await runtime.getAuth('openai', { signal }))?.auth.apiKey
 }
 
-export async function openaiError(failedResponse: Response): Promise<OpenAiError> {
+async function openaiError(failedResponse: Response): Promise<OpenAiError> {
   let body: unknown
   try {
     body = await failedResponse.json()

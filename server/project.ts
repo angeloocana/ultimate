@@ -22,7 +22,7 @@ export interface ProjectInfo {
 export async function writeProject(home: string, root: string, name: string) {
   await atomicJson(join(home, 'project.json'), JSON.stringify({ root, name, openedAt: Date.now() }))
 }
-export async function atomicJson(path: string, value: string) {
+async function atomicJson(path: string, value: string) {
   const temporary = `${path}.${process.pid}.tmp`
   await writeFile(temporary, value + '\n')
   await rename(temporary, path)

@@ -437,7 +437,7 @@ export async function agentRoots(ultimateRoot: string, projectRoot: string, user
   return Object.assign(roots, { errors })
 }
 
-export async function discoveryPaths(ultimateRoot: string, projectRoot: string, userHome: string) {
+async function discoveryPaths(ultimateRoot: string, projectRoot: string, userHome: string) {
   const roots = await agentRoots(ultimateRoot, projectRoot, userHome)
   const files = await Promise.all(
     roots.map(async ({ path }) =>
