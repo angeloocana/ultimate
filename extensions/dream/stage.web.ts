@@ -1,14 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import type { Dream, Prepared, Sleep } from './refs.ts'
 
-export type DreamStage =
-  | 'none'
-  | 'woke'
-  | 'preparing'
-  | 'prepared'
-  | 'sleeping'
-  | 'failed'
-  | 'asleep'
+type DreamStage = 'none' | 'woke' | 'preparing' | 'prepared' | 'sleeping' | 'failed' | 'asleep'
 
 export function dreamStage(
   doc: { dream?: Dream; prepared?: Prepared; sleep?: Sleep },

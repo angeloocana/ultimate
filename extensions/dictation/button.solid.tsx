@@ -13,8 +13,9 @@ import {
   writingAs,
 } from '@/sdk/solid'
 import type { Dictation } from '@/sdk/solid'
+import { base64 } from '../../lib/base64.web.ts'
 import { deadline } from '../../lib/timers.shared.ts'
-import { base64, capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
+import { capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
 import { startCue, stopCue } from '../../lib/cues.web.ts'
 import type { Sink, Take } from './capture.web.ts'
 import { SegmentAction, StatusAction, TranscribeAction } from './refs.ts'

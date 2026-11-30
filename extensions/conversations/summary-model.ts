@@ -56,7 +56,7 @@ export async function summaryModelSetting(
   }
 }
 
-export const FALLBACK_SUMMARY_MODELS = [
+const FALLBACK_SUMMARY_MODELS = [
   'openai-codex/gpt-6-luna',
   'anthropic/claude-haiku-5-5',
   'openrouter/anthropic/claude-haiku-5.5',

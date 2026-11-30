@@ -8,7 +8,7 @@ export type Phase =
   | 'wrapping_up'
 type FirstRunInputSubmissionId = number
 
-export type PhaseRow = {
+type PhaseRow = {
   run?: FirstRunInputSubmissionId
   phase?: Phase
   confidence?: number

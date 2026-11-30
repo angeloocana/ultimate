@@ -53,7 +53,7 @@ function remoteOf(file: FileResource): RemoteFile {
   }
 }
 
-export function geminiClient(key: string, { fetch, pollMs }: Google) {
+function geminiClient(key: string, { fetch, pollMs }: Google) {
   const call = async (
     path: string,
     init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },

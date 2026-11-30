@@ -17,7 +17,7 @@ import { ClaudeCodeEnv } from './api.ts'
 import type { ClaudeCodeEnvService } from './api.ts'
 import { StatusAction } from './refs.ts'
 
-export function createUltimateClaudeCodeProvider() {
+function createUltimateClaudeCodeProvider() {
   const provider = createClaudeCodeProvider()
   const getModels = () =>
     provider

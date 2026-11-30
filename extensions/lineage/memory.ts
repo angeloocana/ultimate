@@ -11,7 +11,7 @@ export const BODY_CHARS = 2000
 
 export const MEMORY_RULES = `slug kebab-case, matching ${MEMORY_SLUG.source} (at most 48 characters); line a single line of at most ${LINE_CHARS} characters; body at most ${BODY_CHARS} characters; at most ${MEMORY_LIMIT} memories per root`
 
-export type MemoryOp =
+type MemoryOp =
   | {
       op: 'add'
       slug: string

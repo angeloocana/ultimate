@@ -63,7 +63,7 @@ export const EarlyReplies = defineDoc<{ pending: Record<string, { settledBy?: En
 export const sameOwner = (a: Owner, b: Owner) =>
   a.kind === 'tell' ? b.kind === 'tell' && a.key === b.key : b.kind === a.kind && a.id === b.id
 
-export async function runInputs(tx: Tx, to: ConversationId) {
+async function runInputs(tx: Tx, to: ConversationId) {
   const entries: EntryRecord[] = []
   for (const id of (await tx.doc(LiveDoc, to)).run?.inputs ?? []) {
     const record = await tx.submission(id)

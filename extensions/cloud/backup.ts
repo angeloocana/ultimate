@@ -24,7 +24,7 @@ export async function readBackup(dir: string, key: string) {
 }
 export const writeBackup = (dir: string, file: BackupFile) => writeJson(backupPath(dir), file)
 
-export type Latest = Pick<LastBackup, 'id' | 'machine' | 'at'>
+type Latest = Pick<LastBackup, 'id' | 'machine' | 'at'>
 
 export class Conflict extends Error {
   readonly latest: Latest | undefined
@@ -34,7 +34,7 @@ export class Conflict extends Error {
   }
 }
 
-export interface BackupOptions {
+interface BackupOptions {
   url: string
   token: string
   secret: string

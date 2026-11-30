@@ -2,7 +2,7 @@ import { cell } from '../../lib/cell.web.ts'
 import { inProcess, overshadowed } from '../../lib/errors.shared.ts'
 import { MAX_SPOKEN } from './voices.shared.ts'
 
-export const CHARS_PER_SECOND = 14.5
+const CHARS_PER_SECOND = 14.5
 
 export type Sentence = {
   text: string
@@ -26,8 +26,7 @@ export type PlayerState = {
 const measured = new Map<number, number>()
 const rateKey = (rate: number) => Math.round(rate * 20) / 20
 
-export const charsPerSecond = (rate: number) =>
-  measured.get(rateKey(rate)) ?? CHARS_PER_SECOND * rate
+const charsPerSecond = (rate: number) => measured.get(rateKey(rate)) ?? CHARS_PER_SECOND * rate
 
 function learn(rate: number, chars: number, seconds: number) {
   if (seconds < 0.8 || chars < 12) return
@@ -80,14 +79,14 @@ export function splitSentences(text: string, final: boolean) {
   return { sentences, pending: rest }
 }
 
-export type SpeechEvents = {
+type SpeechEvents = {
   start: (seconds?: number) => void
   boundary: (charIndex: number) => void
   end: () => void
   blocked: () => void
 }
 
-export type SpeechEngine = {
+type SpeechEngine = {
   say: (text: string, rate: number, events: SpeechEvents) => void
   prefetch?: (text: string) => void
   unlock?: () => void
@@ -103,8 +102,7 @@ export const systemVoices = () => {
   }
 }
 
-export const isBlocked = (error: unknown) =>
-  error instanceof Error && error.name === 'NotAllowedError'
+const isBlocked = (error: unknown) => error instanceof Error && error.name === 'NotAllowedError'
 
 function queueSystemSpeech(
   text: string,
@@ -158,7 +156,7 @@ export function systemVoice(): SpeechEngine {
   }
 }
 
-export type AudioLike = {
+type AudioLike = {
   src: string
   playbackRate: number
   readonly duration: number
@@ -485,5 +483,3 @@ export function createPlayer(options: {
     },
   }
 }
-
-export type Player = ReturnType<typeof createPlayer>

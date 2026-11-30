@@ -270,10 +270,7 @@ function useSideChatPick(open: () => ConversationId | undefined): ModelPick {
   }
 }
 
-export function ClosingLine(props: {
-  last: NonNullable<SideChatSourceSession['last']>
-  source: string
-}) {
+function ClosingLine(props: { last: NonNullable<SideChatSourceSession['last']>; source: string }) {
   const text = () => closing(props.last, QUIET_MINUTES)
   return (
     <div class="flex flex-col items-center gap-0.5 px-4 pt-1 pb-3" data-side-chat-ended>

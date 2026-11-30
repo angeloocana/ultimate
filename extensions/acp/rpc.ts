@@ -11,7 +11,7 @@ type Message = {
   error?: { code: number; message: string; data?: Json }
 }
 
-export type RpcHandlers = {
+type RpcHandlers = {
   notify(method: string, params: Json): void
   request(method: string, params: Json): Promise<Json>
   disconnect(): void

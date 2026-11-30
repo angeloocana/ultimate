@@ -45,7 +45,7 @@ export const userActions = ['ready', 'dismiss', 'asleep', 'switch', 'later', 'sk
 
 const REQUEST_LOOKBACK_ENTRIES = 200
 
-export async function requestOf(tx: Tx, ultimate: ConversationId, call: EntryId) {
+async function requestOf(tx: Tx, ultimate: ConversationId, call: EntryId) {
   const page = await tx.scanEntries(
     { conversationId: ultimate, maxEntryId: call },
     REQUEST_LOOKBACK_ENTRIES,
@@ -76,7 +76,7 @@ export async function branched(
 const LEARNED_LINES = 3
 const SCRIPT_ERROR = 'Script error:'
 const LINE_CHARS = 200
-export const HANDOFF_CHARS = 12_000
+const HANDOFF_CHARS = 12_000
 
 const detachOverlay = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const fields = (args: unknown) =>
@@ -87,7 +87,7 @@ const text = (value: unknown, name: string, max: number) => {
   return value.trim()
 }
 
-export function prepare(args: unknown, now: number): Prepared {
+function prepare(args: unknown, now: number): Prepared {
   const input = fields(args)
   if (!Array.isArray(input.learned) || input.learned.length !== LEARNED_LINES)
     throw new Error(`learned must be an array of ${LEARNED_LINES} strings`)
@@ -185,7 +185,7 @@ async function finalBackup(host: ExtensionHost): Promise<NonNullable<Sleep['back
   }
 }
 
-export async function firstBackup(host: ExtensionHost) {
+async function firstBackup(host: ExtensionHost) {
   const cloud = host.want(CloudApi)
   if ((await cloud?.status()) !== 'on' || (await cloud!.lastBackup())) return
   await cloud!.backup().catch(meansNone)

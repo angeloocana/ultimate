@@ -23,7 +23,7 @@ type FastHost = Pick<ExtensionHost, 'userHome' | 'projectSettings' | 'notice'>
 
 const reported = new Set<string>()
 
-export const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
+const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
 
 const fastProvider = (model: string) =>
   FAST_PROVIDERS.some((provider) => model.startsWith(`${provider}/`))

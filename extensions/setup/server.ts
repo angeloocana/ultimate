@@ -432,7 +432,7 @@ export async function check(
     )
 }
 
-export function setupNote(issues: SetupIssue[]) {
+function setupNote(issues: SetupIssue[]) {
   const warnings = issues.filter((issue) => issue.status === 'warn')
   if (!warnings.length) return undefined
   return `Setup issues on this machine (the user sees them in the status line):\n${warnings

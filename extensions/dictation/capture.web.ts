@@ -40,14 +40,6 @@ function micFailure(failure: unknown) {
   return `Could not start recording: ${errorMessage(failure)}`
 }
 
-export async function base64(blob: Blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-  return btoa(binary)
-}
-
 const tap = `registerProcessor('dictation-tap', class extends AudioWorkletProcessor {
   buffer = new Float32Array(2048)
   at = 0

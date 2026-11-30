@@ -49,8 +49,8 @@ export type Landed = {
   flaky: string[]
   weight?: Weight
 }
-export type Weight = { added: number; removed: number; tokens: number }
-export type LanderCheck = {
+type Weight = { added: number; removed: number; tokens: number }
+type LanderCheck = {
   command: CheckCommand
   result: 'passed' | 'failed' | 'flaky'
   summary?: LastOutputLine

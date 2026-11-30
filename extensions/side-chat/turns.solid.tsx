@@ -33,7 +33,7 @@ import { splitReply, useSpokenText } from '../read-aloud/ui.solid.tsx'
 
 const short = (key: string) => key.slice(0, 8)
 
-export const timeOf = (entry: EntryRecord) => {
+const timeOf = (entry: EntryRecord) => {
   const message = entry.model?.[0]
   return message && 'timestamp' in message ? message.timestamp : 0
 }
@@ -104,7 +104,7 @@ function useSpokenReply(key: () => string) {
   )
 }
 
-export function SideChatTurnView(props: {
+function SideChatTurnView(props: {
   turn: {
     key: string
     data: SideChatTurn

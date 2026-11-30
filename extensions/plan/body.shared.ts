@@ -15,7 +15,7 @@ const sectionHeading = new RegExp(
 const canonical = (label: string) =>
   labels.find((known) => known.toLowerCase() === label.toLowerCase()) ?? label
 
-export type Section = { label?: string; text: string }
+type Section = { label?: string; text: string }
 
 export function sectionsOf(body: string): Section[] | undefined {
   const sections: Section[] = []

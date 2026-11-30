@@ -261,7 +261,7 @@ function warningText(items?: ParallelWarning[] | null) {
     ? `Warnings:\n${summary.map((item) => `- ${item.message}`).join('\n')}\n\n`
     : ''
 }
-export function normalizeUrls(value: unknown): string[] {
+function normalizeUrls(value: unknown): string[] {
   const urls = Array.isArray(value) ? value : [value]
   if (
     !urls.length ||
@@ -280,7 +280,7 @@ export function normalizeUrls(value: unknown): string[] {
   })
 }
 const nullableString = (item: unknown) => item == null || typeof item === 'string'
-export function validateResponse(value: SearchResponse | ExtractResponse, extract: boolean) {
+function validateResponse(value: SearchResponse | ExtractResponse, extract: boolean) {
   if (
     typeof (extract
       ? (value as ExtractResponse).extract_id

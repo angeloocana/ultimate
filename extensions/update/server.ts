@@ -34,7 +34,7 @@ import type { UpdateResult, UpdateState } from './refs.ts'
 import { UpdateApi } from './api.ts'
 import { AutomationsApi } from '../automations/api.ts'
 
-export const TICK = 5 * 60_000
+const TICK = 5 * 60_000
 
 export const gitIn =
   (root: string): Git =>
@@ -74,7 +74,7 @@ async function restartAfterCoreLanding(
 
 const swapAlreadyRunning = (error: string) => error.startsWith('A core swap is already in progress')
 
-export const AUTO_RESTART_PAUSE = 10 * 60_000
+const AUTO_RESTART_PAUSE = 10 * 60_000
 
 export function restartOnStaleLoad(options: {
   stale: () => Promise<boolean>

@@ -10,7 +10,7 @@ import { openSideChat, SheetComposer } from './panel.solid.tsx'
 import { SOURCE_KEY, useForkable, useSourceName } from './side.solid.tsx'
 import { togglesSideMode } from './side.web.ts'
 
-export const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 export function SideComposer(props: SolidComposerProps) {
   return <SheetComposer {...props} core={<ComposerFrame {...props} />} />

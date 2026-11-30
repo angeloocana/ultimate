@@ -61,7 +61,7 @@ export const cached = (message: AssistantMessage) =>
 
 const key = (id: ConversationId, model: ModelRef) => `${id}:${model.provider}/${model.modelId}`
 
-export function plan(
+function plan(
   doc: WarmDocState,
   id: ConversationId | undefined,
   model: ModelRef | undefined,

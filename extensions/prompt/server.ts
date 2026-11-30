@@ -210,7 +210,7 @@ async function instructionChanges(
   return { instructions, docs: named }
 }
 
-export function instructionNote(changes: { instructions: string[]; docs: string[] }) {
+function instructionNote(changes: { instructions: string[]; docs: string[] }) {
   return [
     changes.instructions.length > 0 &&
       `Instructions changed: ${changes.instructions.join(', ')}. Your system prompt now carries the new text; drop habits from the old one.`,

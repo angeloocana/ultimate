@@ -66,7 +66,7 @@ export const standingAgent = (conversation: SidebarConversation) =>
     conversation.parentConversationId === undefined &&
     conversation.ownerTaskId === undefined)
 
-export const newestInputFirst = (a: SidebarConversation, b: SidebarConversation) =>
+const newestInputFirst = (a: SidebarConversation, b: SidebarConversation) =>
   (b.inputAt ?? 0) - (a.inputAt ?? 0) || b.id - a.id
 
 const emptyParked: ReadonlySet<ConversationId> = new Set()

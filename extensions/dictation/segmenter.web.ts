@@ -4,7 +4,7 @@ const PRE_ROLL_SECONDS = 0.3
 const MAX_SEGMENT_SECONDS = 30
 const WAV_RATE = 16_000
 
-export const levelOf = (samples: Float32Array) => {
+const levelOf = (samples: Float32Array) => {
   let sum = 0
   for (const sample of samples) sum += sample * sample
   return Math.min(1, Math.pow(Math.sqrt(sum / Math.max(1, samples.length)) * 9, 0.8))

@@ -9,7 +9,7 @@ export type Happening =
   | { kind: 'tool'; role: Role; tool: Tool }
   | { kind: 'commit' | 'landed' | 'failed' }
 
-export function roleOf(label: string | undefined, standing: boolean): Role {
+function roleOf(label: string | undefined, standing: boolean): Role {
   if (standing) return 'ultimate'
   if (!label) return 'other'
   if (label === 'coordinator') return 'coordinator'
@@ -20,7 +20,7 @@ export function roleOf(label: string | undefined, standing: boolean): Role {
   return 'other'
 }
 
-export function toolOf(name: string): Tool {
+function toolOf(name: string): Tool {
   if (name === 'bash' || name === 'shell') return 'bash'
   if (name === 'edit' || name === 'write') return 'edit'
   if (name === 'read' || name === 'memory' || name === 'plan') return 'read'
@@ -72,7 +72,7 @@ export function tracker() {
   }
 }
 
-export type DemoStep = { at: number } & (
+type DemoStep = { at: number } & (
   | { do: 'start'; id: string; role: Role }
   | { do: 'stop'; id: string }
   | { do: 'tool'; id: string; tool: Tool }

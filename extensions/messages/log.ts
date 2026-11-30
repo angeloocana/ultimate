@@ -17,7 +17,7 @@ export async function append(tx: Tx, input: Omit<Message, 'id' | 'at'>) {
   return message
 }
 
-export function trim(messages: Message[], cap = 300) {
+function trim(messages: Message[], cap = 300) {
   let extra = messages.length - cap
   for (let i = 0; extra > 0 && i < messages.length;) {
     const openMessageMustStayVisible = isOpen(messages[i])

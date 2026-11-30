@@ -88,9 +88,9 @@ import { githubRepo } from '../../lib/project-identity.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-export type BranchImage = { data: string; mimeType: string }
+type BranchImage = { data: string; mimeType: string }
 
-export type OpenAbstract = {
+type OpenAbstract = {
   anchor: EntryId
   at: EntryId
   text: string
@@ -149,7 +149,7 @@ function transcriptLineWithoutThinking(message: Message) {
     ...(calls.length ? [`[Assistant tool calls]: ${calls.join('; ')}`] : []),
   ].join('\n\n')
 }
-export function sourceText(
+function sourceText(
   conversation: ConversationId,
   entries: readonly { id: EntryId }[],
   contributions: readonly (readonly Message[])[],
@@ -207,7 +207,7 @@ async function ask(
   return result
 }
 
-export async function rootsOf(host: Pick<ExtensionHost, 'harness'>, ctx: Context) {
+async function rootsOf(host: Pick<ExtensionHost, 'harness'>, ctx: Context) {
   return (
     (await host.harness().snapshot(Roots, ROOT_CONVERSATION_ID, ctx))?.roots ?? [
       ROOT_CONVERSATION_ID,
@@ -260,7 +260,7 @@ export async function branchOf(
   return { root, ...(intent ? { intent } : {}) }
 }
 
-export type AbstractInput = { text: string; at: EntryId; title?: string; feature?: string }
+type AbstractInput = { text: string; at: EntryId; title?: string; feature?: string }
 export async function abstract(tx: Tx, id: ConversationId, input: AbstractInput) {
   const roots = (await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots
   const root = await unownedRootBeforeWrites(tx, id, roots)
@@ -901,7 +901,7 @@ const ZOOM =
 
 const immutableOwnershipCache = new Map<ConversationId, boolean>()
 
-export async function lineageSection(
+async function lineageSection(
   host: Pick<ExtensionHost, 'harness'>,
   id: ConversationId,
   ctx: Context,

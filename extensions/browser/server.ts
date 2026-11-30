@@ -63,7 +63,7 @@ export async function browserBinary() {
   )
 }
 
-export function screenshotFile(home: string, cwd: string, path?: string) {
+function screenshotFile(home: string, cwd: string, path?: string) {
   if (path === undefined) return join(home, 'screenshots', `${Date.now()}-${randomUUID()}.png`)
   if (!path.endsWith('.png'))
     throw new Error(

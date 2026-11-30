@@ -3,7 +3,7 @@ import { inProcess } from '../../lib/errors.shared.ts'
 import { ListAction } from './refs.ts'
 import type { AutomationListItem } from './refs.ts'
 
-export type FetchList = (ref: typeof ListAction) => Promise<AutomationListItem[]>
+type FetchList = (ref: typeof ListAction) => Promise<AutomationListItem[]>
 
 type PanelShell = {
   showSurface: (id: string) => void

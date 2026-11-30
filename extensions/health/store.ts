@@ -15,15 +15,15 @@ export interface HealthEntry {
   transient?: EpochMilliseconds[]
 }
 
-export type HealthFile = { providers: Record<string, HealthEntry> }
+type HealthFile = { providers: Record<string, HealthEntry> }
 
 export const healthPath = (userHome: string) => join(userHome, '.ultimate/health.json')
 
 const MAX_TIMESTAMP_FIELDS = ['lastOk', 'lastFail', 'lastUsed', 'lastAuth'] as const
 
-export const STREAK = 3
-export const STREAK_WINDOW = 5 * 60_000
-export const STALE = 24 * 60 * 60_000
+const STREAK = 3
+const STREAK_WINDOW = 5 * 60_000
+const STALE = 24 * 60 * 60_000
 
 const SAFE_ERROR_WORDS = new Set([
   'invalid_grant',
@@ -131,10 +131,7 @@ export function failureKind(
 const spansFailureWindow = (failures: number[]) =>
   failures.length && failures.at(-1)! - failures[0] >= STREAK_WINDOW
 
-export function failingCause(
-  entry: HealthEntry,
-  since = -Infinity,
-): ProviderHealth['cause'] | undefined {
+function failingCause(entry: HealthEntry, since = -Infinity): ProviderHealth['cause'] | undefined {
   const lastSuccess = entry.lastOk ?? -Infinity
   if (entry.lastAuth !== undefined && entry.lastAuth > lastSuccess) return 'auth'
   const recentFailures = (entry.transient ?? []).filter((at) => at > lastSuccess && at > since)
@@ -149,7 +146,7 @@ export function state(entry: HealthEntry, since?: number): ProviderHealth['state
   return entry.lastOk !== undefined ? 'ok' : 'unknown'
 }
 
-export function apply(before: HealthEntry, update: HealthEntry): HealthEntry {
+function apply(before: HealthEntry, update: HealthEntry): HealthEntry {
   const newestFailure = update.lastFail
   if (newestFailure === undefined) return merge(before, update)
   const kind = failureKind(update.error ?? '')
@@ -187,7 +184,7 @@ function parseOrEmptyHealthFile(text: string): unknown {
   }
 }
 
-export async function readFileHealth(userHome: string): Promise<HealthFile> {
+async function readFileHealth(userHome: string): Promise<HealthFile> {
   const text = await readFile(healthPath(userHome), 'utf8').catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
@@ -217,7 +214,7 @@ export async function readFileHealth(userHome: string): Promise<HealthFile> {
   return { providers }
 }
 
-export const toHealth = (file: HealthFile, now: number): ProviderHealth[] =>
+const toHealth = (file: HealthFile, now: number): ProviderHealth[] =>
   Object.entries(file.providers)
     .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([provider, entry]) => {

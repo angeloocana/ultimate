@@ -37,7 +37,7 @@ async function isTally(tx: Tx, id: ConversationId) {
 }
 
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000]
-export const FAILURE_LIMIT = 20
+const FAILURE_LIMIT = 20
 
 const RETRY = 'watchdog-retry:'
 const continuedFailure = (input: SubmissionRecord) =>

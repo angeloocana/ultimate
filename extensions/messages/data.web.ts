@@ -337,7 +337,7 @@ export function outgoingState(message: Message | undefined, toUser: boolean, run
 
 export type Place = 'above' | 'visible' | 'below'
 
-export type Pointer<T> = { count: number; nearest: T }
+type Pointer<T> = { count: number; nearest: T }
 
 export function offscreen<T>(questionsInTranscriptOrder: readonly { key: T; place: Place }[]) {
   const above = questionsInTranscriptOrder.filter((q) => q.place === 'above')

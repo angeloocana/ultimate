@@ -1,7 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import type { AgentOrigin } from './types.ts'
 
-export type Destination = { conversation: ConversationId; entry?: number }
+type Destination = { conversation: ConversationId; entry?: number }
 export type SourceNavigation = { target?: Destination; back?: Destination }
 export const sourceEvent = 'subagents:source'
 

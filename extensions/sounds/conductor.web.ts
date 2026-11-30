@@ -6,7 +6,7 @@ import type { Variant } from './variants.web.ts'
 import type { Band } from './engine.web.ts'
 import { engine } from './tones.web.ts'
 
-export type Stage = {
+type Stage = {
   variant?: Variant
   blocked: boolean
   demoUntil?: number

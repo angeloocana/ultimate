@@ -167,7 +167,7 @@ async function failRequests(
   }
 }
 
-export async function reported(
+async function reported(
   host: ExtensionHost,
   tx: Tx,
   starter: ConversationId,

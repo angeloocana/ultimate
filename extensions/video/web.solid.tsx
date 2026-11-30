@@ -1,5 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { createEffect, createRoot } from 'solid-js'
+import { base64 } from '../../lib/base64.web.ts'
 import { keepLast, meansNone } from '../../lib/errors.shared.ts'
 import {
   api,
@@ -23,14 +24,6 @@ import {
 } from './refs.ts'
 import type { Video } from './refs.ts'
 import { KEPT_MS, MAX_CHUNK_BYTES, MAX_UPLOAD_BYTES } from './limits.shared.ts'
-
-async function base64(blob: Blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-  return btoa(binary)
-}
 
 function settled(id: string, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -65,7 +58,7 @@ function settled(id: string, signal: AbortSignal) {
   )
 }
 
-export const videoLine = (video: Pick<Video, 'id' | 'name' | 'seconds'>) =>
+const videoLine = (video: Pick<Video, 'id' | 'name' | 'seconds'>) =>
   `Attached video: \`${video.name}\` (${video.seconds === undefined ? 'length unknown' : `${Math.round(video.seconds)} s`}), id \`${video.id}\`; ask about it with video_ask`
 
 async function upload(

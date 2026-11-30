@@ -1,7 +1,7 @@
 import { parse } from 'unbash'
 import type { AndOr, Command, PipelineNode, Statement, Word } from 'unbash'
 
-export interface Heredoc {
+interface Heredoc {
   body: string
   closing: string
   file?: string
@@ -14,7 +14,7 @@ export interface BashStep {
   heredocs: Heredoc[]
 }
 
-export interface BashCommand {
+interface BashCommand {
   directory?: string
   steps: BashStep[]
   summary: string

@@ -147,7 +147,7 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
     : { stall: Math.min(limits.stall, check.timeout), total: check.timeout }
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
 
-export const checkPids = (home: string) => join(home, 'lander-checks')
+const checkPids = (home: string) => join(home, 'lander-checks')
 export const sweepChecks = async (home: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
@@ -159,7 +159,7 @@ export const sweepChecks = async (home: string) => {
     if (!name.startsWith(`${process.pid}-`))
       await rm(join(checkTemp(home), name), { recursive: true, force: true })
 }
-export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
+const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
 
 export async function runLanderCheck(
   path: string,

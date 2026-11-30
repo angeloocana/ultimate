@@ -21,7 +21,7 @@ import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const DONE_LIMIT = 50
 const TEXT_CHARS = 300
-export const KEY_LIMIT = 500
+const KEY_LIMIT = 500
 const KEY_CHARS = 200
 
 export const Todos = defineDoc<{ next: number; items: Todo[] }>({
@@ -173,7 +173,7 @@ function metadata(todo: Todo, today: string) {
   return fields.length ? ` [${fields.join(', ')}]` : ''
 }
 
-export function listText(items: readonly Todo[], today: string) {
+function listText(items: readonly Todo[], today: string) {
   const open = items.filter((item) => item.done === undefined)
   if (!open.length) return undefined
   const mine = open.filter((item) => item.owner === 'ultimate')

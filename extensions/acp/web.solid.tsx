@@ -310,7 +310,7 @@ async function start(isolated: boolean) {
   })
 }
 
-export function agentRows(input: () => { query: string }) {
+function agentRows(input: () => { query: string }) {
   const availability = useAction(AvailableAction)
   return createMemo(() => {
     const terms = input().query.toLowerCase().split(/\s+/).filter(Boolean)

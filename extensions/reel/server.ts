@@ -10,13 +10,13 @@ import { AskedCalls, Messages } from '../messages/api.ts'
 import { FramesAction } from './refs.ts'
 import type { Frame } from './refs.ts'
 
-export const MAX_FRAMES = 40
+const MAX_FRAMES = 40
 const PAGE = 100
 
 type Shot = Frame & { hash: string }
 type Window = { from: number; to: number }
 
-export function treeOf(summaries: readonly ConversationSummary[], root: ConversationId) {
+function treeOf(summaries: readonly ConversationSummary[], root: ConversationId) {
   const tree = [root]
   for (let i = 0; i < tree.length; i++)
     for (const summary of summaries)
@@ -26,7 +26,7 @@ export function treeOf(summaries: readonly ConversationSummary[], root: Conversa
 
 const quoted = (value: unknown) => (typeof value === 'string' ? `"${value}"` : '')
 
-export function stepOf(name: string, args: Readonly<Record<string, unknown>>) {
+function stepOf(name: string, args: Readonly<Record<string, unknown>>) {
   const parts = [
     typeof args.url === 'string' ? args.url : '',
     typeof args.selector === 'string' ? args.selector : '',
@@ -104,7 +104,7 @@ async function shotsOf(
   return shots
 }
 
-export function collapse(shots: Shot[]) {
+function collapse(shots: Shot[]) {
   const frames: Frame[] = []
   let last: Shot | undefined
   for (const shot of shots.toSorted((a, b) => a.entry - b.entry || a.image - b.image)) {

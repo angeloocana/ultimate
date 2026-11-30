@@ -82,7 +82,7 @@ const status = (criterion: Criterion) =>
     ? `open, ${criterion.tries}/${TRIES} failed tries`
     : criterion.status
 
-export function noteText(goal: Goal, reminded = false) {
+function noteText(goal: Goal, reminded = false) {
   const criteria = goal.criteria.length
     ? goal.criteria.map((item, index) => `${index + 1}. [${status(item)}] ${item.text}`).join('\n')
     : "None yet: write them first with goal {action: 'criteria', criteria}, each one you can check."

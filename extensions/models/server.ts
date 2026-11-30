@@ -40,7 +40,7 @@ type MutableJson<T> = T extends readonly (infer U)[]
     ? { -readonly [K in keyof T]: MutableJson<T[K]> }
     : T
 type PromptWithoutSignal<T> = T extends AuthPrompt ? Omit<T, 'signal'> : never
-export type LoginFlow = {
+type LoginFlow = {
   provider: string
   type: AuthType
   status: 'running' | 'complete' | 'cancel' | 'error'

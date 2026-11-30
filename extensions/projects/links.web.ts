@@ -1,6 +1,6 @@
 import type { RunningProject } from './refs.ts'
 
-export type Page = { hostname: string; protocol: string }
+type Page = { hostname: string; protocol: string }
 
 export const onLoopback = ({ hostname }: Page) =>
   /^(127\.0\.0\.1|localhost|\[::1\])$|\.localhost$/.test(hostname)

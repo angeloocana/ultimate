@@ -1,6 +1,6 @@
 /** Dictation's page-wide microphone, shortcut routing, talk gestures, and durable settings. */
 
-export { base64, capture, drawWave, MIN_SPOKEN_SECONDS } from './capture.web.ts'
+export { capture, drawWave, MIN_SPOKEN_SECONDS } from './capture.web.ts'
 /** A finished microphone take. */
 export type { Recorded } from './capture.web.ts'
 /** Receives a take; `finish` is told when the same sink already owns a retake. */

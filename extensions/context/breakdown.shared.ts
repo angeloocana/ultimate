@@ -15,7 +15,7 @@ export const systemOf = (entry: EntryRecord | undefined): SystemMessage | undefi
   return entry?.kind === 'pi.system' && message?.role === 'system' ? message : undefined
 }
 
-export const startsContext = (entry: EntryRecord) =>
+const startsContext = (entry: EntryRecord) =>
   entry.kind === 'pi.reset' || entry.kind === 'pi.compaction'
 
 export function removesAll(entry: EntryRecord | undefined) {
@@ -23,7 +23,7 @@ export function removesAll(entry: EntryRecord | undefined) {
   return values.length > 0 && values.every((value) => value === null)
 }
 
-export const toolTokens = (tool: { name: string; description: string; parameters: unknown }) =>
+const toolTokens = (tool: { name: string; description: string; parameters: unknown }) =>
   estimateTextTokens(
     JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }),
   )

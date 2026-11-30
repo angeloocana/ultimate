@@ -3,7 +3,7 @@ export const TTL = 60 * MINUTE_MS
 export const LEAD = 55 * MINUTE_MS
 export const IDLE_STOP = 8 * 60 * MINUTE_MS
 
-export type Activity = {
+type Activity = {
   now: number
   lastRequest?: number
   inputAt?: number

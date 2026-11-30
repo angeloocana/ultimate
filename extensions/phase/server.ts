@@ -20,7 +20,7 @@ import type { Phase, PhaseState } from './types.ts'
 import { PhasesDoc } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-export const question = {
+const question = {
   type: 'choice',
   instructions:
     'A coding agent is working on `request`. `recentTools` are its latest tool calls, oldest first; the last ones are what it is doing right now. `agentSaid` is its latest message. Which phase of the work is the agent in right now?',
@@ -40,7 +40,7 @@ export const question = {
       'Finishing: committing, landing, submitting or pushing the work, or reporting results.',
   },
 } satisfies ClassifyQuestion
-export const criterionQuestion = (criterion: OpenCriterion) =>
+const criterionQuestion = (criterion: OpenCriterion) =>
   ({
     type: 'choice',
     instructions: {
@@ -74,7 +74,7 @@ type Asked = {
   at: number
   answers: ClassifyResult['answers']
 }
-export function estimatesOf(
+function estimatesOf(
   criteria: readonly OpenCriterion[],
   answers: ClassifyResult['answers'],
   at: number,

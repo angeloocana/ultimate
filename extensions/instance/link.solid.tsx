@@ -17,7 +17,7 @@ type Target =
   | { kind: 'frame'; href: string; open: (event: Pick<MouseEvent, 'preventDefault'>) => void }
   | { kind: 'off'; reason: string; href?: undefined; open?: undefined }
 
-export function previewTarget(
+function previewTarget(
   href: string,
   previews: readonly Preview[] | undefined,
   systemUrl: string | undefined,

@@ -131,10 +131,10 @@ export async function linkHome(from: string, to: string) {
   }
 }
 
-export const previewBranch = (home: string) =>
+const previewBranch = (home: string) =>
   `ultimate/${createHash('sha256').update(home).digest('hex').slice(0, 6)}-preview`
 
-export function guardConfig(branch: string) {
+function guardConfig(branch: string) {
   const previewBranchPrefix = ` refs/heads/${branch.slice(0, branch.lastIndexOf('-') + 1)}`
   const rejectNonPreviewRefTransaction = `[ "$1" != prepared ] || ! grep -E ' refs/(heads|tags)/' | grep -qvF '${previewBranchPrefix}' || { echo 'A preview moves only its own branches.' >&2; exit 1; } #`
   return [

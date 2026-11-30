@@ -10,7 +10,7 @@ type TotalPatchByteCap = number
 
 export const FILE_CAP: FilePatchByteCap = 400 * 1024
 
-export const TOTAL_CAP: TotalPatchByteCap = 8 * 1024 * 1024
+const TOTAL_CAP: TotalPatchByteCap = 8 * 1024 * 1024
 
 const GIT_OUTPUT_BUFFER_BYTES = 16 * 1024 * 1024
 

@@ -24,12 +24,12 @@ import { MessageEntry } from '../entries/api.ts'
 import type { Recalled } from './types.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-export const FROM_PERCENT = 20
+const FROM_PERCENT = 20
 const memoryStillFreshInPrompt = (percent: number) => percent < FROM_PERCENT
 const RECALLED_MEMORY_FRESH_WINDOW_SHARE = 0.3
-export const CALIBRATED_RECALL_PROBABILITY = 0.25
+const CALIBRATED_RECALL_PROBABILITY = 0.25
 const TOP = 3
-export const CALIBRATED_QUERY_PROBABILITY = 0.15
+const CALIBRATED_QUERY_PROBABILITY = 0.15
 const QUERY_TOP = 5
 
 export const Recall = defineDoc<RecallState>({
@@ -61,10 +61,10 @@ function memoryChoice(
   return { type: 'choice', instructions, criteria }
 }
 
-export const recallQuestion = (memories: Record<string, MemoryItem>) =>
+const recallQuestion = (memories: Record<string, MemoryItem>) =>
   memoryChoice(INSTRUCTIONS, 'No memory is specifically triggered by this message.', memories)
 
-export const queryQuestion = (memories: Record<string, MemoryItem>) =>
+const queryQuestion = (memories: Record<string, MemoryItem>) =>
   memoryChoice(QUERY_INSTRUCTIONS, 'No memory is about this query.', memories)
 
 const textOf = (entry: EntryRecord) =>
@@ -98,7 +98,7 @@ function senderOf(entry: EntryRecord) {
   return typeof from === 'number' ? `a branch (#${from}) reporting to @ultimate` : 'the user'
 }
 
-export function recallText(picked: { slug: string; item: MemoryItem }[]) {
+function recallText(picked: { slug: string; item: MemoryItem }[]) {
   return [
     'Recalled from project memory for the message above. Act on each that applies, and say so in one line when it changes what you do:',
     ...picked.map(({ slug, item }) =>

@@ -4,7 +4,7 @@ import type { ReviewComment } from './comments.shared.ts'
 
 const strip = (line: string | undefined) => (line ?? '').replace(/\r?\n$/, '')
 
-export function linesOf(diff: FileDiffMetadata) {
+function linesOf(diff: FileDiffMetadata) {
   const old = new Map<number, string>()
   const next = new Map<number, string>()
   for (const hunk of diff.hunks) {

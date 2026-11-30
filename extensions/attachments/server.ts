@@ -8,7 +8,7 @@ import { UploadAction } from './refs.ts'
 
 const uploadsOutsideCheckout = (home: string) => join(home, 'attachments')
 
-export function safeName(name: string) {
+function safeName(name: string) {
   const cleaned = basename(name.replaceAll('\\', '/'))
     .replace(/(?![\u0080-\u009f])[\p{Cc}`]/gu, '')
     .trim()

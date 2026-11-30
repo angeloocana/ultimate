@@ -188,8 +188,7 @@ const LegacyVoiceFork = defineDoc<Pick<SideChatFork, 'transcripts'>>({
 
 export const docs = [Session, Fork, LegacyVoiceFork]
 
-export const hearsAudio = (model: { provider: string; modelId: string }) =>
-  /gemini/i.test(model.modelId)
+const hearsAudio = (model: { provider: string; modelId: string }) => /gemini/i.test(model.modelId)
 
 const parseModel = (value: unknown) => {
   if (typeof value !== 'string' || !value.includes('/')) return undefined

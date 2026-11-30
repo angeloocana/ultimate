@@ -22,7 +22,7 @@ import { StandingDoc, talkToUltimate } from '../subagents/ui.solid.tsx'
 import { DreamDoc, LaterAction, SkipAction, StartAction } from './refs.ts'
 import type { Ask } from './refs.ts'
 
-export const COMPACTION_SOON_PERCENT = 85
+const COMPACTION_SOON_PERCENT = 85
 const SNOOZE_MS = 2 * 3600_000
 const MORNING_HOUR = 9
 const amber = 'text-amber-700 dark:text-amber-300'

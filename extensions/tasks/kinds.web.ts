@@ -3,7 +3,7 @@ import type { TaskFacts } from './refs.ts'
 
 const ROOT = 1
 
-export type Group = 'waiting' | 'running' | 'scheduled' | 'landing' | 'background'
+type Group = 'waiting' | 'running' | 'scheduled' | 'landing' | 'background'
 
 export const groups: readonly { id: Group; title: string }[] = [
   { id: 'running', title: 'Running' },
@@ -13,7 +13,7 @@ export const groups: readonly { id: Group; title: string }[] = [
   { id: 'background', title: 'Background' },
 ]
 
-export type Meaning = {
+type Meaning = {
   group: Group
   text: string
   who?: ConversationId | 'user' | 'remote'

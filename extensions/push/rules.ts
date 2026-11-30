@@ -30,7 +30,7 @@ function recommended(question: Question): Answer['answer'] | undefined {
   return question.kind === 'choice' && picks.length === 1 ? picks[0].label : undefined
 }
 
-export function approval(questions: Question[] | undefined) {
+function approval(questions: Question[] | undefined) {
   if (!questions?.length) return undefined
   const answers = questions.map((question) => ({
     question: question.text,

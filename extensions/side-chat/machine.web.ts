@@ -3,16 +3,11 @@ export type Typed = {
   images: readonly { data: string; mimeType: string }[]
 }
 
-export type Note =
-  | 'kept going'
-  | 'too short tap'
-  | 'too short hold'
-  | 'heard nothing'
-  | 'nothing sent'
+type Note = 'kept going' | 'too short tap' | 'too short hold' | 'heard nothing' | 'nothing sent'
 
 type Turn = { key?: string; note?: Note; replied?: true }
 
-export type Settled =
+type Settled =
   | ({ phase: 'idle' } & Turn)
   | ({ phase: 'sending'; voice: boolean } & Turn)
   | ({ phase: 'thinking'; words?: true } & Turn)
@@ -30,7 +25,7 @@ type Recording = {
 
 export type DockState = Settled | Recording
 
-export type Phase = DockState['phase']
+type Phase = DockState['phase']
 
 export type DockEvent =
   | { type: 'press'; busy: boolean }
@@ -61,8 +56,7 @@ export type DockEvent =
 type Event<E extends DockEvent['type']> = Extract<DockEvent, { type: E }>
 type Handlers<S, Out> = { [E in DockEvent['type']]: (state: S, event: Event<E>) => Out }
 
-export const settled = (state: DockState): Settled =>
-  state.phase === 'recording' ? state.before : state
+const settled = (state: DockState): Settled => (state.phase === 'recording' ? state.before : state)
 
 export const shownPhase = (state: DockState): Phase =>
   state.phase === 'recording' && !state.open ? state.before.phase : state.phase

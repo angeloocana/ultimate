@@ -37,7 +37,7 @@ import type { Seed } from './types.shared.ts'
 import { ChapterStarted } from './entries.shared.ts'
 import type { ChapterEntry } from './refs.ts'
 
-export const AWAKE_PROMPT = [
+const AWAKE_PROMPT = [
   "Check that you're awake in this new chapter. Answer from what you actually know now, briefly, one short section each:",
   '1. What is this project?',
   "2. What's open: to-dos, questions, work in flight?",

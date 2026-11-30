@@ -22,7 +22,7 @@ import type { EpicProgress, Estimate } from './refs.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-export type Task = {
+type Task = {
   key: string
   title: string
   role: 'worker' | 'reviewer'
@@ -33,7 +33,7 @@ export type Task = {
   verdict?: string
   notes: { at: string; text: string }[]
 }
-export type Epic = {
+type Epic = {
   key: string
   title: string
   body: string
@@ -52,7 +52,7 @@ export const Plan = defineDoc<{ next: number; epics: Record<string, Epic> }>({
   fork: 'asOf',
   initial: () => ({ next: 1, epics: {} }),
 })
-export type TaskLink = {
+type TaskLink = {
   coordinator: number
   epic: string
   key: string

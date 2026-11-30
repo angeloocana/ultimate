@@ -43,7 +43,7 @@ import {
 } from './entries.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-export type SummaryResult = {
+type SummaryResult = {
   activity: string
   title?: string
   summary?: string
@@ -61,7 +61,7 @@ export type ResponseReceipt = {
 
 type ConsideredSteerId = SubmissionId
 
-export type SummaryState = {
+type SummaryState = {
   exchanges: number
   revision: number
   automatic?: false
@@ -147,7 +147,7 @@ function keepStartAndConclusion(text: string, size = 2400) {
   return `${text.slice(0, size - conclusionChars)}\n[… ${text.length - size} characters omitted for length …]\n${text.slice(-conclusionChars)}`
 }
 
-export function transcriptText(messages: readonly Message[]) {
+function transcriptText(messages: readonly Message[]) {
   return messages
     .flatMap((message) => {
       if (message.role !== 'user' && message.role !== 'assistant') return []
@@ -177,7 +177,7 @@ export function summaryInput(messages: readonly Message[], previous?: string, fe
   ].join('\n\n')
 }
 
-export type SummaryReceipt = {
+type SummaryReceipt = {
   model: SummaryModel
   response?: ResponseReceipt
   save?(response: ResponseReceipt): Promise<ResponseReceipt>

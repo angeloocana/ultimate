@@ -17,7 +17,7 @@ const hash = (text: string) => {
 
 export const stemOf = (name: string) => name.toLowerCase().split(/[-_.\s]+/)[0] ?? ''
 
-export function colourOf(name: string, family: readonly string[] = []) {
+function colourOf(name: string, family: readonly string[] = []) {
   const key = name.toLowerCase()
   const stem = stemOf(key)
   const siblings = [...new Set(family.map((item) => item.toLowerCase()))]

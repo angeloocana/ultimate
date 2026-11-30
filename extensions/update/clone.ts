@@ -8,7 +8,7 @@ import { corePath, packagePath } from '../../lib/layers.ts'
 import { acquireLock } from '../../lib/lock.ts'
 import type { Layers, UpdateState } from './refs.ts'
 
-export const FETCH_EVERY = 60 * 60_000
+const FETCH_EVERY = 60 * 60_000
 
 export function layersOf(repositoryRelativePaths: string[]): Layers {
   const layers = { core: false, bin: false, lockfile: false, live: false }
@@ -25,7 +25,7 @@ export async function gitPath(git: Git, root: string, name: string) {
   return isAbsolute(path) ? path : join(root, path)
 }
 
-export async function fetchedAt(git: Git, root: string) {
+async function fetchedAt(git: Git, root: string) {
   return stat(await gitPath(git, root, 'FETCH_HEAD')).then(
     (info) => info.mtimeMs,
     () => undefined,
@@ -109,7 +109,7 @@ export async function cloneState(
 
 export const SUMMARY_INPUT_CAP = 12_000
 
-export const SUMMARY_COMMITS = 200
+const SUMMARY_COMMITS = 200
 
 export const updateMessages = (git: Git, range: string) =>
   git('log', `--max-count=${SUMMARY_COMMITS}`, '--format=%s%n%n%b', range)

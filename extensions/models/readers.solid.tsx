@@ -48,7 +48,7 @@ export function FamilyDot(props: { color: string | undefined; class?: string }) 
   )
 }
 
-export async function selectModel(
+async function selectModel(
   model: ModelRef,
   id: ConversationId | undefined,
   source: string,

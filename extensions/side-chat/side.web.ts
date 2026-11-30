@@ -21,7 +21,7 @@ export function caughtUpLine(data: SideChatCaughtUp) {
   return `caught up: ${parts.join(', ')}${data.more ? ' and earlier' : ''}`
 }
 
-export interface TabKey {
+interface TabKey {
   key: string
   shiftKey: boolean
   altKey: boolean

@@ -38,7 +38,7 @@ export async function announce(host: Pick<ExtensionHost, 'harness' | 'emit'>, fl
     .catch((error: unknown) => console.error('health: announcing a change failed:', error))
 }
 
-export async function recordHealth(
+async function recordHealth(
   userHome: string,
   provider: string,
   entry: HealthEntry,

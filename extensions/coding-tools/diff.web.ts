@@ -27,7 +27,7 @@ export function parsePatch(patch: string): DiffRow[] {
   return rows
 }
 
-export function parseDisplayDiff(diff: string): DiffRow[] {
+function parseDisplayDiff(diff: string): DiffRow[] {
   return diff.split('\n').map((line) => {
     const match = /^([+\- ])\s*(\d*) (.*)$/.exec(line)
     if (!match) return { type: 'context', text: line }

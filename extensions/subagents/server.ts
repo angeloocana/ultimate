@@ -103,7 +103,7 @@ const setMark = (
   else delete marks[name]
 }
 
-export const runsLabel = (runs: AgentDefinition['runs']) =>
+const runsLabel = (runs: AgentDefinition['runs']) =>
   [
     runs?.family && (runs.model ? `${runs.family}:` : runs.family),
     runs?.model && `${runs.model.provider}/${runs.model.modelId}`,

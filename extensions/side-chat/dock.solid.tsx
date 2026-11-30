@@ -12,15 +12,10 @@ import {
   writingAs,
 } from '@/sdk/solid'
 type UiWho = ReturnType<typeof writerNow>
+import { base64 } from '../../lib/base64.web.ts'
 import { cell } from '../../lib/cell.web.ts'
 import { every } from '../../lib/timers.shared.ts'
-import {
-  base64,
-  capture,
-  MIN_SPOKEN_SECONDS,
-  setFallback,
-  talkMode,
-} from '../dictation/ui.solid.tsx'
+import { capture, MIN_SPOKEN_SECONDS, setFallback, talkMode } from '../dictation/ui.solid.tsx'
 import type { Recorded, Sink } from '../dictation/ui.solid.tsx'
 import { pageId } from '../page-agent/ui.solid.tsx'
 import { speech, splitReply } from '../read-aloud/ui.solid.tsx'
@@ -236,7 +231,7 @@ export const playerState = createRoot(() => {
 const patchLocal = (key: string, change: Partial<Local>) =>
   dock.setLocal((all) => ({ ...all, [key]: { ...all[key], ...change } }))
 
-export const retire = (key: string) =>
+const retire = (key: string) =>
   dock.setLocal(({ [key]: { optimistic: _stored, images: _shown, ...kept }, ...rest }) => ({
     ...rest,
     [key]: kept,

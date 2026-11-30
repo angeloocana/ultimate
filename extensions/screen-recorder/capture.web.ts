@@ -2,7 +2,7 @@ import { inProcess, meansNone } from '../../lib/errors.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 
-export const MAX_RECORDING_MS = 30 * 60_000
+const MAX_RECORDING_MS = 30 * 60_000
 const videoMimeOrder = [
   'video/webm;codecs=vp9,opus',
   'video/webm;codecs=vp8,opus',
@@ -10,14 +10,14 @@ const videoMimeOrder = [
   'video/mp4',
 ]
 
-export type Draft = number | string | undefined
+type Draft = number | string | undefined
 export type Box = { draft: Draft; attach: (files: readonly File[]) => Promise<boolean> }
 export type Phase =
   | { phase: 'idle'; error?: string }
   | { phase: 'asking' }
   | { phase: 'recording'; started: number; mic: boolean }
 
-export type Media = {
+type Media = {
   display: () => Promise<MediaStream>
   mic: () => Promise<MediaStream>
   hold: () => () => void

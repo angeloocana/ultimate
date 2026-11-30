@@ -14,10 +14,10 @@ import { Next } from './next.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const AUTOMATION_NAME = 'Dream before compaction'
-export const CONDITION = { metric: 'context' as const, of: '@ultimate', above: 70 }
+const CONDITION = { metric: 'context' as const, of: '@ultimate', above: 70 }
 export const PAUSE_NAME = 'Dream after a pause'
 const IDLE_WITH_RENEWED_KEEP_WARM_CACHE_MS = 8 * 3600_000
-export const PAUSE_CONDITION = {
+const PAUSE_CONDITION = {
   metric: 'context' as const,
   of: '@ultimate',
   above: 50,
@@ -65,7 +65,7 @@ const BUILT_INS: BuiltIn[] = [
   },
 ]
 
-export const hoursOf = (ms: number) => `${Math.round(ms / 3600_000)} h`
+const hoursOf = (ms: number) => `${Math.round(ms / 3600_000)} h`
 
 export const DREAM_ASK =
   'Dream now: follow "For @ultimate" in the clone\'s extensions/dream/DREAM.md. Write your handoff into the dream branch\'s prompt in this turn, while your context still holds everything, and start that branch. If a dream branch is already running, say so in one line and do nothing else.'

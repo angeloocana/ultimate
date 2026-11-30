@@ -63,7 +63,7 @@ type Segment = { task?: TaskId<EffectOutcome<string>>; file?: string; text?: str
 type Input = { take: string; index: number; file: string }
 type Segments = { takes: Record<string, { at: number; segments: Record<string, Segment> }> }
 
-export const SegmentsState = defineDoc<Segments>({
+const SegmentsState = defineDoc<Segments>({
   kind: 'dictation.segments',
   version: 1,
   scope: 'conversation',

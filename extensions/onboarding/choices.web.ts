@@ -1,6 +1,6 @@
 import { defaultOff } from '../../shared/extension-api.ts'
 
-export type Offer = {
+type Offer = {
   key: string
   names: readonly string[]
   title?: string
@@ -9,7 +9,7 @@ export type Offer = {
   recommended?: boolean
 }
 
-export const offered: readonly Offer[] = [
+const offered: readonly Offer[] = [
   {
     key: 'jev',
     names: ['classify', 'phase', 'recall'],

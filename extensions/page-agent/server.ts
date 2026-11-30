@@ -15,7 +15,7 @@ import { PageAgentPages } from './api.ts'
 import { AnswerAction, ClaimAction, PageAgentDoc } from './refs.ts'
 import type { PageAgentCall } from './refs.ts'
 
-export const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 15_000
 
 export const Calls = defineDoc<{ calls: PageAgentCall[] }>({
   kind: PageAgentDoc.kind,

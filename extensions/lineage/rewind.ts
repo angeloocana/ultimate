@@ -70,7 +70,7 @@ async function refusal(host: ExtensionHost, tx: Tx, id: ConversationId, at: Entr
 
 const json = (messages: readonly Message[] | undefined) => JSON.stringify(messages ?? [])
 
-export function rewindPlan(current: View, past: View, at: EntryId) {
+function rewindPlan(current: View, past: View, at: EntryId) {
   const before = new Map(past.entries.map((entry, index) => [entry.id, past.contributions[index]]))
   const edits: ContextEdit[] = []
   let steps = 0
@@ -103,12 +103,7 @@ function normalizeToolPath(path: string) {
   return normalized.startsWith('@') ? normalized.slice(1) : normalized
 }
 
-export async function editedPaths(
-  messages: readonly Message[],
-  cwd: string,
-  top: string,
-  ctx: Context,
-) {
+async function editedPaths(messages: readonly Message[], cwd: string, top: string, ctx: Context) {
   const env = new NodeExecutionEnv({ cwd })
   const inside = new Set<string>()
   const outside = new Set<string>()
@@ -252,7 +247,7 @@ async function checkoutAndTreeFactsAfterEntry(
   } satisfies Facts
 }
 
-export function noteText(id: ConversationId, at: EntryId, found: Facts, summary?: string) {
+function noteText(id: ConversationId, at: EntryId, found: Facts, summary?: string) {
   const lines = [
     `You went back to #${id}/${at}. What came after it is set aside: it is no longer in your context.`,
   ]

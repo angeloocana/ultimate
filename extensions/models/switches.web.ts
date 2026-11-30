@@ -1,7 +1,7 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 
-export interface Switch {
+interface Switch {
   model?: { from: string; to: string }
   thinking?: { from: string; to: string }
 }
