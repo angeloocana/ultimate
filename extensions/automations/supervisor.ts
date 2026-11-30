@@ -7,7 +7,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { constants } from 'node:fs'
 import type { Dirent } from 'node:fs'
-import { access, appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineTask, InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -15,6 +15,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
 import { chapterScriptsRoot } from '../../lib/chapters.ts'
 import { isMissing, settled } from '../../lib/errors.shared.ts'
+import { writeTextAtomically } from '../../lib/json-file.ts'
 import type { AgentDefinition } from '../../lib/agents.ts'
 import {
   closeOutput,
@@ -67,6 +68,14 @@ function validId(value: unknown): string {
 const MANIFEST = 'automation.json'
 const FAILURE_RESET_AFTER_RUNNING_MS = 3600_000
 const MAX_UNTERMINATED_OUTPUT_BYTES = 256 * 1024
+
+export async function appendLog(path: string, batch: string) {
+  await appendFile(path, batch)
+  const output = await readFile(path, 'utf8')
+  const trimmed = trimLog(output)
+  if (trimmed !== output) await writeTextAtomically(path, trimmed)
+}
+
 const canAccess = (path: string, mode?: number) =>
   access(path, mode).then(
     () => true,
@@ -645,11 +654,7 @@ export function supervisor(
     async function lines() {
       const batch = pendingLines.splice(0)
       if (!run.active) return
-      const path = join(dir, 'output.log')
-      await appendFile(path, batch.map(({ text }) => `${text}\n`).join(''))
-      const output = await readFile(path, 'utf8')
-      const trimmed = trimLog(output)
-      if (trimmed !== output) await writeFile(path, trimmed)
+      await appendLog(join(dir, 'output.log'), batch.map(({ text }) => `${text}\n`).join(''))
       const fires: string[] = []
       for (const { text, stdout } of batch) {
         const fire = fireText(text, stdout)

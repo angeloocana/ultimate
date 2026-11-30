@@ -1,7 +1,8 @@
 import { basename, join } from 'node:path'
-import { readFile, readdir, writeFile, rename } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import type { ConversationSummary } from '../shared/protocol.ts'
 import { alive, readOwner } from '../lib/lock.ts'
+import { writeTextAtomically } from '../lib/json-file.ts'
 import { debounce } from '../lib/timers.shared.ts'
 import { rebuiltOnOpen, meansNone, settled } from '../lib/errors.shared.ts'
 
@@ -20,12 +21,10 @@ export interface ProjectInfo {
 }
 
 export async function writeProject(home: string, root: string, name: string) {
-  await atomicJson(join(home, 'project.json'), JSON.stringify({ root, name, openedAt: Date.now() }))
-}
-async function atomicJson(path: string, value: string) {
-  const temporary = `${path}.${process.pid}.tmp`
-  await writeFile(temporary, value + '\n')
-  await rename(temporary, path)
+  await writeTextAtomically(
+    join(home, 'project.json'),
+    JSON.stringify({ root, name, openedAt: Date.now() }) + '\n',
+  )
 }
 async function readJson<T>(path: string): Promise<T | undefined> {
   try {
@@ -78,7 +77,7 @@ export function conversationIndex(home: string) {
     const next = serializedSnapshots.then(async () => {
       if (latest === written) return
       const value = latest
-      await atomicJson(join(home, 'conversations.json'), value)
+      await writeTextAtomically(join(home, 'conversations.json'), value + '\n')
       written = value
     })
     serializedSnapshots = settled(next)

@@ -6,7 +6,7 @@ import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { formatAgo } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
-import { git, isolatable } from '../../lib/git.ts'
+import { currentBranch, git, isolatable } from '../../lib/git.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
@@ -43,7 +43,7 @@ async function target(host: ExtensionHost, branch: string, cwd: string) {
   const project = await isolatable(host.projectRoot)
   if (!('reason' in project)) return project.target
 
-  const on = await git(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  const on = await currentBranch(cwd)
   if (on) return on
   throw new Error(project.reason)
 }
