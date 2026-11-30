@@ -157,9 +157,10 @@ export function summaryInput(calls: readonly Call[], error?: string) {
 }
 
 export function parseSummary(text: string): CallSummary {
-  const json = /\{[^{}]*"line"[^{}]*\}/.exec(text)
-  if (!json) throw new Error('No summary object')
-  const parsed = JSON.parse(json[0]) as { line?: unknown; effect?: unknown }
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start === -1 || end < start) throw new Error('No summary object')
+  const parsed = JSON.parse(text.slice(start, end + 1)) as { line?: unknown; effect?: unknown }
   if (typeof parsed.line !== 'string' || !parsed.line.trim()) throw new Error('Missing line')
   const line = parsed.line.trim().replace(/\s+/g, ' ').slice(0, 120)
   return parsed.effect === true ? { line, effect: true } : { line }

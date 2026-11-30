@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { chmod, lstat, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { alive as storageOwnerAlive, readOwner as readStorageOwner } from '../../lib/lock.ts'
 import { git } from '../../lib/git.ts'
+import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import { sqliteCode } from '../../lib/errors.shared.ts'
 
 export async function makeOwnerWritable(path: string) {
@@ -60,7 +60,7 @@ export async function cleanPreview(home: string) {
       }
     }
     const physicalHome = await realpath(home)
-    const branchPrefix = `ultimate/${createHash('sha256').update(home).digest('hex').slice(0, 6)}-`
+    const branchPrefix = worktreeBranchPrefix(home)
     for (const common of previewCheckoutRepositories) {
       const records = (
         await git(common, '--git-dir', common, 'worktree', 'list', '--porcelain', '-z')

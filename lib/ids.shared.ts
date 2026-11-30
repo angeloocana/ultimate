@@ -4,10 +4,11 @@ export const parseConversationId = (value: number): ConversationId => value as C
 export const parseEntryId = (value: number): EntryId => value as EntryId
 export const parseTaskId = (value: number): TaskId => value as TaskId
 
+export const isPositiveSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+
 export const isConversationIdList = (value: unknown, maxLength = Infinity): value is number[] =>
-  Array.isArray(value) &&
-  value.length <= maxLength &&
-  !value.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
+  Array.isArray(value) && value.length <= maxLength && value.every(isPositiveSafeInteger)
 
 export const offsetEntryId = (value: EntryId, offset: number): EntryId =>
   parseEntryId(value + offset)

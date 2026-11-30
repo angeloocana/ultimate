@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import type {
   Agent,
   ConversationId,
@@ -461,8 +461,7 @@ async function waitForChildLocally(
 export const reloadOnSettings = true
 
 function actionId(value: unknown) {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new Error('id must be a positive integer')
+  if (!isPositiveSafeInteger(value)) throw new Error('id must be a positive integer')
   return parseConversationId(value)
 }
 

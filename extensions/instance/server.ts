@@ -17,7 +17,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@earendil-works/chord/context'
 import { int, nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
@@ -31,6 +31,7 @@ import type { WorkspaceService } from '../workspaces/api.ts'
 import { cleanPreview, makeOwnerWritable, sweepPreviews } from './cleanup.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { git, isolatable } from '../../lib/git.ts'
+import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import {
   ignoring,
@@ -132,11 +133,8 @@ export async function linkHome(from: string, to: string) {
   }
 }
 
-const previewBranch = (home: string) =>
-  `ultimate/${createHash('sha256').update(home).digest('hex').slice(0, 6)}-preview`
-
-function guardConfig(branch: string) {
-  const previewBranchPrefix = ` refs/heads/${branch.slice(0, branch.lastIndexOf('-') + 1)}`
+function guardConfig(prefix: string) {
+  const previewBranchPrefix = ` refs/heads/${prefix}`
   const rejectNonPreviewRefTransaction = `[ "$1" != prepared ] || ! grep -E ' refs/(heads|tags)/' | grep -qvF '${previewBranchPrefix}' || { echo 'A preview moves only its own branches.' >&2; exit 1; } #`
   return [
     '[url "ultimate-preview-never-pushes://"]',
@@ -351,11 +349,12 @@ export const actions: Record<string, ExtensionAction> = {
 async function previewGit(project: string, home: string) {
   const checkout = await isolatable(project)
   if ('reason' in checkout) return undefined
-  const branch = previewBranch(home)
+  const prefix = worktreeBranchPrefix(home)
+  const branch = `${prefix}preview`
   if (!(await git(project, 'branch', '--list', branch))) await git(project, 'branch', branch)
   const common = await git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir')
   const config = join(home, 'preview.gitconfig')
-  await writeFile(config, guardConfig(branch))
+  await writeFile(config, guardConfig(prefix))
   return { common: await realpath(common), branch, config }
 }
 

@@ -35,7 +35,7 @@ import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
-import { imagesOf, isInput } from '../../lib/entries.shared.ts'
+import { hasToolCall, imagesOf, isInput } from '../../lib/entries.shared.ts'
 import { offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
 import { openQuestion as isOpenQuestion } from '../../lib/message-state.shared.ts'
 import { checkReply, replyText } from '../../lib/question-answers.ts'
@@ -58,7 +58,8 @@ import {
 } from '../../lib/settled-answer.ts'
 import { agentDefinitions, definitionFamily, previewModel } from '../../lib/agents.ts'
 import { BUILTIN_FAMILIES, familyTitle, refOf } from '../../lib/families.shared.ts'
-import { imageMimeTypes, maxImageBytes, maxImages } from '../../shared/protocol.ts'
+import { maxImages } from '../../shared/protocol.ts'
+import { promptImages } from '../../lib/prompt-images.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Family } from '../models/api.ts'
 import { Messages, MessagesApi } from '../messages/api.ts'
@@ -432,13 +433,7 @@ async function questionCallEntry(tx: Tx, asker: ConversationId, call: string) {
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanEntries({ conversationId: asker }, 100, cursor)
-    const found = page.items.find((entry) => {
-      const message = entry.model?.[0]
-      return (
-        message?.role === 'assistant' &&
-        message.content.some((block) => block.type === 'toolCall' && block.id === parent)
-      )
-    })
+    const found = page.items.find((entry) => hasToolCall(entry, parent))
     if (found) return found.id
     cursor = page.next
   } while (cursor)
@@ -862,19 +857,7 @@ export const actions = {
     if (typeof key !== 'string' || !key) throw new Error('Expected a turn key')
     if (typeof text !== 'string') throw new Error('Expected text')
     if (audio !== undefined && typeof audio !== 'string') throw new Error('Expected a recording id')
-    const pictures = (Array.isArray(images) ? images : []).map((image: unknown) => {
-      const { data, mimeType } = unwrap<{ data: unknown; mimeType: unknown }>(image)
-      if (
-        typeof data !== 'string' ||
-        typeof mimeType !== 'string' ||
-        !imageMimeTypes.includes(mimeType)
-      )
-        throw new Error(`Expected images as { data, mimeType: ${imageMimeTypes.join(' | ')} }`)
-      if (Buffer.byteLength(data, 'base64') > maxImageBytes)
-        throw new Error('An image exceeds 2 MiB')
-      return { type: 'image' as const, data, mimeType }
-    })
-    if (pictures.length > maxImages) throw new Error(`At most ${maxImages} images`)
+    const pictures = promptImages(images)
     if (!text.trim() && typeof audio !== 'string' && !pictures.length)
       throw new Error('Expected text, a recording or an image')
     const id = await openSession(
