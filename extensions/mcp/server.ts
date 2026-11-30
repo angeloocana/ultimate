@@ -28,6 +28,7 @@ import type {
   OAuthChallenge,
 } from '@earendil-works/pi-mcp/oauth'
 import { implementAction } from '../../lib/actions.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { retryAfter, type Cancel } from '../../lib/timers.shared.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
@@ -63,8 +64,6 @@ type Server = Omit<McpServerStatus, 'tools'> & {
   resolvedSecretsForRedaction: string[]
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const strings = (value: unknown) =>
   Array.isArray(value) && value.every((v) => typeof v === 'string')
 const record = (value: unknown) =>

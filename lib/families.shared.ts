@@ -1,4 +1,5 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
+import { isObject } from './object.shared.ts'
 
 type ModelRef = { provider: string; modelId: string }
 
@@ -55,8 +56,6 @@ export const RECOMMENDED_THINKING: ModelThinkingLevel = 'high'
 export const agentUser = (name: string) => `agent/${name}`
 
 const levels = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 export const isFamilyName = (name: string) => /^[a-z][a-z0-9-]{0,23}$/.test(name)
 const isRef = (value: string) => /^[^/\s]+\/\S+$/.test(value)
 

@@ -1,4 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { isObject } from '../../lib/object.shared.ts'
 
 import { sha256 } from './sha256.shared.ts'
 import type { ReviewComment, ReviewComments } from './types.ts'
@@ -59,13 +60,11 @@ export function draftsKey(spec: string, conversation?: ConversationId) {
   return `drafts:${conversation ?? 'project'}:${name}`
 }
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const line = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 
 export function checkReview(input: unknown): ReviewComments {
-  if (!record(input)) throw new Error('Expected { spec, comments, note? }')
+  if (!isObject(input)) throw new Error('Expected { spec, comments, note? }')
   const { spec, comments, note } = input
   if (typeof spec !== 'string' || !spec.trim()) throw new Error('spec must be a non-empty string')
   if (!Array.isArray(comments) || comments.length === 0)
@@ -76,7 +75,7 @@ export function checkReview(input: unknown): ReviewComments {
     throw new Error(`note must be text of at most ${limits.text} characters`)
   const checked = comments.map((comment, index): ReviewComment => {
     const at = `comments[${index}]`
-    if (!record(comment)) throw new Error(`${at} must be an object`)
+    if (!isObject(comment)) throw new Error(`${at} must be an object`)
     const { file, side, start, end, excerpt, text } = comment
     if (typeof file !== 'string' || !file) throw new Error(`${at}.file must be a path`)
     if (side !== 'old' && side !== 'new') throw new Error(`${at}.side must be old or new`)

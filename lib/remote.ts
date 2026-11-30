@@ -2,6 +2,7 @@ import { machineHostname } from './machine.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { cloudConfig, fetchRegister } from './cloud.ts'
 import type { Register } from './cloud.ts'
+import { isObject } from './object.shared.ts'
 import { projectIdentity } from './project-identity.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
 import type { ExtensionHost } from '../server/extensions.ts'
@@ -61,10 +62,7 @@ export async function userConfiguredRemotes(host: Pick<ExtensionHost, 'userHome'
   const settings = await readSettings(userSettingsPath(host.userHome)).catch(
     reportedInvalidSettingsMeanUnset,
   )
-  const object = (value: unknown) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {}
+  const object = (value: unknown) => (isObject(value) ? value : {})
   return Object.entries(object('remotes' in settings ? settings.remotes : undefined)).flatMap(
     ([machine, projects]) =>
       Object.entries(object(projects)).flatMap(([name, url]) =>

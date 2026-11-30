@@ -110,6 +110,7 @@ import {
 import type { TurnView } from '../../dock.solid.tsx'
 import { speech } from '../../../read-aloud/ui.solid.tsx'
 import { openSideChat, SideChatBody, SideChatPanel, SideChatOverlay } from '../../panel.solid.tsx'
+import { SideChatRow } from '../../row.solid.tsx'
 import { SideComposer, SideModeControls } from '../../frame.solid.tsx'
 import { PinnedQuestion } from '../../pinned.solid.tsx'
 import { ForkStart } from '../../question.solid.tsx'
@@ -1053,4 +1054,27 @@ it('a refused first turn leaves no opening behind and keeps its reason on screen
   await expect(sendTyped('never opened')).rejects.toThrow('No side chat is open')
   expect(opening()).toBeUndefined()
   expect(dock.error()).toBe('side-chat/turn: No side chat is open')
+})
+
+it('each sidebar Side chat row names its source so multiple rows have distinct agent labels', async () => {
+  const branch = parseConversationId(55)
+  const branchFork = parseConversationId(91)
+  const view = renderSolid(() => (
+    <>
+      <SideChatRow conversation={parseConversationId(ultimate)} />
+      <SideChatRow conversation={branch} />
+    </>
+  ))
+  await root({
+    sessions: {
+      [ultimate]: { id: fork, startedAt: 1 },
+      [branch]: { id: branchFork, startedAt: 2 },
+    },
+  })
+  const rows = [...view.querySelectorAll<HTMLButtonElement>('[data-side-chat-row]')]
+  expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+    `Side chat of #${ultimate}`,
+    `Side chat of #${branch}`,
+  ])
+  await expectDistinctAgentNames(agent)
 })

@@ -4,6 +4,7 @@ import { errorMessage } from './errors.shared.ts'
 import { mergeFamilies, parseFamilies } from './families.shared.ts'
 import type { Families } from './families.shared.ts'
 import { readJson, updateJson } from './json-file.ts'
+import { isObject } from './object.shared.ts'
 import { decisionRoot, projectSettings } from './project-setup.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
 
@@ -11,9 +12,6 @@ export const familiesPath = (userHome: string) => join(userHome, '.ultimate/mode
 
 type Stored = { recent?: unknown; projects?: Record<string, unknown> }
 type Layer = ReturnType<typeof parseFamilies>
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 function projectKey(projectRoot: string) {
   try {
