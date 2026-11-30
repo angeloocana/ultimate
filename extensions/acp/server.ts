@@ -27,6 +27,7 @@ import {
   StartAction,
 } from './refs.ts'
 import type { AcpSession, PermissionAsk } from './refs.ts'
+import { record } from './json.ts'
 import { connectRpc, RpcError } from './rpc.ts'
 import type { Json, Rpc } from './rpc.ts'
 import {
@@ -34,7 +35,6 @@ import {
   appendAssistant,
   apply,
   configOptions,
-  record,
   Session,
   settleTurn,
   str,

@@ -67,13 +67,13 @@ export function Dot(props: { look: Look; class?: string }) {
 
 const kindIcons = { event: Zap, context: Zap, script: Radar, schedule: CalendarClock }
 
-export function KindIcon(props: { automation: Automation }) {
+export function KindIcon(props: { automation: Automation; class?: string }) {
   const kind = () => automationKind(props.automation)
   return (
     <Dynamic
       component={kindIcons[kind()]}
       aria-label={kind()}
-      class="size-3 shrink-0 text-muted-foreground/70"
+      class={props.class ?? 'size-3 shrink-0 text-muted-foreground/70'}
     />
   )
 }
