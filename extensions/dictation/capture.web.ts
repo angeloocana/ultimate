@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from 'solid-js'
+import { createRoot, createSignal, untrack } from 'solid-js'
 import { errorMessage, writerNow, writingAs } from '@/sdk/solid'
 import type { DictationSink, DictationTake } from '@/sdk/solid'
 import { inProcess } from '../../lib/errors.shared.ts'
@@ -255,7 +255,7 @@ export function createCapture(keepOpen = () => false, wantSamples = () => false)
     }
     async function stop(send: boolean) {
       if (!take.active()) return
-      const recorded = active() === sink
+      const recorded = untrack(active) === sink
       clear()
       if (recorded) told(sink, send ? 'stopping' : 'cancelling')
       const result = await onMic(async () => {

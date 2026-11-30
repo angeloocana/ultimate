@@ -1,3 +1,4 @@
+import { untrack } from 'solid-js'
 import { cell } from '../../lib/cell.web.ts'
 import { inProcess, overshadowed } from '../../lib/errors.shared.ts'
 import { MAX_SPOKEN } from './voices.shared.ts'
@@ -331,7 +332,7 @@ export function createPlayer(options: {
   function play(index: number) {
     const item = items[index]
     if (!item) return
-    if (options.listening()) {
+    if (untrack(options.listening)) {
       engine.halt()
       publish({ index, charIndex: -1, playing: false, paused: true, blocked: false })
       return
@@ -342,7 +343,7 @@ export function createPlayer(options: {
     stopWordClock?.()
     let boundaries = false
     let audible: number | undefined
-    const rate = options.rate()
+    const rate = untrack(options.rate)
     const startedAt = Date.now()
     const show = (at: number) => {
       const charIndex = item.starts.findLast((start) => start <= at) ?? 0

@@ -1,6 +1,6 @@
 import type { ConversationId, EntryRecord } from '@earendil-works/pi-durable'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
-import { createEffect, createMemo, createRoot, createSignal } from 'solid-js'
+import { createEffect, createMemo, createRoot, createSignal, untrack } from 'solid-js'
 import {
   api,
   composerDraft,
@@ -674,14 +674,14 @@ export function useSpeaking(
         latest.busy ? latest.parts : latest.parts.map((part) => ({ ...part, final: true })),
       )
       if (latest.busy && latest.stored) started.add(latest.key)
-      if (!latest.busy && !latest.answered && started.has(latest.key) && !listening())
+      if (!latest.busy && !latest.answered && started.has(latest.key) && !untrack(listening))
         dispatch({ type: 'stopped', key: latest.key })
       if (!sentences.length && (latest.busy || !latest.answered)) return
       if (spoken?.key !== latest.key) {
         spoken = { key: latest.key, count: 0 }
         if (sentences.length) {
           dispatch({ type: 'words', key: latest.key })
-          if (!listening()) dock.cues.firstWord()
+          if (!untrack(listening)) dock.cues.firstWord()
         }
       }
       const from = spoken.count
