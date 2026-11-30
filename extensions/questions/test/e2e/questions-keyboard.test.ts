@@ -9,7 +9,8 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { chromium } from 'playwright-core'
-import { afterEach, expect, it } from 'vitest'
+import type { Browser } from 'playwright-core'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { browserBinary } from '../../../browser/server.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
@@ -45,6 +46,17 @@ const questions: JsonValue[] = [
     ],
   },
 ]
+
+let browser: Browser
+beforeAll(async () => {
+  browser = await chromium.launch({
+    executablePath: await browserBinary(),
+    headless: true,
+    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
+    env: { ...process.env, TMPDIR: undefined },
+  })
+  return () => browser.close()
+})
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -82,17 +94,12 @@ async function openCard() {
   await until(async () => !!(await ask()))
   const asked = (await ask())!
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
-  const page = await browser.newPage({
+  const browserContext = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     serviceWorkers: 'block',
   })
+  cleanup.push(() => browserContext.close())
+  const page = await browserContext.newPage()
   await page.goto(`${server.url}/?conversation=${ultimate}`)
   const card = page.locator(`[data-questions-card="message:${asked.id}"]`)
   await card.locator('fieldset').nth(2).waitFor()
@@ -187,7 +194,7 @@ it('answers a decisions card with letters, arrows and Enter', async () => {
   await until(async () => !!(await picked()))
   expect(Date.now() - held).toBeLessThan(2500)
   await page.mouse.up()
-  await page.waitForTimeout(500)
+  await until(async () => (await picked())?.state === 'answered')
   expect(
     (await log())?.messages.filter((m) => m.re === second.id && m.from === 'user'),
   ).toHaveLength(1)
