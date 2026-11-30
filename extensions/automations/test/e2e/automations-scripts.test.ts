@@ -97,6 +97,30 @@ function call(app: NonNullable<typeof server>, action: string, id: string) {
   return app.extensions.invoke('automations', action, { id }, new AbortController().signal)
 }
 
+it('starts the executable when the setup watcher ends its turn without resuming', async () => {
+  const { app, folder } = sharedFixture()
+  app.host.faux!.setResponses([
+    async (transcript) => {
+      const brief = transcript.messages.at(-1)!.content
+      const text = typeof brief === 'string' ? brief : JSON.stringify(brief)
+      const [, id] = /You own automation (A\d+)/.exec(text)!
+      await writeRun(folder(id), 'exec sleep 60')
+      return fauxAssistantMessage('The executable is ready.')
+    },
+  ])
+  const sub = await create(app)
+  const get = async () => (await app.harness.snapshot(Automations, context))!.automations[sub.id]
+  await until(async () => {
+    const { script } = await get()
+    return script?.state === 'failed' || !!script?.pid
+  })
+  expect(await get()).toMatchObject({
+    enabled: true,
+    script: { state: 'running', pid: expect.any(Number) },
+  })
+  await call(app, 'pause', sub.id)
+})
+
 it('starts a prompt run from script FIRE with its payload', async () => {
   const { app, folder } = sharedFixture()
   app.host.faux!.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage('Complete')))

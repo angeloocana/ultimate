@@ -21,7 +21,8 @@ Exactly one per automation:
   `ultimate.automation-idle` task until then, and user input in the meantime makes it sleep again from that input. Dream ships two of these on `@ultimate`
   (`extensions/dream/README.md`).
 - **Script.** `ask` instead of a schedule: a `watcher` agent writes an executable `run` and tests one check with samples
-  that should and should not fire, without starting the watch loop. Then it calls `automation resume {id}`.
+  that should and should not fire, without starting the watch loop. The supervisor starts `run` when the setup turn
+  ends. After a repair, the watcher uses the `automation` tool to resume it.
   Stdout `FIRE [text]` fires; stderr and other stdout are progress. `once` (default true)
   makes the first FIRE finish the automation. A recurring script may print `DONE [text]` and exit 0 to stop cleanly.
   Any other unplanned exit wakes only the watcher, to repair or escalate. The third failure in a row (a FIRE or an hour

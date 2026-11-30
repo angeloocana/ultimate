@@ -67,8 +67,8 @@ function validId(value: unknown): string {
 const MANIFEST = 'automation.json'
 const FAILURE_RESET_AFTER_RUNNING_MS = 3600_000
 const MAX_UNTERMINATED_OUTPUT_BYTES = 256 * 1024
-const exists = (path: string) =>
-  access(path).then(
+const canAccess = (path: string, mode?: number) =>
+  access(path, mode).then(
     () => true,
     () => false,
   )
@@ -104,6 +104,8 @@ type Delivery = {
   targets: Subscriber[]
   reset?: Reset
 }
+const deliveryRequestId = (id: string, event: Delivery['event'], target: Subscriber) =>
+  `automations:${id}:${event}:${target}`
 type Reset = { previousPid?: number; stopWatcher: boolean }
 type AskBeforeConcurrentDiscovery = string
 type KeyedCreateRetry = boolean
@@ -252,7 +254,7 @@ export function supervisor(
       }
       for (const sub of Object.values(state.automations)) {
         if (!gone(sub)) continue
-        const publishedSinceScan = trust && (await exists(join(projectDir(sub.id), MANIFEST)))
+        const publishedSinceScan = trust && (await canAccess(join(projectDir(sub.id), MANIFEST)))
         if (publishedSinceScan) continue
         await drop(tx, sub, 'was deleted')
         delete state.automations[sub.id]
@@ -346,7 +348,7 @@ export function supervisor(
           await mkdir(join(folder(sub.id), 'state'), { recursive: true })
         const content =
           kind === 'writing'
-            ? `${brief(sub)}\nWrite and briefly test run, then use automation resume {id:"${sub.id}"}. Ending your turn before resume or escalate escalates it.`
+            ? `${brief(sub)}\nWrite and briefly test executable run without starting the watch loop. It starts automatically when your turn ends. If you cannot finish setup, use the automation tool with action escalate and id ${sub.id}.`
             : kind === 'failed'
               ? `Automation ${sub.id} "${sub.name}" failed (${sub.script!.failures ?? 1} of ${FAILURE_LIMIT} in a row; the ${FAILURE_LIMIT}rd escalates by itself): ${text}\nInvestigate, fix run, and use automation resume, or automation escalate with a clear reason when it cannot work. Ending your turn without resuming escalates it.\n${sub.scope === 'project' ? `${brief(sub)}\n` : ''}Last 50 log lines:\n${await tail(sub.id)}`
               : `Automation ${sub.id} "${sub.name}" ${kind}${
@@ -382,7 +384,7 @@ export function supervisor(
           )
           const isReadOnlyLander = Object.values(index?.landerConversations ?? {}).includes(id)
           if (isReadOnlyLander) continue
-          const requestId = `automations:${sub.id}:${event}:${target}`
+          const requestId = deliveryRequestId(sub.id, event, target)
           const conversation = await runtime.conversation(id, ctx)
           if (!conversation) throw new Error(`Automation ${sub.id}: conversation #${id} is missing`)
           const input: InputSubmissionDraft = {
@@ -732,12 +734,14 @@ export function supervisor(
     }
   }
   async function watcherYielded(conversationId: ConversationId, answer: string) {
-    await host.harness().commit(async (tx) => {
+    const idToStart = await host.harness().commit(async (tx) => {
       const sub = Object.values((await tx.doc(Automations)).automations).find(
         (a) => a.script?.conversationId === conversationId,
       )
-      if (!sub?.enabled || !['writing', 'investigating'].includes(sub.script!.state)) return
-      if ((await tx.doc(InboxDoc, conversationId)).items.length) return
+      const script = sub?.script
+      if (!sub?.enabled || (script?.state !== 'writing' && script?.state !== 'investigating'))
+        return undefined
+      if ((await tx.doc(InboxDoc, conversationId)).items.length) return undefined
       for (const live of ['pending', 'running'] as const) {
         let cursor: Cursor | undefined
         do {
@@ -746,20 +750,38 @@ export function supervisor(
             100,
             cursor,
           )
-          const briefOrFailureStillComing = page.items.some((task) =>
-            (task.input as Delivery).targets.includes(sub.script!.conversationId),
-          )
-          if (briefOrFailureStillComing) return
+          for (const task of page.items) {
+            const { sub: source, event, targets } = task.input as Delivery
+            if (
+              targets.includes(conversationId) &&
+              !(await tx.submissionByRequest(
+                conversationId,
+                deliveryRequestId(source.id, event, conversationId),
+              ))
+            )
+              return undefined
+          }
           cursor = page.next
         } while (cursor)
+      }
+      if (sub.scope === 'project' && !(await trusted())) return undefined
+      if (script.state === 'writing' && (await canAccess(runPath(sub), constants.X_OK))) {
+        script.state = 'running'
+        sub.updatedAt = Date.now()
+        return sub.id
       }
       const said = answer.trim().split('\n')[0].slice(0, 200)
       await escalate(
         tx,
         sub,
-        `The watcher stopped while the script was ${sub.script!.state}${said ? `: ${said}` : ''}`,
+        `The watcher stopped while the script was ${script.state}${said ? `: ${said}` : ''}`,
       )
+      return undefined
     }, BACKGROUND_CONTEXT)
+    if (idToStart)
+      await apply({ id: idToStart, action: 'resume' }).catch((error: unknown) =>
+        host.notice(`Automation ${idToStart}: ${String(error)}`),
+      )
   }
   async function status(id: string): Promise<AutomationListItem> {
     if (!validId(id).startsWith('A')) await discover()
