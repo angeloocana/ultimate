@@ -1,8 +1,51 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BuildInfo } from '../shared/protocol.ts'
 import { inExtensionTests } from '../shared/extension-api.ts'
+
+const coarseTimestampMarginNs = 25_000_000n
+
+interface FileStamp {
+  dev: bigint
+  ino: bigint
+  size: bigint
+  mtimeNs: bigint
+  ctimeNs: bigint
+}
+
+interface HashSnapshot {
+  paths: string[]
+  fullPaths: string[]
+  stamps: FileStamp[]
+  settled: boolean
+  digest: string
+}
+
+function sameStamp(a: FileStamp, b: FileStamp) {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeNs === b.mtimeNs &&
+    a.ctimeNs === b.ctimeNs
+  )
+}
+
+function matchSnapshot(cached: HashSnapshot, paths: string[]): 'match' | 'changed' | 'missing' {
+  if (!cached.settled || paths.length !== cached.paths.length) return 'changed'
+  for (let index = 0; index < paths.length; index++)
+    if (paths[index] !== cached.paths[index]) return 'changed'
+  for (let index = 0; index < paths.length; index++) {
+    const current = statSync(cached.fullPaths[index], {
+      bigint: true,
+      throwIfNoEntry: false,
+    })
+    if (!current) return 'missing'
+    if (!sameStamp(current, cached.stamps[index])) return 'changed'
+  }
+  return 'match'
+}
 
 function files(root: string, path: string): string[] {
   if (!existsSync(join(root, path))) return []
@@ -20,15 +63,52 @@ function hash(root: string, paths: string[]) {
   }
   return digest.digest('hex')
 }
+function cachedHash(root: string, listPaths: () => string[]) {
+  let cached: HashSnapshot | undefined
+  return () => {
+    const paths = listPaths().toSorted()
+    const snapshot = cached
+    const match = snapshot ? matchSnapshot(snapshot, paths) : 'changed'
+    if (snapshot && match === 'match') return snapshot.digest
+    const activePaths = match === 'missing' ? listPaths().toSorted() : paths
+    const fullPaths = activePaths.map((path) => join(root, path))
+    const sampledAtNs = BigInt(Date.now()) * 1_000_000n
+    const digest = createHash('sha256')
+    const stamps: FileStamp[] = []
+    let settled = true
+    for (let index = 0; index < activePaths.length; index++) {
+      const path = activePaths[index]
+      const full = fullPaths[index]
+      const current = statSync(full, { bigint: true })
+      const content = readFileSync(full)
+      digest.update(`${path}\0${content.length}\0`).update(content)
+      if (
+        current.size !== BigInt(content.length) ||
+        sampledAtNs - current.mtimeNs <= coarseTimestampMarginNs ||
+        sampledAtNs - current.ctimeNs <= coarseTimestampMarginNs
+      )
+        settled = false
+      stamps.push({
+        dev: current.dev,
+        ino: current.ino,
+        size: current.size,
+        mtimeNs: current.mtimeNs,
+        ctimeNs: current.ctimeNs,
+      })
+    }
+    const hex = digest.digest('hex')
+    cached = { paths: activePaths, fullPaths, stamps, settled, digest: hex }
+    return hex
+  }
+}
 export function createBuild(root: string) {
-  const sources = () => hash(root, [...files(root, 'server'), ...files(root, 'shared')])
+  const sources = cachedHash(root, () => [...files(root, 'server'), ...files(root, 'shared')])
   const bootSources = sources()
-  const coreOnDisk = () =>
-    hash(root, [
-      ...files(root, 'server'),
-      ...files(root, 'shared'),
-      ...['package.json', 'pnpm-lock.yaml'].filter((path) => existsSync(join(root, path))),
-    ])
+  const coreOnDisk = cachedHash(root, () => [
+    ...files(root, 'server'),
+    ...files(root, 'shared'),
+    ...['package.json', 'pnpm-lock.yaml'].filter((path) => existsSync(join(root, path))),
+  ])
   const core = coreOnDisk()
   const generation = Number(process.env.ULTIMATE_GENERATION ?? 1)
   let previous: BuildInfo | undefined = process.env.ULTIMATE_PREVIOUS_BUILD
