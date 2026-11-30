@@ -3,7 +3,7 @@ import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEvent, NavigatedEvent } from '../../shared/events.ts'
 import type { EventRecord } from '../../shared/events.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -530,9 +530,6 @@ export async function lanes(
   }
 }
 
-const record = (args: unknown): Record<string, unknown> =>
-  args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {}
-
 export const pollActions = ['stream', 'lanes', 'tree', 'polls']
 
 const LastView = defineDoc<{ key?: string }>({
@@ -549,7 +546,7 @@ export const userActions = ['navigated']
 
 export const actions = {
   navigated: implementAction(NavigatedAction, async (args, { host, device }) => {
-    const { surface, conversation } = record(args)
+    const { surface, conversation } = unwrap(args)
     if (typeof surface !== 'string' || !surface || surface.length > 64)
       throw new Error('Expected { surface }')
     if (conversation !== undefined && !Number.isSafeInteger(conversation))
@@ -571,11 +568,11 @@ export const actions = {
       return { recorded: true }
     }, BACKGROUND_CONTEXT)
   }),
-  stream: implementAction(StreamAction, (args, { host }) => stream(host, record(args))),
-  lanes: implementAction(LanesAction, (args, { host }) => lanes(host, record(args))),
+  stream: implementAction(StreamAction, (args, { host }) => stream(host, unwrap(args))),
+  lanes: implementAction(LanesAction, (args, { host }) => lanes(host, unwrap(args))),
   polls: implementAction(PollsAction, (_args, { host }) => ({ polls: host.trace.polls() })),
   tree: implementAction(TreeAction, async (args, { host }) => {
-    const trace = record(args).trace
+    const trace = unwrap(args).trace
     if (typeof trace !== 'string' || !trace) throw new Error('Expected { trace }')
     return { calls: host.trace.tree(trace).map(node), events: await traceEvents(host, trace) }
   }),

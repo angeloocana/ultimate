@@ -4,7 +4,7 @@ import { defineExtension } from '@earendil-works/pi-durable'
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { EventToken } from '../../shared/events.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { cloudConfig, fetchRegister } from '../../lib/cloud.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
 import { projectIdentity } from '../../lib/project-identity.ts'
@@ -188,7 +188,7 @@ export const actions = {
         setSecret: (name, value) => store.set(name, value),
         saveCloud: saveCloud(host.userHome),
       },
-      args && typeof args === 'object' && !Array.isArray(args) ? args : {},
+      unwrap(args),
     )
   }),
 }

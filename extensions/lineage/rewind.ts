@@ -11,7 +11,7 @@ import {
   LiveDoc,
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import { git } from '../../lib/git.ts'
 import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
@@ -449,10 +449,7 @@ export function rewindTask(host: ExtensionHost) {
 }
 
 function point(args: ActionInput<{ conversation: ConversationId; at: EntryId }>) {
-  const input = (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as {
-    conversation?: unknown
-    at?: unknown
-  }
+  const input = unwrap(args)
   for (const key of ['conversation', 'at'] as const) {
     const value = input[key]
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)

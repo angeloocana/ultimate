@@ -14,7 +14,7 @@ import { agentDefinitions, previewModel } from '../../lib/agents.ts'
 import { Profile } from '../subagents/api.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { SetAction, StatusAction } from './refs.ts'
 
 type Overlay = Parameters<ExtensionHost['modelRuntime']['registerProvider']>[1]
@@ -70,7 +70,7 @@ export const actions = {
     return status(host)
   }),
   set: implementAction(SetAction, async (args, { host }) => {
-    const { model, on } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const { model, on } = unwrap(args)
     if (typeof model !== 'string' || !fastProvider(model) || typeof on !== 'boolean')
       throw new Error('Expected { model: "openai-codex/<id>" or "openai/<id>", on: boolean }')
     if ((await fastSetting(host)).project)

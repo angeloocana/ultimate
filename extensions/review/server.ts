@@ -3,7 +3,7 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { formatAgo } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { git, isolatable } from '../../lib/git.ts'
@@ -188,7 +188,7 @@ export const userActions = ['send']
 
 export const actions = {
   diff: implementAction(DiffAction, async (args, { host, signal }) => {
-    const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const input = unwrap(args)
     if (typeof input.spec !== 'string') throw new Error('Expected { spec }')
 
     const worktree = worktreeOf(input.spec)
@@ -208,11 +208,11 @@ export const actions = {
     return branchGoneWithoutLanding ? diff : { ...diff, spec: input.spec }
   }),
   ranges: implementAction(RangesAction, (args, { host }) => {
-    const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const input = unwrap(args)
     return ranges(host, conversationOf(input.conversation))
   }),
   recipient: implementAction(RecipientAction, async (args, { host }) => {
-    const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const input = unwrap(args)
     if (typeof input.spec !== 'string') throw new Error('Expected { spec }')
     const cwd = await sourceCheckout(host, conversationOf(input.conversation))
     return { conversation: await recipient(host, input.spec, cwd) }

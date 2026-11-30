@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { rebuiltOnOpen, meansNone, settled } from '../../lib/errors.shared.ts'
 import {
   chapterFiles,
@@ -79,8 +79,6 @@ const LINE_CHARS = 200
 const HANDOFF_CHARS = 12_000
 
 const detachOverlay = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-const fields = (args: unknown) =>
-  args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {}
 const text = (value: unknown, name: string, max: number) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} must be nonempty text`)
   if (value.trim().length > max) throw new Error(`${name} must be at most ${max} characters`)
@@ -88,7 +86,7 @@ const text = (value: unknown, name: string, max: number) => {
 }
 
 function prepare(args: unknown, now: number): Prepared {
-  const input = fields(args)
+  const input = unwrap(args)
   if (!Array.isArray(input.learned) || input.learned.length !== LEARNED_LINES)
     throw new Error(`learned must be an array of ${LEARNED_LINES} strings`)
   return {
@@ -312,7 +310,7 @@ export const actions = {
   }),
   switch: implementAction(SwitchAction, async (args, { host }) =>
     withChapterChangeLock(host, async () => {
-      const name = chapterName(fields(args).chapter)
+      const name = chapterName(unwrap(args).chapter)
       const chapters = await readChapters(host.home)
       if (name === chapters.active) throw new Error(`Chapter ${name} is already active`)
       if (!chapters.chapters.some((item) => item.name === name))
@@ -322,7 +320,7 @@ export const actions = {
     }),
   ),
   asleep: implementAction(AsleepAction, async (args, { host }) =>
-    withChapterChangeLock(host, () => fallAsleep(host, fields(args))),
+    withChapterChangeLock(host, () => fallAsleep(host, unwrap(args))),
   ),
   start: implementAction(StartAction, async (_args, { host, by }) => {
     const ultimate = await ultimateOf(host)
@@ -350,14 +348,14 @@ export const actions = {
     host.harness().commit(async (tx) => {
       const doc = await openAsk(tx)
       const parked = Date.now()
-      doc.ask!.handoff = text(fields(args).handoff, 'handoff', HANDOFF_CHARS)
+      doc.ask!.handoff = text(unwrap(args).handoff, 'handoff', HANDOFF_CHARS)
       doc.ask!.parked = parked
       return { parked }
     }, context),
   ),
   later: implementAction(LaterAction, async (args, { host }) =>
     host.harness().commit(async (tx) => {
-      const input = fields(args)
+      const input = unwrap(args)
       const snooze =
         input.idle === true
           ? { idle: true as const }

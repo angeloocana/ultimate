@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { KEPT_MS, MAX_FILE_BYTES_FOR_12_MB_ACTION } from './limits.shared.ts'
 import { UploadAction } from './refs.ts'
 
@@ -40,7 +40,7 @@ export default function attachments(host: Pick<ExtensionHost, 'home' | 'onOpen' 
 
 export const actions = {
   upload: implementAction(UploadAction, async (args, { host }) => {
-    const { name, data } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const { name, data } = unwrap(args)
     if (typeof name !== 'string' || typeof data !== 'string')
       throw new Error('Expected { name, data: base64 }')
     const bytes = Buffer.from(data, 'base64')

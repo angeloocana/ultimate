@@ -4,11 +4,11 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 // had been answered: closing its notification called a method the registration lacks. This page deletes those APIs
 // before its scripts run, as that WebView lacks them, and must show no error.
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { chromium } from 'playwright-core'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, inject, it } from 'vitest'
 import { browserBinary } from '../../../browser/server.ts'
 import { Started } from '../../../messages/addresses.ts'
 import { Messages } from '../../../messages/api.ts'
@@ -23,14 +23,16 @@ afterEach(async () => {
 it('runs through an answered question without an error where the Notifications and Push APIs are missing', async () => {
   const home = await temp('ultimate-push-webview-')
   cleanup.push(() => removeTemp(home))
+  const projectRoot = join(home, 'project')
+  await mkdir(projectRoot, { recursive: true })
   await mkdir(join(home, '.ultimate'), { recursive: true })
   await writeFile(
     join(home, '.ultimate/settings.json'),
     JSON.stringify({ extensions: { enable: ['push'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: resolve('.'),
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot,
     userHome: home,
     home: join(home, 'state'),
     port: 0,

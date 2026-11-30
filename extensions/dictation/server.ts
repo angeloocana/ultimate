@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from '@earendil-works/chord/context'
 import { defineDoc, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { JsonObject, TaskId } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEffect, effectResult } from '../../lib/effect.ts'
 import type { EffectOutcome } from '../../lib/effect.ts'
 import { OPENAI_SECRET as SECRET } from '../../lib/openai.ts'
@@ -238,8 +238,7 @@ export const actions = {
   ),
 
   setSettings: implementAction(SetSettingsAction, async (args, { host }) => {
-    const { talk, shortcut, cues, streaming } =
-      args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const { talk, shortcut, cues, streaming } = unwrap(args)
     if (
       (talk !== undefined && talk !== 'hold' && talk !== 'tap') ||
       (shortcut !== undefined && (typeof shortcut !== 'string' || !shortcut.trim())) ||
@@ -265,7 +264,7 @@ export const actions = {
   }),
 
   transcribe: implementAction(TranscribeAction, async (args, { host, signal }) => {
-    const { audio, mimeType } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const { audio, mimeType } = unwrap(args)
     if (typeof audio !== 'string' || !audio || typeof mimeType !== 'string' || !mimeType)
       throw new Error('Expected { audio: base64, mimeType }')
     const bytes = audioBytes(audio)
@@ -273,8 +272,7 @@ export const actions = {
   }),
 
   segment: implementAction(SegmentAction, async (args, { host, signal }) => {
-    const { take, index, audio } =
-      args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+    const { take, index, audio } = unwrap(args)
     if (
       typeof take !== 'string' ||
       !TAKE_ID.test(take) ||
