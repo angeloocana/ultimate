@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { realpath } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +11,9 @@ import codingTools from '../../server.ts'
 import { Committed } from '../../refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { removeTemp, temp } from '../../../../test/helpers.ts'
+
+vi.hoisted(() => vi.resetModules())
+vi.mock('node:fs/promises', { spy: true })
 
 const run = promisify(execFile)
 type Event = typeof Committed extends EventToken<infer D> ? D : never
@@ -246,6 +249,27 @@ it('records nothing when bash made no commit', async () => {
   await bash('git status --short && echo done')
   await bash('false').catch(() => undefined)
   expect(emitted).toEqual([])
+})
+
+it('reports a commit log read error and leaves the records in place', async () => {
+  const logs = join(cwd, 'logs')
+  await mkdir(logs)
+  vi.stubEnv('TMPDIR', logs)
+  const fault = Object.assign(new Error('Permission denied reading commit log'), { code: 'EACCES' })
+  vi.mocked(readFile).mockRejectedValueOnce(fault)
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const { result } = await bash('git commit -q --allow-empty -m kept')
+    expect(result.isError).toBeFalsy()
+    const files = await readdir(logs)
+    expect(files).toHaveLength(1)
+    const sha = await git('rev-parse', 'HEAD')
+    expect(await readFile(join(logs, files[0]), 'utf8')).toContain(`commit\t${sha}\t`)
+    expect(report).toHaveBeenCalledWith('coding-tools: recording commits failed:', fault)
+  } finally {
+    report.mockRestore()
+    vi.mocked(readFile).mockReset()
+  }
 })
 
 it('never fails a commit when the log cannot be written', async () => {

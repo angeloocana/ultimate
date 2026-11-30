@@ -52,7 +52,7 @@ import {
   takeStarted,
 } from './background.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
-import { inProcess } from '../../lib/errors.shared.ts'
+import { ignoring, inProcess, isMissing } from '../../lib/errors.shared.ts'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
 import { bashRefusal, readRefusal } from './refusals.ts'
 import { createsExtension, skillHints, SkillHints } from './skill-hints.ts'
@@ -242,7 +242,8 @@ type Made = {
 }
 
 async function madeCommits(path: string, conversation: ConversationId) {
-  const log = await readFile(path, 'utf8').catch(() => '')
+  const log = await readFile(path, 'utf8').catch(ignoring(isMissing))
+  if (log === undefined) return []
   await rm(path, { force: true })
   const made = new Map<string, Made>()
   const merges = new Map<string, string>()
@@ -485,15 +486,15 @@ export default function codingTools(
       try {
         return await untilStopped(run, api, interruptible, context)
       } finally {
-        const advisoryCommits = await madeCommits(invocationLog, api.conversationId)
-        if (advisoryCommits.length)
-          await api
-            .commit(async (tx) => {
+        try {
+          const advisoryCommits = await madeCommits(invocationLog, api.conversationId)
+          if (advisoryCommits.length)
+            await api.commit(async (tx) => {
               for (const commit of advisoryCommits) await host.emit(tx, Committed, commit)
             }, context)
-            .catch((error: unknown) =>
-              console.error('coding-tools: recording commits failed:', error),
-            )
+        } catch (error) {
+          console.error('coding-tools: recording commits failed:', error)
+        }
       }
     },
   })
