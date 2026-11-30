@@ -44,10 +44,8 @@ function Pointers(props: { conversation: ConversationId; questions: Question[] }
   const [frame, setFrame] = createSignal<{ wide: boolean; bottom: number }>()
 
   createEffect(
-    () => props.questions,
-    (questions) => {
-      const root = scroll()
-      const list = content()
+    () => ({ questions: props.questions, root: scroll(), list: content() }),
+    ({ questions, root, list }) => {
       if (!root || !list) return undefined
       let targets = new Map<Element | undefined, Question[]>()
       const visible = new Map<Element, boolean>()

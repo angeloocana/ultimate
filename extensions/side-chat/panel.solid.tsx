@@ -601,19 +601,26 @@ export function SideChatOverlay() {
       if (now !== undefined && now !== untrack(source)) writingAs('app', () => setSource(now))
     },
   )
+  let priorSource: ConversationId | undefined
+  let priorFork: ConversationId | undefined
   createEffect(
-    () => [source(), id(), sessions()?.sessions] as const,
-    ([from, fork, current], previous) => {
-      const [priorSource, priorFork] = previous ?? []
-      if (
+    () => {
+      const from = source()
+      const fork = id()
+      const current = sessions()?.sessions
+      const ended =
         priorSource !== undefined &&
         priorSource !== from &&
         priorFork !== undefined &&
         current?.[priorSource]?.last?.id === priorFork
-      )
-        composeIn(undefined)
+      return { from, fork, ended }
+    },
+    ({ from, fork, ended }) => {
+      if (ended) composeIn(undefined)
       setSideChatSource(from)
       composeIn(fork)
+      priorSource = from
+      priorFork = fork
     },
   )
   createEffect(
