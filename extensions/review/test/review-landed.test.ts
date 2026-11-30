@@ -1,12 +1,17 @@
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
 import { git } from '../../../lib/git.ts'
 import { Workspaces } from '../../workspaces/workspaces.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, sourceCopy, temp } from '../../../test/helpers.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 it('shows a landed branch as its landing range once its ref is gone, and moves on without one', async () => {
   const home = await temp('ultimate-review-landed-')
@@ -30,7 +35,7 @@ it('shows a landed branch as its landing range once its ref is gone, and moves o
   await git(project, 'merge', '-q', '--ff-only', tip)
   await git(project, 'branch', '-q', '-D', 'ultimate/feature')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),
@@ -103,7 +108,7 @@ it("checks a branch spec in the conversation's workspace, not the project's chec
   await git(other, 'commit', '-q', '-m', 'add feature')
   const tip = await git(other, 'rev-parse', 'HEAD')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),

@@ -1,11 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
 import { git } from '../../../lib/git.ts'
 import { Workspaces } from '../../workspaces/workspaces.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, sourceCopy, temp } from '../../../test/helpers.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 /** A repository with one commit; returns its sha. */
 async function repository(path: string) {
@@ -29,7 +34,7 @@ it('reviews the subfolder repository a conversation works in, the project root b
   const first = await repository(app)
   await writeFile(join(app, 'feature.txt'), 'new\n')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),
@@ -90,7 +95,7 @@ it('reads the repository a released worktree branched from, not the project root
   const first = await repository(source)
   await writeFile(join(source, 'server.txt'), 'changed\n')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),

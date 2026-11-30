@@ -1,14 +1,19 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
 import { git } from '../../../lib/git.ts'
 import { limits } from '../comments.shared.ts'
 import type { ReviewComment } from '../comments.shared.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, sourceCopy, temp } from '../../../test/helpers.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 const comment = (overrides: Partial<ReviewComment> = {}): ReviewComment => ({
   file: 'src/app.ts',
@@ -26,7 +31,7 @@ it('sends one review input to a conversation, refuses bad reviews, and is user-o
   await mkdir(join(project, '.ultimate'), { recursive: true })
   await writeFile(join(project, '.ultimate/settings.json'), '{}')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),
@@ -159,7 +164,7 @@ it("sends a review of an unlanded range to the conversation in its head commit's
   await git(project, 'config', 'user.name', 'Test')
   await git(project, 'commit', '-q', '--allow-empty', '-m', 'first')
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: project,
     userHome: home,
     home: join(home, 'state'),
