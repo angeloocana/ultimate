@@ -27,7 +27,7 @@ import type { EventData, EventToken } from '../shared/events.ts'
 import { EventFeed, EventLog, eventLog } from '../server/events.ts'
 import { copySource } from './source-copy.ts'
 import type { Reactor } from '../server/events.ts'
-import type { ExtensionHost, Opener } from '../server/extensions.ts'
+import type { ExtensionHost, Opener, Watch } from '../server/extensions.ts'
 
 vi.mock('@earendil-works/pi-ai/providers/faux', async (importOriginal) => {
   const original = await importOriginal<typeof import('@earendil-works/pi-ai/providers/faux')>()
@@ -189,6 +189,26 @@ export function eventHost(harness: () => Harness, name: string) {
     stop: () => Promise.all(reactors.map((reactor) => reactor.stop())),
     settled: async () =>
       (await log.eventLog.reactors()).every((reactor) => reactor.lag === 0 && !reactor.failure),
+  }
+}
+
+/** A `Watch` double that captures the `'change'` handler so tests can trigger file saves directly. */
+export function fakeWatcher() {
+  let handler: ((file: string) => Promise<void> | void) | undefined
+  const watch: Watch = (register) =>
+    register({
+      add: () => {},
+      on: (event: string, listener: typeof handler) => {
+        if (event === 'change') handler = listener
+      },
+      off: () => {},
+    } as never)
+  return {
+    watch,
+    change: (file: string) => {
+      if (!handler) throw new Error('fakeWatcher: no change handler attached')
+      return handler(file)
+    },
   }
 }
 

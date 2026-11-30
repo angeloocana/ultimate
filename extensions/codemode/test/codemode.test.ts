@@ -6,9 +6,9 @@ import {
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux'
 import { num, obj } from '@earendil-works/pi-schema'
-import { defineExtension, defineTool, hook, ToolTask } from '@earendil-works/pi-durable'
+import { defineDoc, defineExtension, defineTool, hook, ToolTask } from '@earendil-works/pi-durable'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
 import { afterEach, expect, it } from 'vitest'
 import {
   copyApis,
@@ -1003,4 +1003,49 @@ it('gives a script without timeout_ms a 60 s deadline, which stops a spinning sc
   )
   const explicit = '// @options: {"timeout_ms":5}\nreturn 1'
   expect(withDefaultTimeout(explicit)).toBe(explicit)
+})
+
+it('copies the retired codemode store once per conversation without overwriting newer keys', async () => {
+  const { server } = await fixture()
+  const RetiredStore = defineDoc({
+    kind: 'codemode.store',
+    checkpointWhen: () => false,
+    version: 1,
+    scope: 'conversation',
+    fork: 'asOf',
+    history: 'rewindable',
+    initial: (): JsonObject => ({}),
+  })
+  const StoreCopied = defineDoc({
+    kind: 'codemode.store-copied',
+    checkpointWhen: () => false,
+    version: 1,
+    scope: 'conversation',
+    history: 'rewindable',
+    fork: 'asOf',
+    initial: (): { copied: boolean } => ({ copied: false }),
+  })
+  await server.harness.commit(async (tx) => {
+    const old = await tx.doc(RetiredStore, server.root.id)
+    old.a = 1
+    old.b = 2
+    const current = await tx.doc(CodemodeStoreDoc, server.root.id)
+    current.values.a = null
+  }, context)
+
+  const first = await run(server, `return { a: load('a'), b: load('b') };`)
+  expect(first.value).toEqual({ a: null, b: 2 })
+  expect(await server.harness.snapshot(CodemodeStoreDoc, server.root.id, context)).toEqual({
+    values: { a: null, b: 2 },
+  })
+  expect(await server.harness.snapshot(StoreCopied, server.root.id, context)).toEqual({
+    copied: true,
+  })
+
+  await run(server, `store('b', undefined); return 1;`)
+  const afterDelete = await run(server, `return { a: load('a'), b: load('b') };`)
+  expect(afterDelete.value).toEqual({ a: null })
+  expect(await server.harness.snapshot(CodemodeStoreDoc, server.root.id, context)).toEqual({
+    values: { a: null },
+  })
 })

@@ -7,7 +7,7 @@ import { expect, test, vi } from 'vitest'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { createWeb, webFacets } from '../server/web.ts'
 import type { WebBuildRequest } from '../server/web-build.ts'
-import { until } from './helpers.ts'
+import { fakeWatcher, until } from './helpers.ts'
 
 const build = vi.hoisted(() => vi.fn<typeof import('../lib/exec.ts').exec>())
 vi.mock('../lib/exec.ts', async (original) => ({
@@ -45,20 +45,13 @@ test('a page load after a source change gets the last bundle this process built 
     await writeFile(request.resultFile, JSON.stringify({ inputs: [source] }))
     return { stdout: '', stderr: '' }
   })
-  let change: ((file: string) => Promise<void> | void) | undefined
+  const watcher = fakeWatcher()
   const web = await createWeb({
     ultimateRoot,
     projectRoot: join(root, 'project'),
     userHome,
     home: join(root, 'state'),
-    watch: (attach) =>
-      attach({
-        add: () => {},
-        on: (event: string, handler: typeof change) => {
-          if (event === 'change') change = handler
-        },
-        off: () => {},
-      } as never),
+    watch: watcher.watch,
     before: async () => {},
     held: () => false,
     pages: () => 0,
@@ -71,7 +64,7 @@ test('a page load after a source change gets the last bundle this process built 
     releases[0]()
     expect(await first).toContain('build 1')
 
-    await change!(source)
+    await watcher.change(source)
     const second = await page(web)
     expect(second).toContain('build 1')
     await until(() => releases.length === 2)
@@ -105,20 +98,13 @@ test('a page load after a trust revoke waits for the rebuild instead of serving 
     await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
     return { stdout: '', stderr: '' }
   })
-  let change: ((file: string) => Promise<void> | void) | undefined
+  const watcher = fakeWatcher()
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
     userHome,
     home: join(root, 'state'),
-    watch: (attach) =>
-      attach({
-        add: () => {},
-        on: (event: string, handler: typeof change) => {
-          if (event === 'change') change = handler
-        },
-        off: () => {},
-      } as never),
+    watch: watcher.watch,
     before: async () => {},
     held: () => false,
     pages: () => 0,
@@ -132,7 +118,7 @@ test('a page load after a trust revoke waits for the rebuild instead of serving 
     expect(await first).toContain(facet)
 
     trust.set(projectRoot, false)
-    await change!(join(userHome, '.ultimate/trust.json'))
+    await watcher.change(join(userHome, '.ultimate/trust.json'))
     const second = page(web)
     await until(() => releases.length === 2)
     releases[1]()

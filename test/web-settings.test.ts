@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { createWeb, webFacets } from '../server/web.ts'
 import type { WebBuildRequest } from '../server/web-build.ts'
 import * as jsonFile from '../lib/json-file.ts'
-import { temp, until } from './helpers.ts'
+import { fakeWatcher, temp, until } from './helpers.ts'
 
 const build = vi.hoisted(() => vi.fn<typeof import('../lib/exec.ts').exec>())
 vi.mock('../lib/exec.ts', async (original) => ({
@@ -14,7 +14,10 @@ vi.mock('../lib/exec.ts', async (original) => ({
   exec: build,
 }))
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  build.mockReset()
+  vi.useRealTimers()
+})
 
 test('a settings save rebuilds the web UI only when it changes which extensions are on', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-settings-')))
@@ -38,21 +41,14 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
       retired: {},
     }),
   )
-  let change: ((file: string) => Promise<void> | void) | undefined
+  const watcher = fakeWatcher()
   const rebuildRequested = vi.fn<() => number>(() => 0)
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
     userHome,
     home: join(root, 'state'),
-    watch: (attach) =>
-      attach({
-        add: () => {},
-        on: (event: string, handler: typeof change) => {
-          if (event === 'change') change = handler
-        },
-        off: () => {},
-      } as never),
+    watch: watcher.watch,
     before: async () => {},
     held: () => false,
     pages: rebuildRequested,
@@ -61,7 +57,7 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
   })
   const save = async (settings: object) => {
     await writeFile(settingsFile, JSON.stringify(settings))
-    await change!(settingsFile)
+    await watcher.change(settingsFile)
   }
 
   await save({ fast: true, model: 'other/model' })
@@ -120,20 +116,13 @@ test('rebuilds when the settings a build read go back to the published set befor
     return { stdout: '', stderr: '' }
   })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  let change: ((file: string) => Promise<void> | void) | undefined
+  const watcher = fakeWatcher()
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
     userHome,
     home: join(root, 'state'),
-    watch: (attach) =>
-      attach({
-        add: () => {},
-        on: (event: string, handler: typeof change) => {
-          if (event === 'change') change = handler
-        },
-        off: () => {},
-      } as never),
+    watch: watcher.watch,
     before: async () => {},
     held: () => false,
     pages: () => 1,
@@ -142,7 +131,7 @@ test('rebuilds when the settings a build read go back to the published set befor
   })
   const save = async (settings: object) => {
     await writeFile(settingsFile, JSON.stringify(settings))
-    await change!(settingsFile)
+    await watcher.change(settingsFile)
   }
   try {
     await save(other)
@@ -213,6 +202,37 @@ test('keeps the published bundle if the core is held during the manifest write',
     expect(await readFile(manifest, 'utf8')).toBe(persisted)
   } finally {
     publish.mockRestore()
+    await web.close()
+  }
+})
+
+test('launches no build child when the core hold starts before exec in buildOnce', async () => {
+  const root = await temp('ultimate-web-hold-before-exec-')
+  const home = join(root, 'state')
+  let held = false
+  build.mockImplementation(async () => {
+    throw new Error('exec should not be called while held')
+  })
+  const web = await createWeb({
+    ultimateRoot: root,
+    projectRoot: root,
+    userHome: join(root, 'user'),
+    home,
+    watch: () => () => {},
+    before: async () => {},
+    held: () => held,
+    pages: () => 1,
+    changed: () => {
+      held = true
+    },
+    notice: (message) => expect.fail(message),
+  })
+  try {
+    await web.rebuild()
+    expect(held).toBe(true)
+    expect(build).not.toHaveBeenCalled()
+    expect(web.info().building).toBeUndefined()
+  } finally {
     await web.close()
   }
 })
