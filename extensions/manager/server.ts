@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { contractOutline } from '../../lib/api-files.ts'
 import {
   extensionLists,
@@ -74,7 +74,7 @@ export const actions: Record<string, ExtensionAction> = {
     return { ok: true }
   }),
   details: implementAction(DetailsAction, async (args, { host }) => {
-    const name = args && typeof args === 'object' && !Array.isArray(args) ? args.name : undefined
+    const name = unwrap(args).name
     const folder = host.extensions().find((entry) => entry.name === name)
     if (typeof name !== 'string' || !folder)
       throw new Error(`Unknown extension ${JSON.stringify(name)}`)

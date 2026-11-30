@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { rebuiltOnOpen, meansNone } from '../../lib/errors.shared.ts'
 import { readJson, updateJson } from '../../lib/json-file.ts'
 import { githubRepo, readGithubRepo } from '../../lib/project-identity.ts'
@@ -290,8 +290,7 @@ export const actions = {
     list(host, signal, (args as { local?: unknown } | null)?.local === true),
   ),
   pin: implementAction(PinAction, async (args, { host }) => {
-    const pinned =
-      args && typeof args === 'object' && !Array.isArray(args) ? args.pinned : undefined
+    const pinned = unwrap(args).pinned
     if (pinned !== undefined && typeof pinned !== 'boolean')
       throw new Error('pinned must be a boolean')
     const path = sharedRailPinPath(host)

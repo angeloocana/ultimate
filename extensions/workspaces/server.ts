@@ -14,7 +14,7 @@ import {
   section,
   ToolTask,
 } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { hostDefault } from '../../lib/agents.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import { empty, git, isolatable, noCommit, noRepository } from '../../lib/git.ts'
@@ -51,7 +51,7 @@ const finish = (value: unknown) => ({
   output: [{ type: 'text' as const, text: JSON.stringify(value) }],
 })
 function workspaceId(args: ActionInput<{ id: number }>) {
-  const id = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
+  const id = unwrap(args).id
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
     throw new Error('Expected a workspace conversation id')
   return parseConversationId(id)
@@ -77,7 +77,7 @@ export const actions = {
     return key ? readRepo(key) : null
   }),
   progress: implementAction(ProgressAction, (args, { host }) => {
-    const ids = args && typeof args === 'object' && !Array.isArray(args) ? args.ids : undefined
+    const ids = unwrap(args).ids
     if (
       !Array.isArray(ids) ||
       ids.length > 100 ||
@@ -87,7 +87,7 @@ export const actions = {
     return workspaces(host).progress((ids as number[]).map(parseConversationId), context)
   }),
   pending: implementAction(PendingAction, (args, { host }) => {
-    const ids = args && typeof args === 'object' && !Array.isArray(args) ? args.ids : undefined
+    const ids = unwrap(args).ids
     if (
       !Array.isArray(ids) ||
       ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)

@@ -2,6 +2,7 @@ import { machineHostname } from '../../lib/machine.ts'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { httpBase } from '../../lib/cloud.ts'
 import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { secretMetadata } from '../../lib/secrets.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { JoinResult, JoinState } from './refs.ts'
@@ -88,7 +89,7 @@ export const saveCloud = (userHome: string) => (cloud: { url: string; machine: s
   updateSettings(userSettingsPath(userHome), (settings) => {
     const current = settings.cloud
     settings.cloud = {
-      ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}),
+      ...(isObject(current) ? current : {}),
       ...cloud,
     }
   })
@@ -96,10 +97,7 @@ export const saveCloud = (userHome: string) => (cloud: { url: string; machine: s
 export async function joinState(userHome: string): Promise<JoinState> {
   const settings = await readSettings(userSettingsPath(userHome)).catch((): JsonObject => ({}))
   const stored = await secretMetadata(userHome).catch(() => [])
-  const cloud =
-    settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud)
-      ? settings.cloud
-      : {}
+  const cloud = isObject(settings.cloud) ? settings.cloud : {}
   const url = typeof cloud.url === 'string' ? cloud.url : undefined
   const machine = typeof cloud.machine === 'string' ? cloud.machine : machineHostname()
   const missing = [TOKEN, SNAPSHOT_KEY].filter(

@@ -29,7 +29,7 @@ import {
 import { formatDuration } from '../../lib/format.shared.ts'
 import { git } from '../../lib/git.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { watchSteer } from '../../lib/steer.ts'
 import {
   BackgroundEndedEntry,
@@ -213,8 +213,7 @@ async function untilStopped(
 export const userActions = ['cancel']
 export const actions = {
   cancel: implementAction(CancelAction, async (args, { host, conversationId }) => {
-    const callId =
-      args && typeof args === 'object' && !Array.isArray(args) ? args.callId : undefined
+    const callId = unwrap(args).callId
     if (typeof callId !== 'string' || conversationId === undefined)
       throw new Error('Invalid bash call')
     const id = conversationId

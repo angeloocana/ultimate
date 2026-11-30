@@ -1,7 +1,7 @@
 import { parseEntryId } from '../../lib/ids.shared.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { comparePrompts, promptOf } from './breakdown.shared.ts'
 import { CurrentPromptAction } from './refs.ts'
 
@@ -9,7 +9,7 @@ export default defineExtension({ name: 'context' })
 
 export const actions = {
   currentPrompt: implementAction(CurrentPromptAction, async (args, { host, conversationId }) => {
-    const since = args && typeof args === 'object' && !Array.isArray(args) ? args.since : undefined
+    const since = unwrap(args).since
     if (since !== undefined && !Number.isSafeInteger(since)) throw new Error('since is an entry id')
     if (conversationId === undefined) throw new Error('No conversation')
     const conversation = await host.harness().conversation(conversationId, context)

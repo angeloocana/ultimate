@@ -10,7 +10,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
@@ -211,23 +211,19 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
   }
 }
 
-const fields = <Args extends object>(
-  args: Args | string | number | boolean | unknown[] | null,
-): Args | undefined => (args && typeof args === 'object' && !Array.isArray(args) ? args : undefined)
-
 export const userActions = ['add', 'update', 'done', 'reopen']
 export const actions = {
   add: implementAction(AddAction, (args, { host }) =>
-    host.harness().commit((tx) => add(tx, fields(args) ?? {}), context),
+    host.harness().commit((tx) => add(tx, unwrap(args)), context),
   ),
   update: implementAction(UpdateAction, (args, { host }) =>
-    host.harness().commit((tx) => update(tx, fields(args) ?? {}), context),
+    host.harness().commit((tx) => update(tx, unwrap(args)), context),
   ),
   done: implementAction(DoneAction, (args, { host }) =>
-    host.harness().commit((tx) => mark(tx, fields(args)?.id, true), context),
+    host.harness().commit((tx) => mark(tx, unwrap(args).id, true), context),
   ),
   reopen: implementAction(ReopenAction, (args, { host }) =>
-    host.harness().commit((tx) => mark(tx, fields(args)?.id, false), context),
+    host.harness().commit((tx) => mark(tx, unwrap(args).id, false), context),
   ),
 }
 

@@ -6,6 +6,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import type { ConversationSummary } from '../../shared/protocol.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { AskedCalls, Messages } from '../messages/api.ts'
 import { FramesAction } from './refs.ts'
 import type { Frame } from './refs.ts'
@@ -35,7 +36,7 @@ function stepOf(name: string, args: Readonly<Record<string, unknown>>) {
   ]
   const steps = Array.isArray(args.steps) ? args.steps : []
   const last = steps.at(-1)
-  if (last && typeof last === 'object' && !Array.isArray(last)) {
+  if (isObject(last)) {
     const [kind, value] = Object.entries(last)[0] ?? []
     if (kind === 'click' || kind === 'press' || kind === 'send')
       parts.push(`${kind} ${quoted(value)}`)

@@ -13,7 +13,7 @@ import {
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Family, LoginChanged } from './api.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import {
   AnswerAction,
@@ -77,7 +77,7 @@ function liveFlows(host: ExtensionHost) {
 }
 
 const field = <Name extends string>(args: ActionInput<Record<Name, unknown>>, name: Name) =>
-  args && typeof args === 'object' && !Array.isArray(args) ? args[name] : undefined
+  unwrap(args)[name]
 function text<Name extends string>(args: ActionInput<Record<Name, unknown>>, name: Name) {
   const value = field(args, name)
   if (typeof value !== 'string' || !value) throw new Error(`Expected ${name}`)

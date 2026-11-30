@@ -26,7 +26,7 @@ import {
 } from './summary.ts'
 import { summaryModel, summaryModelSetting, summaryModelStatus } from './summary-model.ts'
 import { parseSummaryModel } from './summary-model-ref.shared.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import { chapterHolding } from '../../lib/chapters.ts'
 import { updateSettings, userSettingsPath } from '../../lib/settings.ts'
@@ -113,7 +113,7 @@ async function unknownConversation(
 }
 
 async function topLevelId(host: ExtensionHost, args: ActionInput<{ id: number }>) {
-  const value = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
+  const value = unwrap(args).id
   if (typeof value !== 'number' || !Number.isInteger(value))
     throw new Error('Expected a conversation id')
   const id = parseConversationId(value)
@@ -161,7 +161,7 @@ export const actions = {
   ),
   conclude: implementAction(ConcludeAction, async (args, { host, conversationId, device, by }) => {
     const ids = conversationIds(args)
-    const force = args && typeof args === 'object' && !Array.isArray(args) && args.force === true
+    const force = unwrap(args).force === true
     const refuseBusy = !device && by.source === 'agent' && !force
     return concludeAndStopOtherTrees(host, ids, device ? undefined : conversationId, refuseBusy)
   }),
@@ -192,7 +192,7 @@ export const actions = {
     return effectiveSummaryModel(host)
   }),
   setSummaryModel: implementAction(SetSummaryModelAction, async (args, { host }) => {
-    const value = args && typeof args === 'object' && !Array.isArray(args) ? args.value : undefined
+    const value = unwrap(args).value
     if (value !== null && (typeof value !== 'string' || !parseSummaryModel(value)))
       throw new Error('Expected value "provider/id[:thinking]" or null')
     if ((await summaryModelSetting(host)).source === 'project')
@@ -335,7 +335,7 @@ async function recordConclusion(
 }
 
 function conversationIds(args: ActionInput<{ ids: number[] }>): ConversationId[] {
-  const ids = args && typeof args === 'object' && !Array.isArray(args) ? args.ids : undefined
+  const ids = unwrap(args).ids
   if (
     !Array.isArray(ids) ||
     ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)

@@ -218,8 +218,7 @@ export const actions = {
     return { conversation: await recipient(host, input.spec, cwd) }
   }),
   send: implementAction(SendAction, async (args, { host, device }) => {
-    const value =
-      args && typeof args === 'object' && !Array.isArray(args) ? args.conversation : undefined
+    const value = unwrap(args).conversation
     const id = typeof value === 'number' ? parseConversationId(value) : undefined
     if (id === undefined || !Number.isSafeInteger(id) || !known(host, id))
       throw new Error('conversation must be an existing conversation id')

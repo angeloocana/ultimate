@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { ExtensionHost } from '../server/extensions.ts'
 import { errorMessage } from './errors.shared.ts'
 import { exec } from './exec.ts'
+import { isObject } from './object.shared.ts'
 import {
   audioExtension,
   OPENAI_SECRET,
@@ -20,10 +21,7 @@ type Host = Pick<ExtensionHost, 'userHome' | 'modelRuntime'>
 
 async function localCommand(userHome: string) {
   const dictation = (await readSettings(userSettingsPath(userHome))).dictation
-  const command =
-    dictation && typeof dictation === 'object' && !Array.isArray(dictation)
-      ? dictation.command
-      : undefined
+  const command = isObject(dictation) ? dictation.command : undefined
   return typeof command === 'string' && command.trim() ? command.trim() : undefined
 }
 

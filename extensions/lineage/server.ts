@@ -36,7 +36,7 @@ import {
   section,
   UsageDoc,
 } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { isSideChat } from '../../lib/acting-as.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import type { ActionContext } from '../../server/actions.ts'
@@ -932,7 +932,7 @@ function compactFocus(root: boolean, intent?: string) {
 }
 
 function conversationArg(args: ActionInput<{ id: ConversationId }> | JsonValue) {
-  const value = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
+  const value = unwrap(args).id
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
     throw new Error('Expected a conversation id')
   return parseConversationId(value)

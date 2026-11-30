@@ -37,7 +37,7 @@ import type { ExtensionAction } from '../../server/actions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { LineageApi } from '../lineage/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import {
   ChooseAction,
   DismissAction,
@@ -180,7 +180,7 @@ export const userActions = [
 
 export const actions: Record<string, ExtensionAction> = {
   help: implementAction(HelpAction, async (args, { host }) => {
-    const card = args && typeof args === 'object' && !Array.isArray(args) ? args.card : undefined
+    const card = unwrap(args).card
     if (card !== 'project' && card !== 'git') throw new Error('Expected project or git card')
     const id = await host.need(SubagentsApi).standing('ultimate', context)
     const conversation = (await host.harness().conversation(id, context))!
@@ -406,8 +406,7 @@ export const actions: Record<string, ExtensionAction> = {
     return { firstRun: false }
   }),
   applyFirstRun: async (args, { host }) => {
-    const choices =
-      args && typeof args === 'object' && !Array.isArray(args) ? args.extensions : undefined
+    const choices = unwrap(args).extensions
     if (
       !choices ||
       typeof choices !== 'object' ||

@@ -1,4 +1,5 @@
 import type { JsonValue } from '@earendil-works/chord/json'
+import { isObject } from '../../lib/object.shared.ts'
 import type { PresentPage } from '../../shared/protocol.ts'
 import { viewerUiKey } from '../../shared/protocol.ts'
 
@@ -51,7 +52,7 @@ export function othersOf(
       shared?.[page.viewer ? viewerUiKey(page.viewer, `shell.${name}`) : `shell.${name}`]
     const shown = read('shownSurface')
     const surface =
-      shown && typeof shown === 'object' && !Array.isArray(shown) && typeof shown.id === 'string'
+      isObject(shown) && typeof shown.id === 'string'
         ? { id: shown.id, title: typeof shown.title === 'string' ? shown.title : shown.id }
         : undefined
     const conversation = read('conversation')

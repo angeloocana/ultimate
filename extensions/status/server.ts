@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -167,7 +167,7 @@ export const pollActions = ['status']
 
 export const actions = {
   status: implementAction(StatusAction, (args, { host, signal }) => {
-    const since = args && typeof args === 'object' && !Array.isArray(args) ? args.since : undefined
+    const since = unwrap(args).since
     if (since !== undefined && (typeof since !== 'number' || !Number.isFinite(since)))
       throw new Error('since must be epoch milliseconds')
     const now = Date.now()

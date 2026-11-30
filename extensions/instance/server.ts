@@ -31,6 +31,7 @@ import type { WorkspaceService } from '../workspaces/api.ts'
 import { cleanPreview, makeOwnerWritable, sweepPreviews } from './cleanup.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { git, isolatable } from '../../lib/git.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import {
   ignoring,
   isMissing,
@@ -59,7 +60,7 @@ export async function previewModelSetting(
   const project = await host.projectSettings()
   for (const settings of [project, userSettingsOrUnset]) {
     const instance = settings.instance
-    if (instance && typeof instance === 'object' && !Array.isArray(instance))
+    if (isObject(instance))
       if (Object.hasOwn(instance, 'model')) {
         const { model } = instance
         if (model === null) return undefined

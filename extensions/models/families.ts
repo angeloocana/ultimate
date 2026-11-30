@@ -16,6 +16,7 @@ import {
 } from '../../lib/families.shared.ts'
 import type { Families, Feature, FamilySpec } from '../../lib/families.shared.ts'
 import { mergeLayers, readFamilyLayers, writeFamilies } from '../../lib/families-settings.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { FamiliesView, FamilyUser, SaveFamilies } from './refs.ts'
 
@@ -28,9 +29,7 @@ const featurePinsInSettings: Record<
     key: 'instance.model',
     read: (settings) => {
       const instance = settings.instance
-      return instance && typeof instance === 'object' && !Array.isArray(instance)
-        ? instance.model
-        : undefined
+      return isObject(instance) ? instance.model : undefined
     },
   },
 }
@@ -219,7 +218,7 @@ export async function saveFamilies(host: ExtensionHost, args: SaveFamilies) {
         if (feature === 'summaries') delete settings.summaryModel
         if (feature === 'preview') {
           const instance = settings.instance
-          if (instance && typeof instance === 'object' && !Array.isArray(instance)) {
+          if (isObject(instance)) {
             delete instance.model
             if (!Object.keys(instance).length) delete settings.instance
           }

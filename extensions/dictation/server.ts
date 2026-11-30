@@ -7,6 +7,7 @@ import type { JsonObject, TaskId } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEffect, effectResult } from '../../lib/effect.ts'
 import type { EffectOutcome } from '../../lib/effect.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { OPENAI_SECRET as SECRET } from '../../lib/openai.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { NO_TRANSCRIBER, transcribe, transcriber } from '../../lib/transcribe.ts'
@@ -47,8 +48,7 @@ const DEFAULTS: DictationSettings = {
 
 function dictationSettings(settings: JsonObject): DictationSettings {
   const stored = settings.dictation
-  const { talk, shortcut, cues, streaming, pauseMs } =
-    stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+  const { talk, shortcut, cues, streaming, pauseMs } = isObject(stored) ? stored : {}
   return {
     talk: talk === 'hold' || talk === 'tap' ? talk : DEFAULTS.talk,
     shortcut: typeof shortcut === 'string' && shortcut.trim() ? shortcut : DEFAULTS.shortcut,
@@ -251,8 +251,7 @@ export const actions = {
     let next = DEFAULTS
     await updateSettings(userSettingsPath(host.userHome), (settings) => {
       const stored = settings.dictation
-      const dictation: JsonObject =
-        stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+      const dictation: JsonObject = isObject(stored) ? stored : {}
       if (talk !== undefined) dictation.talk = talk
       if (shortcut !== undefined) dictation.shortcut = shortcut
       if (cues !== undefined) dictation.cues = cues

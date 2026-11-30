@@ -1,4 +1,4 @@
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import { locate, postAction } from '../../lib/remote.ts'
 import { RemoteProgressAction } from './refs.ts'
@@ -9,8 +9,7 @@ const REMOTE_PROGRESS_TIMEOUT_MS = 1_500
 export const remoteProgress = implementAction(
   RemoteProgressAction,
   async (args, { host, signal }) => {
-    const project =
-      args && typeof args === 'object' && !Array.isArray(args) ? args.project : undefined
+    const project = unwrap(args).project
     if (typeof project !== 'string' || !project.trim())
       throw new Error('project must name another project')
     const target = await locate(host, project).catch(meansNone)
