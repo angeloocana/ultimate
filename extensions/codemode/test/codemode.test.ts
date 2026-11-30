@@ -58,6 +58,7 @@ async function fixture(...builtins: string[]) {
     })
   await mkdir(join(ultimateRoot, 'web'), { recursive: true })
   await linkDependencies(ultimateRoot)
+  await writeFile(join(ultimateRoot, 'package.json'), '{"type":"module"}\n')
   // Immutable after boot; do not restart Vite for a replay of the fixture's initial config write.
   await writeFile(
     join(ultimateRoot, 'vite.config.ts'),

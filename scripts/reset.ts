@@ -11,7 +11,7 @@ import { acquireLock, readOwner } from '../lib/lock.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import type { BackupFile } from '../extensions/cloud/backup.ts'
 
-export const MOVES =
+const MOVES =
   /^((state|trace|state\.stale-.+)\.sqlite(-wal|-shm)?|chapters|chapters\.json|pending-chapter\.json|conversations\.json|previews\.json|supervisor\.log)$/
 export const JOURNAL = 'reset.json'
 
@@ -27,7 +27,7 @@ export const readJournal = (home: string) =>
 
 const SUPERVISOR_AND_STORAGE_LOCKS = ['ultimate.lock', 'storage.lock']
 
-export interface Plan {
+interface Plan {
   home: string
   backup: string
   moves: string[]

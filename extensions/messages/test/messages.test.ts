@@ -1298,6 +1298,7 @@ export default (host) => {
 }
 `,
   )
+  await writeFile(join(home, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(home, 'vite.config.ts'),
     "import { defineConfig } from 'vite-plus'; export default defineConfig({ root: 'web', optimizeDeps: { noDiscovery: true } })",
