@@ -17,6 +17,11 @@ export function formatDuration(ms: number): string {
   return minor ? `${major} ${minor}${next[1]}` : major
 }
 
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 export function formatAgo(at: number, now = Date.now(), { ago = false } = {}): string {
   const minutes = Math.floor(Math.max(0, now - at) / 60000)
   const unit = (value: number, suffix: string) => `${value}${suffix}${ago ? ' ago' : ''}`

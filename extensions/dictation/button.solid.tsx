@@ -14,6 +14,7 @@ import {
 } from '@/sdk/solid'
 import type { Dictation } from '@/sdk/solid'
 import { base64 } from '../../lib/base64.web.ts'
+import { formatElapsed } from '../../lib/format.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
 import { capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
 import { startCue, stopCue } from '../../lib/cues.web.ts'
@@ -30,11 +31,6 @@ const stopSize =
 const keepEditorFocus = (event: PointerEvent) => event.preventDefault()
 
 type DictationProps = NonNullable<typeof Dictation.input>
-
-const clock = (ms: number) => {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
 
 export function VoiceButton(props: DictationProps) {
   const id = () => props.conversation
@@ -308,7 +304,7 @@ export function VoiceButton(props: DictationProps) {
           </Button>
           <span class="flex h-6 items-center gap-1.5 rounded-md bg-error/10 px-2 font-mono text-[11px] text-error tabular-nums pointer-coarse:h-9 pointer-fine:group-data-minimal/keel:h-5">
             <span class="size-1.5 rounded-full bg-error motion-safe:animate-pulse" />
-            {clock(now() - (capture.since() ?? now()))}
+            {formatElapsed(now() - (capture.since() ?? now()))}
           </span>
           <Button
             aria-label={

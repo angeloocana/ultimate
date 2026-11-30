@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.solid.tsx'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
 import { holdEscape, holdReload, useEnabled, useNow } from '@/sdk/solid'
 import type { PromptRecorder } from '@/sdk/solid'
+import { formatElapsed } from '../../lib/format.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
 import { browserMedia, createScreenRecorder, screenSupported } from './capture.web.ts'
 import type { Box, Phase, ScreenRecorder } from './capture.web.ts'
@@ -13,10 +14,6 @@ type RecorderProps = NonNullable<typeof PromptRecorder.input>
 const buttonSize = 'size-7 rounded-md'
 const stopSize = 'size-6 rounded-md group-data-minimal/keel:size-5'
 const keepEditorFocus = (event: PointerEvent) => event.preventDefault()
-const clock = (ms: number) => {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
 
 export function recordButton(recorder: ScreenRecorder, supported: () => boolean) {
   const phase = createRoot(() => {
@@ -123,7 +120,7 @@ export function recordButton(recorder: ScreenRecorder, supported: () => boolean)
                 title={active().mic ? 'Recording screen and mic' : 'Recording screen, no mic'}
               >
                 <span class="size-1.5 rounded-full bg-error motion-safe:animate-pulse" />
-                {active().mic ? 'screen + mic' : 'screen'} {clock(now() - active().started)}
+                {active().mic ? 'screen + mic' : 'screen'} {formatElapsed(now() - active().started)}
               </span>
               <Button
                 aria-label={`Stop and attach the screen recording to ${name()}`}

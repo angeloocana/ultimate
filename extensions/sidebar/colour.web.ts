@@ -1,3 +1,5 @@
+import { hashText } from '../../lib/hash.shared.ts'
+
 const UNRESERVED_COOL_HUES = [145, 162, 179, 196, 213, 230, 247]
 const ULTIMATE_BRAND_COLOUR = { hue: 300, chroma: 0.11 }
 const PROJECT_CHROMA = 0.06
@@ -8,12 +10,6 @@ const SIBLING_LIGHTNESS_AND_HUE_OFFSETS = [
   { lightnessOffset: -0.17, hueOffset: 14 },
   { lightnessOffset: 0.15, hueOffset: -14 },
 ]
-
-const hash = (text: string) => {
-  let value = 0
-  for (const char of text) value = (value * 31 + char.codePointAt(0)!) >>> 0
-  return value
-}
 
 export const stemOf = (name: string) => name.toLowerCase().split(/[-_.\s]+/)[0] ?? ''
 
@@ -29,7 +25,7 @@ function colourOf(name: string, family: readonly string[] = []) {
       key === stem
         ? 0
         : 1 +
-          ((place >= 0 ? place : hash(key.slice(stem.length))) %
+          ((place >= 0 ? place : hashText(key.slice(stem.length))) %
             (SIBLING_LIGHTNESS_AND_HUE_OFFSETS.length - 1))
     ]
   const brand = stem === 'ultimate'
@@ -37,7 +33,7 @@ function colourOf(name: string, family: readonly string[] = []) {
     hue:
       (brand
         ? ULTIMATE_BRAND_COLOUR.hue
-        : UNRESERVED_COOL_HUES[hash(stem) % UNRESERVED_COOL_HUES.length]) + shade.hueOffset,
+        : UNRESERVED_COOL_HUES[hashText(stem) % UNRESERVED_COOL_HUES.length]) + shade.hueOffset,
     chroma: brand ? ULTIMATE_BRAND_COLOUR.chroma : PROJECT_CHROMA,
     lightness: shade.lightnessOffset,
   }

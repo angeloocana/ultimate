@@ -4,16 +4,12 @@ import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { configure } from '@earendil-works/pi-durable'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, expect, inject, it } from 'vitest'
 import { Committed } from '../../../coding-tools/refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { emit } from '../../../../server/events.ts'
-import { fauxServer, post, sourceCopy, temp } from '../../../../test/helpers.ts'
+import { fauxServer, post, temp } from '../../../../test/helpers.ts'
 
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
-})
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterAll(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()))
@@ -39,7 +35,12 @@ async function fixture(first: boolean) {
     return git(repo, 'rev-parse', 'HEAD')
   }
   if (first) await commit('base.ts', 'base\n', 'base')
-  const server = await fauxServer({ ultimateRoot, home, userHome: home })
+  const server = await fauxServer({
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot: repo,
+    home,
+    userHome: home,
+  })
   servers.push(server)
   const route: FauxResponseFactory = (transcript) => {
     server.host.faux!.appendResponses([route])

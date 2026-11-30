@@ -18,6 +18,7 @@ import {
   useSystem,
   type EntryRecord,
 } from '@/sdk/solid'
+import { formatElapsed } from '../../lib/format.shared.ts'
 import {
   BusyBlocker,
   CHAPTER_NAME,
@@ -39,11 +40,6 @@ const titles: Record<Step, string> = {
   seeding: 'Pack what carries over',
   'backing up': 'Back up this chapter',
   switching: 'Switch',
-}
-
-const elapsed = (now: number, at: number) => {
-  const seconds = Math.max(0, Math.floor((now - at) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 export function PreparedCard(props: { entry: EntryRecord }) {
@@ -336,7 +332,7 @@ function Progress(props: { sleep: Sleep }) {
                     </span>
                     {status() === 'running' && (
                       <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {elapsed(now(), props.sleep.at)}
+                        {formatElapsed(now() - props.sleep.at)}
                       </span>
                     )}
                   </div>

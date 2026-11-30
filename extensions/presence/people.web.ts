@@ -1,4 +1,5 @@
 import type { JsonValue } from '@earendil-works/chord/json'
+import { hashText } from '../../lib/hash.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import type { PresentPage } from '../../shared/protocol.ts'
 import { viewerUiKey } from '../../shared/protocol.ts'
@@ -12,12 +13,6 @@ export type Person = {
   visible: boolean
   surface?: { id: string; title: string }
   conversation: number
-}
-
-const hash = (text: string) => {
-  let value = 0
-  for (const char of text) value = (value * 31 + char.codePointAt(0)!) >>> 0
-  return value
 }
 
 export function initialsOf(name: string) {
@@ -60,7 +55,7 @@ export function othersOf(
       key,
       ...named(page.login ?? (page.viewer || machineUser)),
       ...(page.login ? { login: page.login } : {}),
-      hue: hash(key) % 360,
+      hue: hashText(key) % 360,
       visible: page.visible,
       ...(surface ? { surface } : {}),
       conversation: typeof conversation === 'number' ? conversation : root,
