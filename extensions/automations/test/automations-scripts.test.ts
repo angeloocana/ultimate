@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { afterAll, expect, it } from 'vitest'
+import { dirname, join } from 'node:path'
+import { afterAll, beforeAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -11,7 +11,12 @@ import type { Automation } from '../types.shared.ts'
 import { Automations } from '../server.ts'
 import { context } from '../../../server/harness.ts'
 import { UiState } from '../../../shared/ui-state.ts'
-import { fauxServer, held, removeTemp, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, held, removeTemp, sourceCopy, temp, until } from '../../../test/helpers.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 const homes: string[] = []
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
@@ -66,7 +71,7 @@ it('stops a paused or deleted automation’s watcher, which cannot resume it', a
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: [automation]\n---\nShort.\n',
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: join(home, 'project'),
     userHome: home,
     home: join(home, 'state'),
@@ -143,7 +148,7 @@ it('aborts the watcher’s turn when an update changes the ask, and briefs it ag
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: [automation]\n---\nShort.\n',
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: join(home, 'project'),
     userHome: home,
     home: join(home, 'state'),
@@ -219,7 +224,7 @@ it('lets a project extension read, pause and resume an automation through the se
   await mkdir(folder, { recursive: true })
   await writeFile(join(folder, 'server.ts'), consumer)
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -276,7 +281,7 @@ it('creates a project automation in the checkout with a committed manifest', asy
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: []\n---\nShort.\n',
   )
   const app = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot: root,
     userHome: join(root, 'user'),
     home: join(root, 'state'),

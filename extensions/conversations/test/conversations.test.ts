@@ -1,6 +1,6 @@
 import type { Conversation, ConversationId } from '@earendil-works/pi-durable'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
@@ -8,7 +8,7 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { onCommit } from '../../../lib/commits.ts'
 import { FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
 import {
@@ -17,6 +17,7 @@ import {
   held,
   post,
   prepareFauxServer,
+  sourceCopy,
   temp,
   until,
   createTestExtensionHost,
@@ -34,6 +35,11 @@ import { Overview, Previews, Release } from '../api.ts'
 import { Concluded } from '../refs.ts'
 import { EventLog } from '../../../server/events.ts'
 import { Branch } from '../../lineage/api.ts'
+
+let ultimateRoot: string
+beforeAll(async () => {
+  ultimateRoot = await sourceCopy(await temp())
+})
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
@@ -54,7 +60,7 @@ async function launch() {
     }),
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
