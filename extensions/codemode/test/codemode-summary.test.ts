@@ -177,8 +177,14 @@ it('parses the line and effect, and rejects anything else', () => {
   expect(parseSummary('```json\n{"line":" Read the overview ","effect":false}\n```')).toEqual({
     line: 'Read the overview',
   })
-  expect(() => parseSummary('{"effect":true}')).toThrow('No summary object')
+  expect(() => parseSummary('{"effect":true}')).toThrow('Missing line')
   expect(() => parseSummary('Concluded things')).toThrow('No summary object')
+})
+
+it('parses a summary line containing braces', () => {
+  expect(parseSummary('{"line":"Read {a, b} from store","effect":false}')).toEqual({
+    line: 'Read {a, b} from store',
+  })
 })
 
 it('never sends a cut argument preview, which reads as prose once its JSON is broken', () => {

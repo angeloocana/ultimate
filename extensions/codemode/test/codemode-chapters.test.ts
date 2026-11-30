@@ -39,11 +39,12 @@ it('reads closed chapter records exactly like live fork-aware history, with titl
       { ownership: { kind: 'ownerless' } },
       context,
     )
+    const emoji = '🧪'
     const first = await parent.commit(async (tx) => {
       Object.assign(await tx.doc(Metadata, parent.id), { title: 'Before' })
       return tx.appendEntry(parent.id, {
         kind: 'chapter.note',
-        data: { text: 'chapter-needle' },
+        data: { text: `chapter-needle ${emoji}` },
         model: [{ role: 'user', content: 'chapter-needle', timestamp: 1 }],
       })
     }, context)
@@ -112,6 +113,9 @@ it('reads closed chapter records exactly like live fork-aware history, with titl
       ]),
     ).toEqual(before)
     expect(await read('search', ['chapter-needle', { chapter: 'next' }])).toEqual(search)
+    expect(
+      await read('search', [emoji[0], { chapter: 'next', conversationId: parent.id }]),
+    ).toEqual([expect.objectContaining({ conversation: parent.id, id: first.id })])
     expect(listing).toContainEqual(expect.objectContaining({ id: parent.id, title: 'After' }))
     expect(await read('conversations', [{ chapter: 'next' }])).toEqual(listing)
     expect(await readFile(database)).toEqual(bytes)

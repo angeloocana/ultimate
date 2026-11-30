@@ -67,6 +67,22 @@ it('reads the Codex usage response and refuses one without windows', () => {
   expect(codexReading({ error: 'unavailable' }, now)).toBeUndefined()
 })
 
+it('reads Codex usage without an account header for an opaque token', async () => {
+  const token = 'opaque-token'
+  const request = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      rate_limit: { primary_window: { used_percent: 65, limit_window_seconds: 604800 } },
+    }),
+  )
+  expect(await fetchCodex(async () => token, now, request)).toEqual({
+    at: now,
+    windows: [{ name: 'seven_day', used: 65 }],
+  })
+  const headers = new Headers(request.mock.calls[0]?.[1]?.headers)
+  expect(headers.get('authorization')).toBe(`Bearer ${token}`)
+  expect(headers.has('chatgpt-account-id')).toBe(false)
+})
+
 it('keeps the last Codex windows when a refresh fails, and never stores provider text', async () => {
   const doc: LimitsState = { readings: {} }
   const good = codexReading(
