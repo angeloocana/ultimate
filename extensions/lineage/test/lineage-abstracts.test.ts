@@ -10,15 +10,8 @@ import { defineExtension } from '@earendil-works/pi-durable'
 import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import { until } from '../../../test/helpers.ts'
-import {
-  anchor,
-  branchFrom,
-  fixture,
-  said,
-  settled,
-  tallyTokens,
-  textOf,
-} from './lineage-fixture.ts'
+import { branchFrom, fixture, said, settled, tallyTokens, textOf } from './lineage-fixture.ts'
+import { anchor } from './lineage-anchor.ts'
 
 it('updates an open abstract in place and freezes it into a landing', async () => {
   const { server } = await fixture()

@@ -102,6 +102,26 @@ it("folds a standing agent's landing to its @name, not the feature it carried at
   expect(summary(60)).toContain('Fold cards in the chat')
 })
 
+it('names a failed push and a landing with nothing new in the folded line', () => {
+  const container = renderSolid(() => (
+    <ConversationScope value={branch}>
+      <LandingCard
+        card={1}
+        from={branch}
+        headline="Landed"
+        sha="5e1f0a2abc"
+        target="main"
+        tone="pushFailed"
+      />
+      <LandingCard card={2} from={branch} headline="Landed" target="main" tone="landed" />
+    </ConversationScope>
+  ))
+  const summary = (card: number) =>
+    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent
+  expect(summary(1)).toMatch(/^landed on main · push failed/)
+  expect(summary(2)).toMatch(/^nothing new to land on main/)
+})
+
 it('replaces running checks as results arrive, leaving their unfinished siblings spinning', async ({
   onTestFinished,
 }) => {

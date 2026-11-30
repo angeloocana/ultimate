@@ -15,7 +15,6 @@ import { emit, EventLog } from '../../../server/events.ts'
 import type { HistoryResponse } from '../../../shared/protocol.ts'
 import { eventHost, post, seedTally, until } from '../../../test/helpers.ts'
 import {
-  anchor,
   branchFrom,
   fixture,
   image,
@@ -28,6 +27,7 @@ import {
   textOf,
 } from './lineage-fixture.ts'
 import type { Server } from './lineage-fixture.ts'
+import { anchor } from './lineage-anchor.ts'
 
 it('unlists a root that never became a tally, never a tally or the last root', async () => {
   const { server } = await fixture()

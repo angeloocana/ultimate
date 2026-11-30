@@ -1,5 +1,5 @@
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -16,20 +16,24 @@ import { Memory, Roots, Tally } from '../api.ts'
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import { Standing } from '../../subagents/api.ts'
 import { context } from '../../../server/harness.ts'
-import {
-  branchProbe,
-  fauxServer,
-  post,
-  seedTally,
-  sourceCopy,
-  temp,
-  until,
-} from '../../../test/helpers.ts'
-import { anchor } from './lineage-fixture.ts'
+import { branchProbe, fauxServer, post, seedTally, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
+import { anchor } from './lineage-anchor.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-lineage-source-'), [
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'plan',
+    'subagents',
+    'workspaces',
+  ])
+  await mkdir(join(ultimateRoot, '.ultimate'))
   await branchProbe(ultimateRoot)
   // The default summary model is faux's own on a faux server.
   await writeFile(join(ultimateRoot, '.ultimate/settings.json'), JSON.stringify({}))

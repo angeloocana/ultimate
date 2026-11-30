@@ -1,26 +1,31 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
-import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { afterEach, beforeAll, expect } from 'vitest'
 import { context } from '../../../server/harness.ts'
-import {
-  branchProbe,
-  fauxServer,
-  post,
-  seedTally,
-  sourceCopy,
-  temp,
-} from '../../../test/helpers.ts'
+import { branchProbe, fauxServer, post, seedTally, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 // Shared by the lineage test files: importing this registers their source fixture and server cleanup.
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-lineage-source-'), [
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'plan',
+    'subagents',
+    'workspaces',
+  ])
+  await mkdir(join(ultimateRoot, '.ultimate'))
   await branchProbe(ultimateRoot)
   await writeFile(
     join(ultimateRoot, '.ultimate/settings.json'),
@@ -183,18 +188,3 @@ export const kinds = async (server: Server, id: ConversationId) =>
   (await (await server.harness.conversation(id, context))!.context(context)).entries.map(
     (entry) => entry.kind,
   )
-
-export const anchor = defineTask<null, { phase: 'done' }, null>({
-  name: 'lineage-test.anchor',
-  version: 1,
-  initial: () => ({ phase: 'done' }),
-  phases: {
-    done: (_task, runtime, caller) =>
-      runtime.commit(
-        () => ({ status: 'terminal', outcome: { status: 'completed', result: null } }),
-        caller,
-      ),
-  },
-  abort: (_task, runtime, caller) =>
-    runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), caller),
-})

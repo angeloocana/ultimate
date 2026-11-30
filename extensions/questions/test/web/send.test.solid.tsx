@@ -51,3 +51,53 @@ it.each([
   await vi.advanceTimersByTimeAsync(HOLD_TO_SEND_MS)
   expect(sendNow).toHaveBeenCalledOnce()
 })
+
+function renderSend(onSend: () => void, onSendNow: () => void) {
+  const view = renderSolid(() => (
+    <SendButton
+      messageId={1}
+      phase="answering"
+      disabled={false}
+      label="Send"
+      onSend={onSend}
+      onSendNow={onSendNow}
+      onUndo={() => {}}
+    />
+  ))
+  const send = view.querySelector('button')!
+  send.getBoundingClientRect = () => new DOMRect(0, 0, 100, 40)
+  return send
+}
+
+it('cancels a touch hold when the finger slides off Send, but not while it stays on it', async () => {
+  const sendNow = vi.fn<() => void>()
+  const send = renderSend(() => {}, sendNow)
+  const move = (clientX: number) =>
+    new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX, clientY: 20 })
+  send.dispatchEvent(press(1, 'touch'))
+  send.dispatchEvent(move(50))
+  await vi.advanceTimersByTimeAsync(HOLD_TO_SEND_MS / 2)
+  send.dispatchEvent(move(150))
+  await vi.advanceTimersByTimeAsync(HOLD_TO_SEND_MS)
+  expect(sendNow).not.toHaveBeenCalled()
+
+  send.dispatchEvent(press(1, 'touch'))
+  send.dispatchEvent(move(50))
+  await vi.advanceTimersByTimeAsync(HOLD_TO_SEND_MS)
+  expect(sendNow).toHaveBeenCalledOnce()
+})
+
+it('drops the release click after a hold sent, and sends on the next click', async () => {
+  const onSend = vi.fn<() => void>()
+  const sendNow = vi.fn<() => void>()
+  const send = renderSend(onSend, sendNow)
+  send.dispatchEvent(press(1, 'touch'))
+  await vi.advanceTimersByTimeAsync(HOLD_TO_SEND_MS)
+  expect(sendNow).toHaveBeenCalledOnce()
+  send.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }))
+  send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  expect(onSend).not.toHaveBeenCalled()
+
+  send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  expect(onSend).toHaveBeenCalledOnce()
+})
