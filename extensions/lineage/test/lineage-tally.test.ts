@@ -5,11 +5,22 @@ import { CompactionTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable
 import type { TaskId } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, seedTally, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, post, seedTally, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-tally-source-'), [
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'plan',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 async function fixture() {

@@ -6,7 +6,8 @@ import { git } from '../../../../lib/git.ts'
 import { context } from '../../../../server/harness.ts'
 import { Standing } from '../../../subagents/api.ts'
 import { Workspaces } from '../../../workspaces/workspaces.ts'
-import { fauxServer, post, sourceCopy, temp } from '../../../../test/helpers.ts'
+import { fauxServer, post, temp } from '../../../../test/helpers.ts'
+import { linkServerSource } from '../../../../test/server-source.ts'
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterAll(async () => {
@@ -16,9 +17,18 @@ afterAll(async () => {
 const commit = (root: string, ...args: string[]) =>
   git(root, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', ...args)
 
-/** A copy of Ultimate whose `main` has one commit of its own and lacks one new commit on origin. */
+/** A linked Ultimate whose `main` has one commit of its own and lacks one new commit on origin. */
 async function diverged(home: string) {
-  const root = await sourceCopy(home)
+  const root = await linkServerSource(home, [
+    'automations',
+    'conversations',
+    'messages',
+    'subagents',
+    'update',
+    'workspaces',
+  ])
+  await writeFile(join(root, '.gitignore'), 'node_modules\n')
+  await writeFile(join(root, 'README.md'), 'base\n')
   await git(root, 'init', '-q', '-b', 'main')
   await git(root, 'add', '-A')
   await commit(root, '-m', 'base')

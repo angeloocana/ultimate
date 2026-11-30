@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -11,11 +11,23 @@ import { Rewound } from '../refs.ts'
 import { Standing, Started } from '../../subagents/api.ts'
 import { context } from '../../../server/harness.ts'
 import { emit } from '../../../server/events.ts'
-import { eventHost, fauxServer, post, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { eventHost, fauxServer, post, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-rewind-source-'), [
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'plan',
+    'subagents',
+    'workspaces',
+  ])
+  await mkdir(join(ultimateRoot, '.ultimate'))
   await writeFile(
     join(ultimateRoot, '.ultimate/settings.json'),
     // The default summary model is faux's own on a faux server.
