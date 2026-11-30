@@ -22,6 +22,7 @@ import {
   renderEntry,
   cn,
   formatTime,
+  plural,
   ROOT,
   switchConversation,
   useDocOf,
@@ -142,7 +143,7 @@ function Started(props: BranchRow) {
         <Show when={data().images}>
           {(images) => (
             <span class="mt-1.5 block font-mono text-[11px] text-muted-foreground">
-              {images()} image{images() === 1 ? '' : 's'}
+              {plural(images(), 'image')}
             </span>
           )}
         </Show>

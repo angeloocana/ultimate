@@ -28,6 +28,7 @@ import {
 import {
   cn,
   formatTime,
+  plural,
   switchConversation,
   ROOT,
   useAction,
@@ -588,7 +589,7 @@ export function PlanBody(props: Omit<PlanRows, 'tasks'> & { plan: Plan }) {
             class="flex w-full items-center gap-1.5 px-3 py-2 text-left font-mono text-[11px] text-muted-foreground hover:bg-accent/40"
           >
             <ChevronRight class="size-3 shrink-0 text-muted-foreground/70 transition-transform group-data-open/done:rotate-90" />
-            {done().length} done epic{done().length === 1 ? '' : 's'}
+            {plural(done().length, 'done epic')}
           </CollapsibleTrigger>
           <CollapsibleContent>
             {

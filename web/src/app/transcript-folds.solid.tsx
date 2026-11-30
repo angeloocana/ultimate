@@ -12,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible.solid.tsx'
+import { plural } from '../sdk/format.ts'
 import { toolLine, useExtensions } from '../sdk/hooks.ts'
 import { Contribution } from '../sdk/contribution.solid.tsx'
 import { partKey, partsOf } from './compact.ts'
@@ -135,8 +136,7 @@ export function AsideFold(props: {
         class="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground/70 hover:text-muted-foreground"
         data-ui="transcript-meta"
       >
-        {props.group.steps} step{props.group.steps === 1 ? '' : 's'} set aside ·{' '}
-        {props.open ? 'hide' : 'show'}
+        {plural(props.group.steps, 'step')} set aside · {props.open ? 'hide' : 'show'}
         <ChevronRight
           aria-hidden="true"
           class="size-3 transition-transform group-data-open/aside:rotate-90"
@@ -181,8 +181,7 @@ export function WorkRow(props: {
         class="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground/70 hover:text-muted-foreground"
         data-ui="transcript-meta"
       >
-        {props.working ? 'working' : 'worked'} · {props.run.steps} step
-        {props.run.steps === 1 ? '' : 's'}
+        {props.working ? 'working' : 'worked'} · {plural(props.run.steps, 'step')}
         <ChevronRight
           aria-hidden="true"
           class="size-3 transition-transform group-data-open/work:rotate-90"

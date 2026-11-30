@@ -1,4 +1,4 @@
-import { formatDuration } from '../../lib/format.shared.ts'
+import { formatDuration, plural } from '../../lib/format.shared.ts'
 import type { Schedule } from './types.shared.ts'
 
 function duration(text: string) {
@@ -152,7 +152,7 @@ export function describeSchedule(schedule: Schedule): string {
   ] as const)
     if (schedule.ms % ms === 0) {
       const n = schedule.ms / ms
-      return `Every ${n} ${unit}${n === 1 ? '' : 's'}`
+      return `Every ${plural(n, unit)}`
     }
   return `Every ${schedule.ms / 1000} seconds`
 }

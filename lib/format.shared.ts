@@ -37,3 +37,7 @@ export function formatAgo(at: number, now = Date.now(), { ago = false } = {}): s
       : { month: 'short', year: '2-digit' },
   )
 }
+
+export function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`
+}

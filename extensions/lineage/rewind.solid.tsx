@@ -17,6 +17,7 @@ import {
   renderEntry,
   api,
   errorMessage,
+  plural,
   ROOT,
   switchConversation,
   useAction,
@@ -141,9 +142,9 @@ function GoBackDialog(props: { entry: EntryRecord; onClose: () => void }) {
             {(result) => (
               <>
                 <p class="mt-3 font-mono text-[11px] text-muted-foreground">
-                  {result().steps} step{result().steps === 1 ? '' : 's'} set aside
+                  {plural(result().steps, 'step')} set aside
                   {result().commits.length
-                    ? ` · ${result().commits.length} commit${result().commits.length === 1 ? '' : 's'} since`
+                    ? ` · ${plural(result().commits.length, 'commit')} since`
                     : ''}
                 </p>
                 <Section title="Files changed since (kept in the worktree)">

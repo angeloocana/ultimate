@@ -7,6 +7,7 @@ import { AskedCalls, Messages, MessageSent } from './api.ts'
 import type { Message, Question } from './api.ts'
 import type { Judged, Via } from './refs.ts'
 import { checkQuestions, gist, openQuestion } from './questions.ts'
+import { plural } from '../../lib/format.shared.ts'
 import { isOwed } from '../../lib/message-state.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import type { Device } from '../../shared/events.ts'
@@ -236,7 +237,7 @@ export async function send(
               from,
               ...(callId === undefined ? {} : { call: callId }),
               summary: questions?.length
-                ? `asks you ${questions.length} question${questions.length === 1 ? '' : 's'} · ${questions[0].text}`
+                ? `asks you ${plural(questions.length, 'question')} · ${questions[0].text}`
                 : `asks you · ${input.text.split('\n')[0]}`,
             },
             content: `#${from} asked the user (message ${message.id}): ${gist(message)}. The user answers there; their answer reaches you as a note.`,

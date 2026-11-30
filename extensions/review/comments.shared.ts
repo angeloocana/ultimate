@@ -1,4 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { plural } from '../../lib/format.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 
 import { sha256 } from './sha256.shared.ts'
@@ -151,10 +152,10 @@ export const location = (comment: Pick<ReviewComment, 'file' | 'start' | 'end'>)
 const fenceLongerThanExcerptBackticks = (text: string) =>
   '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((run) => run[0].length + 1)))
 
-const plural = (count: number) => `${count} comment${count === 1 ? '' : 's'}`
+export const commentCount = (count: number) => plural(count, 'comment')
 
 export function reviewText({ spec, comments, note }: ReviewComments) {
-  const parts = [`Review of ${code(spec)} (${plural(comments.length)})`]
+  const parts = [`Review of ${code(spec)} (${commentCount(comments.length)})`]
   if (note) parts.push(note)
   for (const comment of comments) {
     const quote = fenceLongerThanExcerptBackticks(comment.excerpt)
@@ -168,5 +169,3 @@ export function reviewText({ spec, comments, note }: ReviewComments) {
   }
   return parts.join('\n\n')
 }
-
-export { plural as commentCount }

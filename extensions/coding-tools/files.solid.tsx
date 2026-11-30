@@ -10,7 +10,7 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { languageFromPath } from '@/components/markdown/highlight.ts'
-import { useToolDuration, formatBytes, type SolidToolProps } from '@/sdk/solid'
+import { useToolDuration, formatBytes, plural, type SolidToolProps } from '@/sdk/solid'
 import { CodeBlock } from './code.solid.tsx'
 import { Diff } from './diff.solid.tsx'
 import { countChanges, editRows, rowsFromDetails } from './diff.web.ts'
@@ -20,7 +20,6 @@ function lineCount(value: string) {
   if (!value) return 0
   return value.split('\n').length - (value.endsWith('\n') ? 1 : 0)
 }
-const lines = (count: number) => `${count} line${count === 1 ? '' : 's'}`
 
 function skillOf(path: string) {
   const parts = path.split('/')
@@ -56,7 +55,7 @@ export function Read(props: SolidToolProps) {
         meta={
           <>
             <Show when={count() > 0}>
-              <span>{lines(count())}</span>
+              <span>{plural(count(), 'line')}</span>
             </Show>
             <Show when={duration()}>
               <span>{duration()}</span>
@@ -134,7 +133,7 @@ export function Write(props: SolidToolProps) {
           <>
             <Show when={content()}>
               <span>
-                {lines(lineCount(content()))}
+                {plural(lineCount(content()), 'line')}
                 {size()}
               </span>
             </Show>

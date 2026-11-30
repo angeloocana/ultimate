@@ -51,7 +51,7 @@ export function prettyName(folder: string) {
 }
 
 /** `1 page`, `3 pages`: a count with its noun, plural by `s`; in lib/ so a shared `.ts` helper says it the same way. */
-export { plural } from '../../../lib/plural.web.ts'
+export { plural } from '../../../lib/format.shared.ts'
 
 /** What to show for a thrown value: an Error's message, anything else as a string. */
 export { errorMessage } from '../../../lib/errors.shared.ts'

@@ -121,7 +121,7 @@ function useBranchState(id: () => ConversationId, reviewing: () => boolean) {
 
 function Edits(props: { id: ConversationId; count: number; spec: string }) {
   const open = useProvided(Review, () => props.spec)
-  const label = () => `+ ${props.count} edit${props.count === 1 ? '' : 's'}`
+  const label = () => `+ ${plural(props.count, 'edit')}`
   return (
     <Show when={open()} fallback={<span class="shrink-0">{label()}</span>}>
       {(review) => (

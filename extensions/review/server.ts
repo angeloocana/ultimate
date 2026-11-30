@@ -4,7 +4,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
-import { formatAgo } from '../../lib/format.shared.ts'
+import { formatAgo, plural } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { currentBranch, git, isolatable } from '../../lib/git.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
@@ -117,7 +117,7 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       spec: `${data.base}...${data.sha}`,
       group: 'Landings',
       label: data.feature ? `${data.feature} · ${data.title}` : data.title || data.sha.slice(0, 7),
-      detail: `${data.sha.slice(0, 7)} · ${data.commitCount} commit${data.commitCount === 1 ? '' : 's'} · ${agoFromEpochSeconds(Date.parse(at) / 1000)}`,
+      detail: `${data.sha.slice(0, 7)} · ${plural(data.commitCount, 'commit')} · ${agoFromEpochSeconds(Date.parse(at) / 1000)}`,
       conversation: data.conversationId,
     })
   for (const line of commits.split('\n').filter(Boolean)) {

@@ -1,4 +1,4 @@
-import { plural } from '../../lib/plural.web.ts'
+import { plural } from '../../lib/format.shared.ts'
 import type { RunningProject } from './refs.ts'
 
 export function calmLine(project: RunningProject) {

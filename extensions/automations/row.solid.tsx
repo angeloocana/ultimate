@@ -30,6 +30,7 @@ import {
   formatDuration,
   formatTime,
   keepLast,
+  plural,
   switchConversation,
   ROOT,
   useAction,
@@ -280,7 +281,7 @@ export function AutomationRow(props: {
               aria-hidden="true"
               class="size-3 transition-transform group-data-open/runs:rotate-90"
             />
-            {item().runs.length} run{item().runs.length === 1 ? '' : 's'}
+            {plural(item().runs.length, 'run')}
             <Show when={running()}>
               <BusyDot class="ml-0.5" />
             </Show>
