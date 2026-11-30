@@ -88,11 +88,16 @@ export async function createSystem(
           return ''
         }
       }
+      const [branch, sha, status] = await Promise.all([
+        command(['branch', '--show-current']),
+        command(['rev-parse', '--short', 'HEAD']),
+        command(['status', '--porcelain']),
+      ])
       code = {
         ultimateRoot: host.ultimateRoot,
-        branch: await command(['branch', '--show-current']),
-        sha: await command(['rev-parse', '--short', 'HEAD']),
-        dirty: (await command(['status', '--porcelain'])).length > 0,
+        branch,
+        sha,
+        dirty: status.length > 0,
         coreStale,
       }
       lastGit = Date.now()
