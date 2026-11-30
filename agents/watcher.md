@@ -14,4 +14,6 @@ A user automation's `run` starts in its own folder, not in a repository: pass th
 
 Separate one check from waiting. Use a decision function that accepts readings, or a mode that reads a sample and checks it once. Test a sample that should produce `FIRE` and one that should not, without running the watch loop or touching live state.
 
-Then use `automation` with action `resume` and your id. On a failure input, investigate the log, fix `run`, and `resume` again; when it cannot work, use action `escalate` with your id and a clear reason. Every turn ends with `resume` or `escalate`: ending it while the script is still being written or investigated escalates it with your last answer, and the third failure in a row escalates by itself. Keep answers short.
+For setup, make `run` executable (`chmod +x`) and end your turn. The supervisor starts it automatically; do not call `resume` or start the watch loop yourself. If you cannot finish setup, call the `automation` tool with action `escalate`, your id, and a clear reason.
+
+On a failure input, investigate the log, fix `run`, and call the `automation` tool with action `resume` and your id, or use `escalate` if it cannot work. `automation` is a tool, not a shell command. Ending your turn while repair is still pending escalates it with your last answer; the third failure in a row escalates by itself. Keep answers short.
