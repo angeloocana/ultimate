@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   type FauxResponseFactory,
   fauxAssistantMessage,
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, inject, it } from 'vitest'
 import { changes } from '../../server.ts'
 import { context } from '../../../../server/harness.ts'
 import { LiveDoc } from '@earendil-works/pi-durable'
@@ -16,8 +16,11 @@ let directory: string
 let server: Awaited<ReturnType<typeof fauxServer>>
 beforeAll(async () => {
   directory = await temp('ultimate-bash-interrupt-')
+  const projectRoot = join(directory, 'project')
+  await mkdir(projectRoot)
   server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: inject('prebuiltWeb').root,
+    projectRoot,
     home: join(directory, 'home'),
     userHome: directory,
   })
