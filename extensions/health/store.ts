@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeJson } from '../../lib/json-file.ts'
 import { settled } from '../../lib/errors.shared.ts'
+import { parseJson } from '../../lib/object.shared.ts'
 import type { ProviderHealth } from './refs.ts'
 
 type EpochMilliseconds = number
@@ -186,14 +187,6 @@ export function merge(a: HealthEntry, b: HealthEntry): HealthEntry {
 const stamp = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined
 
-function parseOrEmptyHealthFile(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return {}
-  }
-}
-
 const readStreak = (value: unknown) => {
   if (!Array.isArray(value)) return undefined
   const times = value.filter((at): at is number => stamp(at) !== undefined)
@@ -207,7 +200,7 @@ async function readFileHealth(userHome: string): Promise<HealthFile> {
       return '{}'
     },
   )
-  const parsed = parseOrEmptyHealthFile(text)
+  const parsed = parseJson(text) ?? {}
   const providers: Record<string, HealthEntry> = {}
   const raw =
     parsed && typeof parsed === 'object' && 'providers' in parsed ? parsed.providers : undefined

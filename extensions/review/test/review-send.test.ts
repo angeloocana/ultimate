@@ -8,11 +8,23 @@ import { git } from '../../../lib/git.ts'
 import { limits } from '../comments.shared.ts'
 import type { ReviewComment } from '../comments.shared.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, sourceCopy, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-review-send-source-'), [
+    'codemode',
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'review',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 const comment = (overrides: Partial<ReviewComment> = {}): ReviewComment => ({

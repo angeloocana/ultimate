@@ -5,11 +5,19 @@ import { beforeAll, expect, it } from 'vitest'
 import { git } from '../../../lib/git.ts'
 import { Workspaces } from '../../workspaces/workspaces.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, sourceCopy, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-review-checkout-source-'), [
+    'conversations',
+    'entries',
+    'models',
+    'review',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 /** A repository with one commit; returns its sha. */
