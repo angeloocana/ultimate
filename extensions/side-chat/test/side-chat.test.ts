@@ -1113,3 +1113,42 @@ it('side_chat_handoff with `to` reaches a real branch on screen and refuses one 
   const main = await (await f.server.harness.conversation(f.main, context))!.context(context)
   expect(main.entries.some((entry) => entry.kind === 'side-chat.handoff')).toBe(false)
 })
+
+it('removes the recording file and empty directory when record commit fails', async () => {
+  const f = await fixture({ advanceClock: false })
+  const first = await f.turn({ key: 'one', text: 'start' })
+  const dir = join(f.home, 'side-chat', String(first.id))
+  const originalCommit = f.server.harness.commit.bind(f.server.harness)
+  let failAtCount: number | undefined = 1
+  const commitSpy = vi.spyOn(f.server.harness, 'commit').mockImplementation(async (fn, ctx) => {
+    if (failAtCount !== undefined) {
+      const files = await readdir(dir).catch(() => [])
+      if (files.length >= failAtCount) {
+        failAtCount = undefined
+        throw new Error('commit failed')
+      }
+    }
+    return originalCommit(fn, ctx)
+  })
+  try {
+    const failed = await f.action('record', { audio, mimeType: 'audio/webm', session: first.id })
+    expect(failed.data.error).toContain('commit failed')
+    await expect(readdir(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    f.transcribed.push('keep this recording')
+    const kept = (await f.action('record', { audio, mimeType: 'audio/webm', session: first.id }))
+      .data.result.audio as string
+    await until(async () => (await f.forkOf(first.id))?.transcripts?.[kept] !== undefined)
+
+    failAtCount = 2
+    const secondFailed = await f.action('record', {
+      audio,
+      mimeType: 'audio/webm',
+      session: first.id,
+    })
+    expect(secondFailed.data.error).toContain('commit failed')
+    expect(await readdir(dir)).toEqual([`${kept}.json`])
+  } finally {
+    commitSpy.mockRestore()
+  }
+})

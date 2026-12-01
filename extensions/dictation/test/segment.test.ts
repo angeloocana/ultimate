@@ -129,3 +129,12 @@ it('a failed segment is forgotten so the same index can try again', async () => 
     text: '',
   })
 })
+
+it('removes the staged audio file when the commit fails', async () => {
+  const { action, home } = await fixture()
+  vi.spyOn(action.host.harness(), 'commit').mockRejectedValueOnce(new Error('commit failed'))
+  await expect(actions.segment({ take, index: 4, audio: wav('five') }, action)).rejects.toThrow(
+    'commit failed',
+  )
+  expect(await readdir(join(home, 'dictation', take))).toEqual([])
+})

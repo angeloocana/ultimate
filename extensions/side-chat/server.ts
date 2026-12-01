@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
@@ -33,7 +33,8 @@ import { arr, bool, lit, num, obj, opt, str, union } from '@earendil-works/pi-sc
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
-import { errorMessage } from '../../lib/errors.shared.ts'
+import { errnoCode, errorMessage, ignoring, isMissing } from '../../lib/errors.shared.ts'
+import { writeTextAtomically } from '../../lib/json-file.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
 import { hasToolCall, imagesOf, isInput } from '../../lib/entries.shared.ts'
 import { isPositiveSafeInteger, offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
@@ -759,20 +760,29 @@ export const actions = {
       await sourceOf(host, args),
       conversationArg(expected, 'session'),
     )
-    await mkdir(recordings(host, session), { recursive: true })
-    await writeFile(recordingPath(host, session, id), JSON.stringify({ data: audio, mimeType }), {
+    const file = recordingPath(host, session, id)
+    await writeTextAtomically(file, JSON.stringify({ data: audio, mimeType }), {
       mode: 0o600,
+      followSymlinks: false,
     })
-    await host.harness().commit(async (tx) => {
-      const fork = await tx.doc(Fork, session)
-      if (fork.ended || fork.ending) throw new Error('This side chat ended; record again')
-      await keepAwake(tx, host, session)
-      await tx.createTask(
-        transcribe(host),
-        { session, audio: id },
-        { conversationId: session, ownership: { kind: 'conversation' }, background: true },
+    try {
+      await host.harness().commit(async (tx) => {
+        const fork = await tx.doc(Fork, session)
+        if (fork.ended || fork.ending) throw new Error('This side chat ended; record again')
+        await keepAwake(tx, host, session)
+        await tx.createTask(
+          transcribe(host),
+          { session, audio: id },
+          { conversationId: session, ownership: { kind: 'conversation' }, background: true },
+        )
+      }, context)
+    } catch (error) {
+      await rm(file, { force: true })
+      await rmdir(recordings(host, session)).catch(
+        ignoring(isMissing, (err) => errnoCode(err) === 'ENOTEMPTY'),
       )
-    }, context)
+      throw error
+    }
     host.harness().resume()
     return { audio: id, session }
   }),

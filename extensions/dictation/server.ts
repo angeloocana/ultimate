@@ -129,34 +129,44 @@ async function transcribeSegment(
     ?.segments[index]
   if (known?.text !== undefined) return known.text
   const file = `${index}.${randomUUID()}.wav`
+  const path = segmentFile(host, take, file)
   await mkdir(join(takes(host), take), { recursive: true })
-  await writeFile(segmentFile(host, take, file), audio, { mode: 0o600 })
-  const { text, task, mine } = await harness.commit(async (tx) => {
-    const doc = await tx.doc(SegmentsState, ROOT_CONVERSATION_ID)
-    const now = Date.now()
-    const kept = Object.fromEntries(
-      Object.entries(doc.takes).filter(([, each]) => now - each.at < KEPT_TAKE_MS || pending(each)),
-    )
-    const entry = kept[take] ?? { at: now, segments: {} }
-    const segment = entry.segments[index]
-    if (segment?.text !== undefined || segment?.task !== undefined)
-      return { text: segment.text, task: segment.task, mine: false }
-    const created = await tx.createTask(
-      effects.get(host)!.Segment,
-      { take, index, file },
-      {
-        conversationId: ROOT_CONVERSATION_ID,
-        ownership: { kind: 'conversation' },
-        background: true,
-      },
-    )
-    doc.takes = {
-      ...kept,
-      [take]: { ...entry, segments: { ...entry.segments, [index]: { task: created, file } } },
-    }
-    return { task: created, mine: true }
-  }, context)
-  if (!mine) await rm(segmentFile(host, take, file), { force: true })
+  let committed: { text?: string; task?: TaskId<EffectOutcome<string>>; mine: boolean }
+  try {
+    await writeFile(path, audio, { mode: 0o600 })
+    committed = await harness.commit(async (tx) => {
+      const doc = await tx.doc(SegmentsState, ROOT_CONVERSATION_ID)
+      const now = Date.now()
+      const kept = Object.fromEntries(
+        Object.entries(doc.takes).filter(
+          ([, each]) => now - each.at < KEPT_TAKE_MS || pending(each),
+        ),
+      )
+      const entry = kept[take] ?? { at: now, segments: {} }
+      const segment = entry.segments[index]
+      if (segment?.text !== undefined || segment?.task !== undefined)
+        return { text: segment.text, task: segment.task, mine: false }
+      const created = await tx.createTask(
+        effects.get(host)!.Segment,
+        { take, index, file },
+        {
+          conversationId: ROOT_CONVERSATION_ID,
+          ownership: { kind: 'conversation' },
+          background: true,
+        },
+      )
+      doc.takes = {
+        ...kept,
+        [take]: { ...entry, segments: { ...entry.segments, [index]: { task: created, file } } },
+      }
+      return { task: created, mine: true }
+    }, context)
+  } catch (error) {
+    await rm(path, { force: true })
+    throw error
+  }
+  const { text, task, mine } = committed
+  if (!mine) await rm(path, { force: true })
   if (text === undefined) return effectResult(harness, task!, withAbortSignal(signal, context))
   return text
 }
