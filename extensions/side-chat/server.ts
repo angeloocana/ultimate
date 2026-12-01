@@ -36,7 +36,7 @@ import { defineEffect } from '../../lib/effect.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
 import { hasToolCall, imagesOf, isInput } from '../../lib/entries.shared.ts'
-import { offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
 import { openQuestion as isOpenQuestion } from '../../lib/message-state.shared.ts'
 import { checkReply, replyText } from '../../lib/question-answers.ts'
 import {
@@ -290,8 +290,7 @@ function thinkingFor(
 
 const conversationArg = (value: unknown, name: string) => {
   if (value === undefined) return undefined
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new Error(`Expected ${name} as a conversation id`)
+  if (!isPositiveSafeInteger(value)) throw new Error(`Expected ${name} as a conversation id`)
   return parseConversationId(value)
 }
 
@@ -790,8 +789,7 @@ export const actions = {
   }),
   question: implementAction(QuestionAction, async (args, { host }) => {
     const { message } = unwrap<{ message: unknown }>(args)
-    if (typeof message !== 'number' || !Number.isSafeInteger(message) || message < 1)
-      throw new Error('Expected a message id')
+    if (!isPositiveSafeInteger(message)) throw new Error('Expected a message id')
     return openOnQuestion(host, message)
   }),
   answer: implementAction(AnswerAction, async (args, { host, device }) => {

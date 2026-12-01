@@ -1,5 +1,10 @@
 import type { ContextEdit, ConversationId, Cursor, EntryId, Tx } from '@earendil-works/pi-durable'
-import { parseConversationId, parseEntryId, offsetEntryId } from '../../lib/ids.shared.ts'
+import {
+  isPositiveSafeInteger,
+  offsetEntryId,
+  parseConversationId,
+  parseEntryId,
+} from '../../lib/ids.shared.ts'
 import type { Context } from '@earendil-works/chord/context'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { Message } from '@earendil-works/pi-ai'
@@ -451,9 +456,7 @@ export function rewindTask(host: ExtensionHost) {
 function point(args: ActionInput<{ conversation: ConversationId; at: EntryId }>) {
   const input = unwrap(args)
   for (const key of ['conversation', 'at'] as const) {
-    const value = input[key]
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-      throw new Error(`${key} must be a positive integer`)
+    if (!isPositiveSafeInteger(input[key])) throw new Error(`${key} must be a positive integer`)
   }
   return { id: parseConversationId(Number(input.conversation)), at: parseEntryId(Number(input.at)) }
 }

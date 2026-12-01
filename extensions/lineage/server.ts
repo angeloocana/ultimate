@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import type {
   CompactionResult,
   ConversationId,
@@ -933,8 +933,7 @@ function compactFocus(root: boolean, intent?: string) {
 
 function conversationArg(args: ActionInput<{ id: ConversationId }> | JsonValue) {
   const value = unwrap(args).id
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new Error('Expected a conversation id')
+  if (!isPositiveSafeInteger(value)) throw new Error('Expected a conversation id')
   return parseConversationId(value)
 }
 
@@ -1105,8 +1104,7 @@ export const actions = {
   }),
   forget: implementAction(ForgetAction, async (args, { host }) => {
     const { root, slug } = (args ?? {}) as { root?: unknown; slug?: unknown }
-    if (typeof root !== 'number' || !Number.isSafeInteger(root) || root < 1)
-      throw new Error('root must be a positive integer')
+    if (!isPositiveSafeInteger(root)) throw new Error('root must be a positive integer')
     const summary = await host
       .harness()
       .commit(

@@ -46,6 +46,7 @@ import { conversationIndex } from './project.ts'
 import { shortTitle } from '../lib/title.ts'
 import { batch, every } from '../lib/timers.shared.ts'
 import { HttpError } from '../lib/http-error.ts'
+import { isObject } from '../lib/object.shared.ts'
 import { promptImages } from '../lib/prompt-images.ts'
 
 export class Events {
@@ -76,8 +77,8 @@ async function body(
   }
   if (tooLarge) throw new HttpError(413, 'Request too large')
   try {
-    const value = JSON.parse(data || '{}')
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
+    const value: unknown = JSON.parse(data || '{}')
+    if (!isObject(value)) throw new Error()
     return value
   } catch {
     throw new HttpError(400, 'Expected a JSON object')
@@ -92,9 +93,8 @@ const validUiKey = (key: unknown): key is string =>
 function uiOps(ops: unknown): UiOp[] {
   if (!Array.isArray(ops)) throw new HttpError(400, 'Invalid UI update')
   return ops.map((op: unknown) => {
-    if (!op || typeof op !== 'object' || Array.isArray(op))
-      throw new HttpError(400, 'Invalid UI update')
-    const { key, value, who, seq } = op as Record<string, unknown>
+    if (!isObject(op)) throw new HttpError(400, 'Invalid UI update')
+    const { key, value, who, seq } = op
     if (!validUiKey(key)) throw new HttpError(400, 'Invalid UI key')
     if (key === UI_REVISION) throw new HttpError(400, 'The UI revision is the server’s')
     if (who !== undefined && who !== 'person' && who !== 'agent' && who !== 'app')
@@ -170,17 +170,15 @@ const readInterval = (againAfterMs: unknown) =>
     ? Math.min(maxReadEveryMs, Math.max(minReadEveryMs, againAfterMs))
     : undefined
 function readSpec(value: unknown): ReadSpec {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new HttpError(400, 'Invalid read')
-  const read = value as Record<string, unknown>
-  const { extension, action, conversation } = read
+  if (!isObject(value)) throw new HttpError(400, 'Invalid read')
+  const { extension, action, conversation } = value
   if (typeof extension !== 'string' || typeof action !== 'string')
     throw new HttpError(400, 'Invalid read')
   if (!validConversationId(conversation)) throw new HttpError(400, 'Invalid conversation id')
   return {
     extension,
     action,
-    args: argsOf(read),
+    args: argsOf(value),
     ...(conversation === undefined ? {} : { conversation: conversation as number }),
   }
 }

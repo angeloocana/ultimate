@@ -1,4 +1,5 @@
 import { basename, extname } from 'node:path'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { MAX_CHUNK_BYTES, MAX_UPLOAD_BYTES } from './limits.shared.ts'
 import type { AskArgs, Video } from './refs.ts'
 
@@ -107,8 +108,7 @@ export function urlOf(value: unknown) {
 }
 
 export function conversationOf(conversation: unknown) {
-  if (typeof conversation !== 'number' || !Number.isSafeInteger(conversation) || conversation < 1)
-    throw new Error('Expected a conversation id')
+  if (!isPositiveSafeInteger(conversation)) throw new Error('Expected a conversation id')
   return conversation
 }
 
