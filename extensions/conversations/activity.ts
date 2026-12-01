@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { ConversationId, Cursor } from '@earendil-works/pi-durable'
+import { textForTitle } from '../../lib/attachments.shared.ts'
 import { isInput, messageTextBlocks } from '../../lib/entries.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { projection } from './projection.ts'
@@ -12,7 +13,8 @@ export function activityBehavior(
     if (!conversation) return
     const { entries } = await conversation.context(context)
     const input = entries.find(isInput)?.model?.[0]
-    const title = input?.role === 'user' ? messageTextBlocks(input.content).join(' ') : undefined
+    const rawTitle =
+      input?.role === 'user' ? messageTextBlocks(input.content).join('\n') : undefined
     let inputAt = entries.findLast(isInput)?.model?.[0]?.timestamp
     let answerAt = entries.findLast((entry) => entry.model?.[0]?.role === 'assistant')?.model?.[0]
       ?.timestamp
@@ -30,7 +32,8 @@ export function activityBehavior(
         cursor = page.next
       } while (cursor !== undefined && (inputAt === undefined || answerAt === undefined))
     }
-    const inputTitle = title ? title.replace(/\s+/g, ' ').slice(0, 160) : undefined
+    const cleanedTitle = rawTitle ? textForTitle(rawTitle) : ''
+    const inputTitle = cleanedTitle ? cleanedTitle.replace(/\s+/g, ' ').slice(0, 160) : undefined
     const previous = await host.harness().snapshot(host.metadata, id, context)
     const inheritedInputIsOlder =
       previous?.inputAt !== undefined && (inputAt === undefined || inputAt < previous.inputAt)

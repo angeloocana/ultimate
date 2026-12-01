@@ -18,6 +18,20 @@ it('titles a long Markdown prompt by its first meaningful line, cut short', () =
   expect(shortTitle('fork task')).toBe('fork task')
 })
 
+it('strips attachment lines before deriving a short title, falling back to file names', () => {
+  const file =
+    'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'
+  const pdf =
+    'Attached file: `notes.pdf` (4 B, application/pdf) at `/home/attachments/1-b/notes.pdf`'
+  const video = 'Attached video: `demo.webm` (42 s), id `v_ab12`; ask about it with video_ask'
+  expect(shortTitle(`What is this?\n\n${file}`)).toBe('What is this?')
+  expect(shortTitle(`Summarize\n\n${pdf}`)).toBe('Summarize')
+  expect(shortTitle(`${file}\n\nInspect the button`)).toBe('Inspect the button')
+  expect(shortTitle(file)).toBe('photo.heic')
+  expect(shortTitle(`${file}\n${pdf}`)).toBe('photo.heic (+1)')
+  expect(shortTitle(video)).toBe('demo.webm')
+})
+
 it('reports a looping agent symlink as one error and keeps discovering the rest', async () => {
   const root = await temp('ultimate-lib-')
   await mkdir(join(root, 'agents'))

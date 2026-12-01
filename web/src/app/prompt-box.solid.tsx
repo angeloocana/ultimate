@@ -26,8 +26,9 @@ import {
 } from '../sdk/hooks.ts'
 import { useAllProvided } from '../sdk/contribution.solid.tsx'
 import { imageMimeTypes } from '../../../shared/protocol.ts'
+import { withAttachments } from '../../../lib/attachments.shared.ts'
 import { Attached, cancelUpload, createAttach } from './attach.solid.tsx'
-import { attached, withAttachments } from './attachments.ts'
+import { attached } from './attachments.ts'
 import { bindLongPress } from './hold.ts'
 import type { DraftFile, PastedImage } from './attachments.ts'
 import {

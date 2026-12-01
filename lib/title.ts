@@ -1,5 +1,7 @@
+import { textForTitle } from './attachments.shared.ts'
+
 export function shortTitle(prompt: string, max = 60) {
-  const lines = prompt
+  const lines = textForTitle(prompt)
     .split('\n')
     .map((line) =>
       line

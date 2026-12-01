@@ -81,6 +81,7 @@ import {
 import { catchupPreparation, Seen, seedSeen, watchSeen } from './catchup.ts'
 import { rewindActions, rewindTask } from './rewind.ts'
 import type { RootEvent } from './types.ts'
+import { textForTitle } from '../../lib/attachments.shared.ts'
 import { compareUrl } from '../../lib/compare.shared.ts'
 import { hasLogin, hostDefault } from '../../lib/agents.ts'
 import { admitCompaction } from '../../lib/compaction.ts'
@@ -638,7 +639,7 @@ function oneLine(text: string, max: number) {
 
 function intentLine(prompt: string, title?: string) {
   const given = title === undefined ? '' : oneLine(title, STARTER_TITLE_CHARS)
-  return given || oneLine(prompt, PROMPT_DERIVED_TITLE_CHARS)
+  return given || oneLine(textForTitle(prompt), PROMPT_DERIVED_TITLE_CHARS)
 }
 
 function tallyIntentWithoutBranchPrompt(

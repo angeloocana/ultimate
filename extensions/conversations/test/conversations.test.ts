@@ -891,3 +891,45 @@ it('conclude and rename of a conversation a closed chapter holds name that chapt
   )
   await opened.close()
 })
+
+it('strips attachment lines from inputTitle, falls back to file names, and leaves image-only inputs untitled', async () => {
+  const { server, summary, create } = await launch()
+  const file =
+    'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'
+  const pdf =
+    'Attached file: `notes.pdf` (4 B, application/pdf) at `/home/attachments/1-b/notes.pdf`'
+  const video = 'Attached video: `demo.webm` (42 s), id `v_ab12`; ask about it with video_ask'
+  const cases: {
+    content:
+      | string
+      | ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]
+    expected: string | undefined
+  }[] = [
+    { content: `What is this black box?\n\n${file}`, expected: 'What is this black box?' },
+    {
+      content: [
+        { type: 'text', text: 'Check this log' },
+        { type: 'text', text: pdf },
+      ],
+      expected: 'Check this log',
+    },
+    { content: file, expected: 'photo.heic' },
+    { content: `${file}\n${pdf}`, expected: 'photo.heic (+1)' },
+    { content: video, expected: 'demo.webm' },
+    { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }], expected: undefined },
+  ]
+  for (const [index, item] of cases.entries()) {
+    const id = await create()
+    const timestamp = 1000 + index * 10
+    await server.harness.commit(
+      (tx) =>
+        tx.appendEntry(id, {
+          kind: 'pi.user',
+          model: [{ role: 'user', content: item.content, timestamp }],
+        }),
+      context,
+    )
+    await until(() => summary(id)?.inputAt === timestamp)
+    expect(summary(id)?.title).toBe(item.expected)
+  }
+})

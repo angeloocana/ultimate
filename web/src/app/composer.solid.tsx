@@ -39,7 +39,7 @@ import {
   useProvided,
 } from '../sdk/contribution.solid.tsx'
 import { useExternal } from '../sdk/page.ts'
-import { splitAttachments } from './attachments.ts'
+import { splitAttachments } from '../../../lib/attachments.shared.ts'
 import { ContributionError } from './contribution-error.solid.tsx'
 import { getDraft, restoreDraft, storedText } from './drafts.ts'
 import { PromptBox } from './prompt-box.solid.tsx'

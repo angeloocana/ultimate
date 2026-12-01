@@ -1,13 +1,13 @@
-import type { DraftFile, PastedImage } from './attachments.ts'
-import { storeFiles, storedFiles, storeImages, storedImages } from './draft-images.ts'
-import { spliced } from './queued.ts'
 import {
-  attached,
   attachmentLine,
   splitAttachments,
   splitTrailingAttachments,
   withAttachments,
-} from './attachments.ts'
+} from '../../../lib/attachments.shared.ts'
+import type { DraftFile, PastedImage } from './attachments.ts'
+import { attached } from './attachments.ts'
+import { storeFiles, storedFiles, storeImages, storedImages } from './draft-images.ts'
+import { spliced } from './queued.ts'
 
 export type Draft = {
   text: string

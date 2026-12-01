@@ -443,6 +443,38 @@ it('a given title names the branch and its tally line until a summary renames it
   expect((await server.harness.snapshot(Metadata, long, context))?.title).toBe(`${'x'.repeat(59)}…`)
 })
 
+it('strips attachment lines from branch intent titles and falls back to file names', async () => {
+  const { server } = await fixture()
+  const file =
+    'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'
+  const pdf =
+    'Attached file: `notes.pdf` (4 B, application/pdf) at `/home/attachments/1-b/notes.pdf`'
+
+  const withText = await branchFrom(server, { from: 1, prompt: `Inspect this\n\n${file}` })
+  await settled(server, withText)
+  expect((await server.harness.snapshot(Metadata, withText, context))?.title).toBe('Inspect this')
+  await until(
+    async () =>
+      (await server.harness.snapshot(Summaries, withText, context))?.generatedTitle ===
+      'Inspect this',
+  )
+  const textNode = (await server.root.context(context)).entries.findLast(
+    (entry) => entry.kind === 'lineage.branched',
+  )!
+  expect(textNode.data).toMatchObject({ branch: withText, intent: 'Inspect this' })
+
+  const filesOnly = await branchFrom(server, { from: 1, prompt: `${file}\n${pdf}` })
+  await settled(server, filesOnly)
+  expect((await server.harness.snapshot(Metadata, filesOnly, context))?.title).toBe(
+    'photo.heic (+1)',
+  )
+  await until(
+    async () =>
+      (await server.harness.snapshot(Summaries, filesOnly, context))?.generatedTitle ===
+      'photo.heic (+1)',
+  )
+})
+
 it('writes the prompt node of a branch of a branch into the tree root and marks its source', async () => {
   const { server, requests } = await fixture()
   const first = await branchFrom(server, { from: 1, prompt: 'First line' })
