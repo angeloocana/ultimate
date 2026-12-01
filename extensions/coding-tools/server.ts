@@ -269,9 +269,11 @@ async function madeCommits(path: string, conversation: ConversationId) {
       sharedGitDir,
       'log',
       '--no-walk=unsorted',
+      '--ignore-missing',
       '--format=%H%x00%P%x00%s%x1e',
       ...commits.map((commit) => commit.sha),
-    ).catch(() => '')
+      '--',
+    )
     const details = new Map(
       shown
         .split('\x1e')
