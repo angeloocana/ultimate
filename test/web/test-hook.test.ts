@@ -11,7 +11,11 @@ beforeEach(() => {
   vi.useFakeTimers()
   sessionStorage.clear()
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 function setup() {
   const sources: FakeSource[] = []
@@ -147,3 +151,53 @@ it('exposes the page api, so a driven page sets up state with one call', async (
     model: { provider: 'openai-codex', modelId: 'gpt-6.1-sol' },
   })
 })
+
+it.each(['{', 'null', '{"sent":"bad"}', '{"sent":[[1,null]]}', '{"sent":[],"last":"bad"}'])(
+  'recovers from a corrupt ultimate.sent record (%s)',
+  async (record) => {
+    sessionStorage.setItem('ultimate.sent', record)
+    const { hook, list } = setup()
+    expect(sessionStorage.getItem('ultimate.sent')).toBeNull()
+    expect(await hook.send('hello')).toEqual({ conversation: 1, submissionId: 9 })
+    const waiting = hook.until('idle')
+    list(true)
+    list(false)
+    expect(await waiting).toEqual({ conversation: 1 })
+  },
+)
+
+it.each(['full', 'blocked'])(
+  'submits and tracks turns in memory when sessionStorage is %s',
+  async (mode) => {
+    const fail = () => {
+      throw new DOMException(mode, mode === 'full' ? 'QuotaExceededError' : 'SecurityError')
+    }
+    if (mode === 'blocked') {
+      vi.stubGlobal('sessionStorage', sessionStorage)
+      Object.defineProperty(globalThis, 'sessionStorage', { get: fail, configurable: true })
+    } else {
+      const store = new Map<string, string>()
+      vi.stubGlobal('sessionStorage', {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: vi.fn<Storage['setItem']>(fail),
+        removeItem: (key: string) => store.delete(key),
+      })
+    }
+    const { hook, list, fetch } = setup()
+    expect(await hook.send('hello')).toEqual({ conversation: 1, submissionId: 9 })
+    expect(fetch).toHaveBeenCalledWith('/api/conversations/1/submit', expect.anything())
+    let done = false
+    const waiting = hook.until('idle').then((value) => {
+      done = true
+      return value
+    })
+    list(false)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(done).toBe(false)
+    list(true)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(done).toBe(false)
+    list(false)
+    expect(await waiting).toEqual({ conversation: 1 })
+  },
+)

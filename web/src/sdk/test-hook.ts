@@ -1,4 +1,6 @@
-import { parseConversationId } from '../../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../../lib/ids.shared.ts'
+import { isObject, parseJson } from '../../../lib/object.shared.ts'
+import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 
 import type { EventRecord } from '../../../shared/events.ts'
@@ -31,6 +33,40 @@ interface Sent {
 
 const SENT_KEY = 'ultimate.sent'
 
+function isSent(value: unknown): value is Sent {
+  return (
+    isObject(value) &&
+    typeof value.at === 'number' &&
+    typeof value.entry === 'number' &&
+    typeof value.event === 'number' &&
+    typeof value.ran === 'boolean'
+  )
+}
+
+function readSavedSent(): { sent: [ConversationId, Sent][]; last?: ConversationId } {
+  const stored = readStored('sessionStorage', SENT_KEY)
+  if (stored === undefined) return { sent: [] }
+  const value = parseJson(stored)
+  if (
+    isObject(value) &&
+    Array.isArray(value.sent) &&
+    value.sent.every(
+      (entry): entry is [number, Sent] =>
+        Array.isArray(entry) &&
+        entry.length === 2 &&
+        isPositiveSafeInteger(entry[0]) &&
+        isSent(entry[1]),
+    ) &&
+    (value.last === undefined || isPositiveSafeInteger(value.last))
+  )
+    return {
+      sent: value.sent.map(([id, record]) => [parseConversationId(id), record]),
+      ...(value.last === undefined ? {} : { last: parseConversationId(value.last) }),
+    }
+  dropStored('sessionStorage', SENT_KEY)
+  return { sent: [] }
+}
+
 export function createTestHook(
   store: Store,
   api: Api,
@@ -39,15 +75,13 @@ export function createTestHook(
   rendered: Promise<void>,
   readsSettled: (signal: AbortSignal) => Promise<void>,
 ) {
-  const saved = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? '{"sent":[]}') as {
-    sent: [ConversationId, Sent][]
-    last?: ConversationId
-  }
+  const saved = readSavedSent()
   const sent = new Map<ConversationId, Sent>(saved.sent)
   let lastSent = saved.last === undefined ? undefined : sent.get(saved.last)
   const save = (last = saved.last) => {
     saved.last = last
-    sessionStorage.setItem(SENT_KEY, JSON.stringify({ sent: [...sent], last }))
+    if (!writeStored('sessionStorage', SENT_KEY, JSON.stringify({ sent: [...sent], last })))
+      dropStored('sessionStorage', SENT_KEY)
   }
 
   store.watchDocOf(ROOT, EVENT_FEED)

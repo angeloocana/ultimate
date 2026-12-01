@@ -135,3 +135,14 @@ it.each(['full', 'blocked'])('reloads and updates the theme when storage is %s',
     store.stop()
   }
 })
+
+it('opens a driven session when ultimate.sent is corrupt', async () => {
+  const { session } = setup()
+  const win: { addEventListener: () => void; ultimate?: unknown } = { addEventListener: () => {} }
+  vi.stubGlobal('window', win)
+  session.setItem('ultimate.driven', '1')
+  session.setItem('ultimate.sent', '{')
+  await import('../../web/src/sdk/client.ts')
+  expect(win.ultimate).toBeDefined()
+  expect(session.getItem('ultimate.sent')).toBeNull()
+})
