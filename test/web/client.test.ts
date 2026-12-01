@@ -18,7 +18,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('keeps syncing UI state, selection and theme while a held reload waits', async () => {
+function setup() {
+  vi.resetModules()
   vi.useFakeTimers()
   const location = { href: 'http://localhost/', reload: vi.fn<() => void>() }
   const writeUrl = (_state: unknown, _title: string, url: URL) => (location.href = url.href)
@@ -47,6 +48,11 @@ it('keeps syncing UI state, selection and theme while a held reload waits', asyn
     async (path: string, init?: RequestInit) =>
       server.handle(path, init) ?? Response.json({ providers: [], models: [] }),
   )
+  return { local, location, server, session, setAttribute, source, toggle }
+}
+
+it('keeps syncing UI state, selection and theme while a held reload waits', async () => {
+  const { local, location, server, session, setAttribute, source, toggle } = setup()
   const { holdReload, store, uiState } = await import('../../web/src/sdk/client.ts')
   try {
     store.start()
@@ -81,6 +87,48 @@ it('keeps syncing UI state, selection and theme while a held reload waits', asyn
     expect(location.reload).not.toHaveBeenCalled()
 
     release()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(location.reload).toHaveBeenCalledOnce()
+  } finally {
+    store.stop()
+  }
+})
+
+it.each(['{', '{"at":0,"changed":null}'])(
+  'starts clean with a corrupt bundle-switch record (%s)',
+  async (record) => {
+    const { session } = setup()
+    vi.setSystemTime(1)
+    session.setItem('ultimate.web-switch', record)
+    const { switched } = await import('../../web/src/sdk/client.ts')
+    expect(switched).toBeUndefined()
+    expect(session.getItem('ultimate.web-switch')).toBeNull()
+  },
+)
+
+it.each(['full', 'blocked'])('reloads and updates the theme when storage is %s', async (mode) => {
+  const { local, location, session, setAttribute, source, toggle } = setup()
+  const fail = () => {
+    throw new DOMException(mode, mode === 'full' ? 'QuotaExceededError' : 'SecurityError')
+  }
+  if (mode === 'blocked') {
+    Object.defineProperty(globalThis, 'sessionStorage', { get: fail, configurable: true })
+    Object.defineProperty(globalThis, 'localStorage', { get: fail, configurable: true })
+  } else {
+    session.setItem.mockImplementation(fail)
+    local.setItem.mockImplementation(fail)
+  }
+  const { store } = await import('../../web/src/sdk/client.ts')
+  try {
+    store.start()
+    source.open()
+    source.send('system', {
+      web: { id: 'new', changed: ['web/src/sdk/client.ts'] },
+      process: { pid: 1, generation: 1 },
+    } as SystemInfo)
+    store.setUi({ theme: 'light' })
+    expect(toggle).toHaveBeenLastCalledWith('dark', false)
+    expect(setAttribute).toHaveBeenLastCalledWith('content', '#f2f3f5')
     await vi.advanceTimersByTimeAsync(1000)
     expect(location.reload).toHaveBeenCalledOnce()
   } finally {

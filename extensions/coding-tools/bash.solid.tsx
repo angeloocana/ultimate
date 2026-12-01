@@ -18,10 +18,11 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
+import { stringOrEmpty } from '../../lib/object.shared.ts'
 import { formatBashCommand } from './bash-command.web.ts'
 import type { BashStep } from './bash-command.web.ts'
 import { CodeBlock } from './code.solid.tsx'
-import { Caret, text, useFollow, usePath } from './display.solid.tsx'
+import { Caret, useFollow, usePath } from './display.solid.tsx'
 import { CancelAction } from './refs.ts'
 
 function exitOf(call: ToolCallView): { label: string; ok: boolean } | undefined {
@@ -125,7 +126,7 @@ function CancelCall(props: { callId: string }) {
 }
 
 function useCommand(call: () => ToolCallView) {
-  const command = createMemo(() => text(call().args.command))
+  const command = createMemo(() => stringOrEmpty(call().args.command))
   const display = createMemo(() => formatBashCommand(command()))
   const parsed = () => display().steps.some((step) => step.programs.length > 0)
   const firstLine = () => command().split('\n')[0]

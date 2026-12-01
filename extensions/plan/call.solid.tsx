@@ -9,12 +9,10 @@ import {
 } from '@/components/ai/tool.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { useToolDuration, useConversationId, useDoc, type SolidToolProps } from '@/sdk/solid'
-import { parseJson } from '../../lib/object.shared.ts'
+import { parseJson, stringOrEmpty } from '../../lib/object.shared.ts'
 import { LiteralPlanText, Tag } from './body.solid.tsx'
 import { PlanDoc } from './refs.ts'
 import { TaskChip, useOpenTask, useTaskOf } from './ui.solid.tsx'
-
-const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 function PlanKey(props: { id: string; call: string }) {
   const conversationId = useConversationId()
@@ -77,7 +75,7 @@ const bodyFields = [
 export function PlanCall(props: SolidToolProps) {
   const call = () => props.call
   const args = () => call().args
-  const action = () => text(args().action)
+  const action = () => stringOrEmpty(args().action)
   const duration = useToolDuration(call)
   const result = createMemo(() =>
     call().status === 'done'
@@ -85,20 +83,20 @@ export function PlanCall(props: SolidToolProps) {
       : undefined,
   )
   const key = () =>
-    text(args().key) ||
+    stringOrEmpty(args().key) ||
     (result()?.epics ? 'ledger' : result()?.key) ||
-    (action() === 'add' ? text(args().epic) : '')
+    (action() === 'add' ? stringOrEmpty(args().epic) : '')
   const detail = () => {
     const { child } = args()
     switch (action()) {
       case 'create':
       case 'add':
-        return text(args().title)
+        return stringOrEmpty(args().title)
       case 'note':
-        return text(args().text)
+        return stringOrEmpty(args().text)
       case 'update':
         return [
-          args().status !== undefined && `→ ${text(args().status).replace('_', ' ')}`,
+          args().status !== undefined && `→ ${stringOrEmpty(args().status).replace('_', ' ')}`,
           typeof child === 'number' && `child #${child}`,
           ...(['title', 'description', 'body', 'verdict'] as const).filter(
             (field) => args()[field] !== undefined,
@@ -119,7 +117,7 @@ export function PlanCall(props: SolidToolProps) {
         aria-label={`Show plan call ${call().id}`}
         meta={
           <>
-            <Show when={action() === 'add' && text(args().role)}>
+            <Show when={action() === 'add' && stringOrEmpty(args().role)}>
               {(role) => <Tag>{role()}</Tag>}
             </Show>
             <Show when={duration()}>{(time) => <span>{time()}</span>}</Show>
@@ -137,7 +135,7 @@ export function PlanCall(props: SolidToolProps) {
       <ToolContent>
         <For each={bodyFields}>
           {([label, field]) => (
-            <Show when={text(args()[field])}>
+            <Show when={stringOrEmpty(args()[field])}>
               {(value) => (
                 <ToolSection label={label}>
                   <div class="font-sans text-[13px] text-foreground/90">

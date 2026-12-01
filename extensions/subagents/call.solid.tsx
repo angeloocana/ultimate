@@ -26,14 +26,13 @@ import {
   type SolidToolProps,
 } from '@/sdk/solid'
 import { parseConversationId } from '../../lib/ids.shared.ts'
-import { parseJson } from '../../lib/object.shared.ts'
+import { parseJson, stringOrEmpty } from '../../lib/object.shared.ts'
 import { ConversationTaskChip } from '../conversations/ui.solid.tsx'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
 import type { LandResult } from '../workspaces/types.ts'
 import { Tag } from './definitions.solid.tsx'
 import { openAgentSource, RunName } from './run-name.solid.tsx'
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const workspaceLabels = { preparing: 'Setting up…', failed: 'Setup failed', removed: 'Removed' }
 
 function BusyDot() {
@@ -83,7 +82,7 @@ export function SubagentCall(props: SolidToolProps) {
   const call = () => props.call
   const duration = useToolDuration(call)
   const parentId = useConversationId()
-  const action = () => text(call().args.action) || 'start'
+  const action = () => stringOrEmpty(call().args.action) || 'start'
   const details = () => call().details as Details | undefined
   const childId = () => {
     const id = call().args.id
@@ -92,9 +91,11 @@ export function SubagentCall(props: SolidToolProps) {
     )
   }
   const summary = useConversationSummary(childId)
-  const agent = () => summary()?.label || text(call().args.label) || text(call().args.agent)
+  const agent = () =>
+    summary()?.label || stringOrEmpty(call().args.label) || stringOrEmpty(call().args.agent)
   const background = () => call().args.background === true || details()?.background === true
-  const instruction = () => text(action() === 'start' ? call().args.task : call().args.text)
+  const instruction = () =>
+    stringOrEmpty(action() === 'start' ? call().args.task : call().args.text)
   const finished = () => call().status === 'done' || call().status === 'error'
   const yielded = () => details()?.yielded === true
   const working = () => summary()?.busy && (background() || yielded() || !finished())

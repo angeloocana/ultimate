@@ -8,3 +8,5 @@ export function parseJson(text: string): unknown {
     return undefined
   }
 }
+
+export const stringOrEmpty = (value: unknown) => (typeof value === 'string' ? value : '')

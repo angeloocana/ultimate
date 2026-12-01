@@ -11,10 +11,11 @@ import {
 } from '@/components/ai/tool.solid.tsx'
 import { languageFromPath } from '@/components/markdown/highlight.ts'
 import { useToolDuration, formatBytes, plural, type SolidToolProps } from '@/sdk/solid'
+import { stringOrEmpty } from '../../lib/object.shared.ts'
 import { CodeBlock } from './code.solid.tsx'
 import { Diff } from './diff.solid.tsx'
 import { countChanges, editRows, rowsFromDetails } from './diff.web.ts'
-import { text, usePath } from './display.solid.tsx'
+import { usePath } from './display.solid.tsx'
 
 function lineCount(value: string) {
   if (!value) return 0
@@ -27,7 +28,7 @@ function skillOf(path: string) {
 }
 
 export function Read(props: SolidToolProps) {
-  const path = () => text(props.call.args.path)
+  const path = () => stringOrEmpty(props.call.args.path)
   const shown = usePath(path)
   const skill = createMemo(() => skillOf(path()))
   const duration = useToolDuration(() => props.call)
@@ -117,8 +118,8 @@ function FileTitle(props: { path: string; verb: string }) {
 }
 
 export function Write(props: SolidToolProps) {
-  const path = () => text(props.call.args.path)
-  const content = () => text(props.call.args.content)
+  const path = () => stringOrEmpty(props.call.args.path)
+  const content = () => stringOrEmpty(props.call.args.content)
   const duration = useToolDuration(() => props.call)
   const failed = () => props.call.status === 'error'
   const streaming = () => props.call.status === 'streaming'
@@ -166,7 +167,7 @@ export function Write(props: SolidToolProps) {
 }
 
 export function Edit(props: SolidToolProps) {
-  const path = () => text(props.call.args.path)
+  const path = () => stringOrEmpty(props.call.args.path)
   const duration = useToolDuration(() => props.call)
   const streaming = () => props.call.status === 'streaming'
   const rows = createMemo(() => {
@@ -176,7 +177,7 @@ export function Edit(props: SolidToolProps) {
     return editRows(
       Array.isArray(args.edits)
         ? (args.edits as { oldText?: string; newText?: string }[])
-        : [{ oldText: text(args.oldText), newText: text(args.newText) }],
+        : [{ oldText: stringOrEmpty(args.oldText), newText: stringOrEmpty(args.newText) }],
     )
   })
   const changes = createMemo(() => {
@@ -222,7 +223,7 @@ export function Edit(props: SolidToolProps) {
 
 function fileLine(verb: string) {
   return function FileLine(props: Pick<SolidToolProps, 'call'>) {
-    const shown = usePath(() => text(props.call.args.path))
+    const shown = usePath(() => stringOrEmpty(props.call.args.path))
     return (
       <>
         <span class="text-foreground/80">{verb}</span> {shown()}
@@ -235,7 +236,7 @@ export const WriteLine = fileLine('write')
 export const EditLine = fileLine('edit')
 
 export function ReadLine(props: Pick<SolidToolProps, 'call'>) {
-  const path = () => text(props.call.args.path)
+  const path = () => stringOrEmpty(props.call.args.path)
   const shown = usePath(path)
   return (
     <Show

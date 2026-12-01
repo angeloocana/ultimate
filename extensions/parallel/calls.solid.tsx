@@ -27,6 +27,7 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
+import { stringOrEmpty } from '../../lib/object.shared.ts'
 
 interface Page {
   url: string
@@ -59,7 +60,6 @@ interface Failure {
 }
 type Details = Results | Failure
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const elementsThatCouldFetchRemoteAssets = ['img', 'picture', 'source']
 const detailsOf = (call: ToolCallView) => call.details as Details | undefined
 const resultsOf = (call: ToolCallView) => {
@@ -295,7 +295,7 @@ export function Search(props: SolidToolProps) {
       ? queries.filter((query): query is string => typeof query === 'string')
       : []
   })
-  const query = () => text(props.call.args.query)
+  const query = () => stringOrEmpty(props.call.args.query)
   return (
     <Card
       call={props.call}
@@ -396,7 +396,7 @@ export function Fetch(props: SolidToolProps) {
     )
   })
   const target = () => (urls().length === 1 ? bare(urls()[0]) : domains(urls()))
-  const objective = () => text(props.call.args.objective)
+  const objective = () => stringOrEmpty(props.call.args.objective)
   return (
     <Card
       call={props.call}
