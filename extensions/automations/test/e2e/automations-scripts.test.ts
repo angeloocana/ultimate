@@ -178,7 +178,7 @@ it('records a burst of output in a few commits, every line in the log, and a one
     new AbortController().signal,
     caller.id,
   )) as Automation
-  await writeRun(folder(a.id), 'seq 1 2000; echo FIRE after the burst; echo FIRE again')
+  await writeRun(folder(a.id), "seq 1 2000; printf 'FIRE after the burst\\nFIRE again\\n'")
   let ledgerCommits = 0
   const observation = app.harness.observeCommits({
     advance: (publication) => {
