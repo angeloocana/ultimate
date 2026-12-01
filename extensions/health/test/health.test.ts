@@ -328,3 +328,29 @@ it("Ultimate's logout resets the provider's health through models.login-changed"
     await opened.close()
   }
 })
+
+it('ignores a closed harness when announcing a flip, but surfaces unexpected harness errors', async () => {
+  const flip = [
+    { provider: 'anthropic', from: 'ok' as const, to: 'failing' as const, error: '401' },
+  ]
+  await expect(
+    announce(
+      createTestExtensionHost({
+        harness: () => {
+          throw new Error('Harness is not open')
+        },
+      }),
+      flip,
+    ),
+  ).resolves.toBeUndefined()
+  await expect(
+    announce(
+      createTestExtensionHost({
+        harness: () => {
+          throw new Error('corrupt storage handle')
+        },
+      }),
+      flip,
+    ),
+  ).rejects.toThrow('corrupt storage handle')
+})

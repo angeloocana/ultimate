@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -252,6 +253,44 @@ it('rejects the wrong secret and the wrong project key', async () => {
     downloadSnapshot({ ...remote, key: other, id: manifest.id, dir: empty, repo: target }),
   ).rejects.toThrow(/failed verification \(manifest 0\)/)
   expect(await readdir(empty)).toEqual([])
+})
+
+it('opens the .part file before starting the download pipeline so a first-chunk failure cleans it up', async () => {
+  const empty = await temp('ultimate-snapshot-preopen-')
+  const part = join(empty, `snapshot-${manifest.id}.sqlite.part`)
+  const requested: string[] = []
+  let partExistedBeforeFirstChunk = false
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = String(input)
+    requested.push(url)
+    if (url.endsWith('/db-0')) {
+      partExistedBeforeFirstChunk = existsSync(part)
+      return new Response(new Uint8Array(64), { status: 200 })
+    }
+    return stub.fetch(input, init)
+  })
+  try {
+    await expect(
+      downloadSnapshot({ ...remote, id: manifest.id, dir: empty, repo: target }),
+    ).rejects.toThrow(/failed verification \(db 0\)/)
+    expect(partExistedBeforeFirstChunk).toBe(true)
+    expect(await readdir(empty)).toEqual([])
+
+    // Deterministically prove openFile runs before the pipeline starts pulling chunks:
+    // a missing target directory must reject with ENOENT before db-0 is ever requested.
+    requested.length = 0
+    await expect(
+      downloadSnapshot({
+        ...remote,
+        id: manifest.id,
+        dir: join(empty, 'missing'),
+        repo: target,
+      }),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(requested.some((url) => url.endsWith('/db-0'))).toBe(false)
+  } finally {
+    vi.stubGlobal('fetch', stub.fetch)
+  }
 })
 
 it('skips the bundle when the repository has no ultimate branches', async () => {

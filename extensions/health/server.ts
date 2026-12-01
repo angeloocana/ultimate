@@ -17,11 +17,15 @@ export function responseEntry(message: AssistantMessage, now: number): HealthEnt
   return { lastOk: now, lastUsed: now }
 }
 
+const isHarnessClosed = (error: unknown) =>
+  error instanceof Error && error.message === 'Harness is not open'
+
 function openHarness(host: Pick<ExtensionHost, 'harness'>) {
   try {
     return host.harness()
-  } catch {
-    return undefined
+  } catch (error) {
+    if (isHarnessClosed(error)) return undefined
+    throw error
   }
 }
 

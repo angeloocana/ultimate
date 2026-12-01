@@ -1,6 +1,6 @@
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
 import { execFileSync } from 'node:child_process'
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { afterEach, expect, it } from 'vitest'
@@ -113,4 +113,90 @@ it('a catch-up placed with no news does not hide what lands after it', async () 
     const placed = await catchups.place({ conversationId: id, tx: docs({ ...committed }) }, context)
     return JSON.stringify(placed ?? '').includes('landed after the placement')
   })
+})
+
+it('reports unknown overlap instead of none when the overlap git log fails', async () => {
+  const projectRoot = await temp('ultimate-catchup-overlap-fail-')
+  const workspace = join(await temp('ultimate-catchup-worktree-'), 'wt')
+  homes.push(projectRoot, join(workspace, '..'))
+  repoGit(projectRoot, 'init', '-b', 'main')
+  repoGit(projectRoot, 'config', 'user.email', 'test@example.com')
+  repoGit(projectRoot, 'config', 'user.name', 'Test')
+  await writeFile(join(projectRoot, 'a.ts'), 'base\n')
+  repoGit(projectRoot, 'add', '.')
+  repoGit(projectRoot, 'commit', '-m', 'base')
+  const since = repoGit(projectRoot, 'rev-parse', 'HEAD')
+  repoGit(projectRoot, 'worktree', 'add', '-q', '-b', 'branch-1', workspace, since)
+  await writeFile(join(workspace, 'a.ts'), 'branch edit\n')
+
+  await writeFile(join(projectRoot, 'a.ts'), 'main edit\n')
+  repoGit(projectRoot, 'add', '.')
+  repoGit(projectRoot, 'commit', '-m', 'landed on main')
+  const tree = repoGit(projectRoot, 'rev-parse', 'HEAD^{tree}')
+  await rm(join(projectRoot, '.git', 'objects', tree.slice(0, 2), tree.slice(2)))
+
+  const branchId = 7 as ConversationId
+  const rootId = 8 as ConversationId
+  const docs = (id: ConversationId, seen: object, editedPath?: string) =>
+    ({
+      conversation: async () => ({ id }),
+      doc: async (ref: unknown) => (ref === Seen ? seen : {}),
+      scanEntries: async () => ({
+        items: editedPath
+          ? [
+              {
+                conversationId: id,
+                model: [
+                  {
+                    role: 'assistant',
+                    content: [
+                      { type: 'toolCall', name: 'edit', arguments: { path: editedPath } },
+                      { type: 'toolCall', name: 'edit', arguments: { path: '/tmp/outside.txt' } },
+                    ],
+                  },
+                ],
+              },
+            ]
+          : [],
+      }),
+      scanConversations: async () => ({ items: [] }),
+    }) as unknown as Tx
+  const makeHost = (workspacePath?: string, editedPath?: string) =>
+    ({
+      projectRoot,
+      harness: () => ({
+        commit: (change: (tx: Tx) => unknown) =>
+          change(docs(workspacePath ? branchId : rootId, { main: since, at: 1 }, editedPath)),
+      }),
+      need: () => ({
+        get: async () =>
+          workspacePath
+            ? { source: projectRoot, target: 'main', state: 'ready', path: workspacePath }
+            : undefined,
+      }),
+      notice: () => {},
+      conversations: () => [],
+    }) as unknown as ExtensionHost
+
+  const branchCatchups = catchupPreparation(makeHost(workspace), async () => true)
+  await branchCatchups.prepare(branchId, context)
+  const branchNote = await branchCatchups.place(
+    { conversationId: branchId, tx: docs(branchId, { main: since, at: 1 }) },
+    context,
+  )
+  const branchText = (branchNote?.entries[0]?.data as { text?: string } | undefined)?.text ?? ''
+  expect(branchText).toContain(
+    '1 new commits landed on main; overlap with your checkout is unknown',
+  )
+  expect(branchText).toContain('Your workspace is 1 commits behind main')
+
+  const rootCatchups = catchupPreparation(makeHost(undefined, 'a.ts'), async () => false)
+  await rootCatchups.prepare(rootId, context)
+  const rootNote = await rootCatchups.place(
+    { conversationId: rootId, tx: docs(rootId, { main: since, at: 1 }, 'a.ts') },
+    context,
+  )
+  const rootText = (rootNote?.entries[0]?.data as { text?: string } | undefined)?.text ?? ''
+  expect(rootText).toContain('Overlap with your edits is unknown')
+  expect(rootText).toContain('landed on main')
 })
