@@ -219,11 +219,12 @@ it('never signals a pid file whose pid now names another process, or a group who
   }
 })
 
-it('sweeps the groups that pid files a crash left behind name, keeping the ones asked for', async () => {
+it('sweeps the groups a crash left behind, skipping empty pid files and groups asked for', async () => {
   const directory = await temp('ultimate-process-group-')
   const orphan = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
   const live = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
   try {
+    await writeFile(join(directory, 'empty.pid'), '')
     await writeFile(join(directory, 'left.pid'), `${orphan.pid}\n`)
     await writeFile(join(directory, 'left.pid.start'), `${await startTime(orphan.pid!)}\n`)
     await writeFile(join(directory, 'live.pid'), `${live.pid}\n`)
@@ -231,7 +232,7 @@ it('sweeps the groups that pid files a crash left behind name, keeping the ones 
     await sweepPidFiles(directory, (name) => name === 'live.pid')
     await until(() => !groupAlive(orphan.pid))
     expect(groupAlive(live.pid)).toBe(true)
-    expect((await readdir(directory)).toSorted()).toEqual(['live.pid', 'note.txt'])
+    expect((await readdir(directory)).toSorted()).toEqual(['empty.pid', 'live.pid', 'note.txt'])
     await sweepPidFiles(join(directory, 'missing'))
   } finally {
     for (const child of [orphan, live])

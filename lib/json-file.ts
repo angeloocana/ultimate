@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { closeSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, open, readFile, readlink, realpath, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { errnoCode, isMissing, settled } from './errors.shared.ts'
@@ -28,6 +29,24 @@ export async function writeTarget(path: string): Promise<string> {
   }
 }
 
+const temporarySibling = (path: string) =>
+  join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`)
+
+export function writeTextAtomicallySync(path: string, text: string) {
+  const temporary = temporarySibling(path)
+  const file = openSync(temporary, 'wx')
+  try {
+    try {
+      writeFileSync(file, text, { flush: true })
+    } finally {
+      closeSync(file)
+    }
+    renameSync(temporary, path)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
 export async function writeTextAtomically(
   path: string,
   text: string,
@@ -35,7 +54,7 @@ export async function writeTextAtomically(
 ) {
   const target = followSymlinks ? await writeTarget(path) : path
   await mkdir(dirname(target), { recursive: true })
-  const temporary = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`)
+  const temporary = temporarySibling(target)
   try {
     const file = await open(temporary, 'wx', mode)
     try {

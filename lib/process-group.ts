@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcessByStdio, SpawnOptions } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { constants as osConstants } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,6 +9,7 @@ import { pace } from './timers.shared.ts'
 import { enterWork } from './cgroup.ts'
 import { inProcess, ignoring, isAborted, isMissing, isPermissionDenied } from './errors.shared.ts'
 import { groupAlive, signalGroup } from './process-group-signals.ts'
+import { writeTextAtomicallySync } from './json-file.ts'
 
 export { groupAlive, groupTarget } from './process-group-signals.ts'
 
@@ -107,8 +108,8 @@ export function spawnGroup(
   if (child.pid === undefined) return { child, ended, closed, outOfMemory }
   try {
     if (pidFile) {
-      writeFileSync(`${pidFile}.start`, `${identify(child.pid)}\n`)
-      writeFileSync(pidFile, `${child.pid}\n`)
+      writeTextAtomicallySync(`${pidFile}.start`, `${identify(child.pid)}\n`)
+      writeTextAtomicallySync(pidFile, `${child.pid}\n`)
     }
   } catch (error) {
     child.stdin.end()
@@ -248,7 +249,10 @@ export async function sweepPidFiles(
   }
   for (const name of names.filter((file) => file.endsWith('.pid') && !keep(file))) {
     const pidFile = join(directory, name)
-    const pid = await readPidFile(pidFile)
+    const pid = await readPidFile(pidFile).catch((error: unknown) => {
+      console.warn(`Skipping unreadable pid file ${pidFile}:`, error)
+      return undefined
+    })
     if (pid) await stopGroup(pid, { pidFile })
   }
 }

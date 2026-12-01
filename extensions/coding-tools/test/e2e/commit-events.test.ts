@@ -272,6 +272,21 @@ it('reports a commit log read error and leaves the records in place', async () =
   }
 })
 
+it('reports a Git lookup failure without failing the bash call', async () => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const { result } = await bash('git commit -q --allow-empty -m kept && mv .git moved-git')
+    expect(result.isError).toBeFalsy()
+    expect(emitted).toEqual([])
+    expect(report).toHaveBeenCalledWith(
+      'coding-tools: recording commits failed:',
+      expect.objectContaining({ code: 'ENOENT' }),
+    )
+  } finally {
+    report.mockRestore()
+  }
+})
+
 it('never fails a commit when the log cannot be written', async () => {
   // A log path inside a missing directory makes every hook's append fail.
   vi.stubEnv('TMPDIR', join(cwd, 'missing'))

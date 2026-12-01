@@ -396,12 +396,7 @@ export function workspaces(host: Host) {
               )
                 throw new Error(`Workspace path already exists: ${workspace.path}`)
             } else {
-              if (
-                await lstat(workspace.path).catch((error: NodeJS.ErrnoException) => {
-                  if (error.code !== 'ENOENT') throw error
-                  return undefined
-                })
-              )
+              if (await onDisk(workspace.path))
                 throw new Error(`Workspace path already exists: ${workspace.path}`)
               if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
                 if (
@@ -666,14 +661,7 @@ export function workspaces(host: Host) {
         }
         using external = await host.want(ExternalSessions)?.stop([id])
         void external
-        if (
-          !present &&
-          !(await lstat(workspace.source).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== 'ENOENT') throw error
-            return undefined
-          }))
-        )
-          return
+        if (!present && !(await onDisk(workspace.source))) return
         if (present && !registered) await rm(workspace.path, { recursive: true, force: true })
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) kept.push(remaining)
@@ -917,14 +905,7 @@ export function workspaces(host: Host) {
           }, context)
         } else if (
           workspace.state !== 'removed' &&
-          !(
-            retryFailed &&
-            workspace.state === 'failed' &&
-            !(await lstat(workspace.path).catch((error: NodeJS.ErrnoException) => {
-              if (error.code !== 'ENOENT') throw error
-              return undefined
-            }))
-          )
+          !(retryFailed && workspace.state === 'failed' && !(await onDisk(workspace.path)))
         )
           return false
         const remaining = await finishRemoval(id, workspace, context)
@@ -951,14 +932,7 @@ export function workspaces(host: Host) {
           const savedIndex = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
           if (parent) {
             const source = savedIndex.items[parent]
-            if (
-              source.state !== 'ready' ||
-              !(await lstat(source.path).catch((error: NodeJS.ErrnoException) => {
-                if (error.code !== 'ENOENT') throw error
-                return undefined
-              }))
-            )
-              return true
+            if (source.state !== 'ready' || !(await onDisk(source.path))) return true
           }
           const saved = savedIndex.items[String(id)]
           saved.base = base
