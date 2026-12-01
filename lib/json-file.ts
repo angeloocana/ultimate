@@ -47,9 +47,9 @@ export function writeTextAtomicallySync(path: string, text: string) {
   }
 }
 
-export async function writeTextAtomically(
+export async function writeAtomically(
   path: string,
-  text: string,
+  content: string | Uint8Array,
   { mode, followSymlinks = true }: { mode?: number; followSymlinks?: boolean } = {},
 ) {
   const target = followSymlinks ? await writeTarget(path) : path
@@ -58,7 +58,7 @@ export async function writeTextAtomically(
   try {
     const file = await open(temporary, 'wx', mode)
     try {
-      await file.writeFile(text)
+      await file.writeFile(content)
       await file.sync()
     } finally {
       await file.close()
@@ -68,6 +68,12 @@ export async function writeTextAtomically(
     await rm(temporary, { force: true })
   }
 }
+
+export const writeTextAtomically = (
+  path: string,
+  text: string,
+  options?: { mode?: number; followSymlinks?: boolean },
+) => writeAtomically(path, text, options)
 
 export const writeJson = (path: string, value: unknown, options: { mode?: number } = {}) =>
   writeTextAtomically(path, JSON.stringify(value, null, 2) + '\n', options)

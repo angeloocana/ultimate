@@ -15,7 +15,8 @@ import { WorkspaceCall } from '../../call.solid.tsx'
 import { LandingNote } from '../../landing-note.solid.tsx'
 import { Review } from '../../landing-points.web.ts'
 import { LandingCard } from '../../landing.solid.tsx'
-import { WorkspacesDoc } from '../../refs.ts'
+import { LanderReport } from '../../log.solid.tsx'
+import { LanderReportEntry, WorkspacesDoc } from '../../refs.ts'
 import type { LanderStep, WorkspaceIndex } from '../../types.ts'
 
 const harness = vi.hoisted(() => ({
@@ -284,4 +285,70 @@ it('starts a landing folded to one line, and lets an agent expand it, open the r
     }),
   ).toMatchObject({ ok: true })
   expect(uiState.get('shell.conversation')).toBe(branch)
+})
+
+it('promises a self-restart only when restartsItself is true and reads needs restart when false or omitted', async () => {
+  const report = (id: number, restartsItself?: boolean) =>
+    ({
+      id,
+      kind: LanderReportEntry.kind,
+      data: {
+        id: `sub-${id}`,
+        outcome: {
+          outcome: 'landed',
+          sha: 'abcdef0123',
+          base: '1234567890',
+          target: 'main',
+          tip: 'abcdef0123',
+          lander,
+          conversationId: branch,
+          at: parseEntryId(50),
+          divergence: '',
+          commits: ['abcdef0 Update core'],
+          paths: ['server/main.ts'],
+          steps: [{ step: 'landed', at: 1_000 }],
+          needsRestart: true,
+          ...(restartsItself === undefined ? {} : { restartsItself }),
+        },
+      },
+    }) as unknown as EntryRecord
+
+  const container = renderSolid(() => (
+    <ConversationScope value={branch}>
+      <LanderReport entry={report(101, true)} />
+      <LanderReport entry={report(102, false)} />
+      <LanderReport entry={report(103)} />
+    </ConversationScope>
+  ))
+  await settle()
+
+  const summary = (card: number) =>
+    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent ?? ''
+  expect(summary(101)).toContain('restarts the host')
+  expect(summary(101)).not.toContain('needs restart')
+  expect(summary(102)).toContain('needs restart')
+  expect(summary(102)).not.toContain('restarts the host')
+  expect(summary(103)).toContain('needs restart')
+  expect(summary(103)).not.toContain('restarts the host')
+
+  const cards = [...container.querySelectorAll('[data-lander-report]')]
+  for (const card of [101, 102, 103]) {
+    const toggle = agent
+      .snapshot()
+      .find((item) => !item.offPage && item.label === `Toggle landing card #${card}`)!
+    expect(
+      await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
+    ).toMatchObject({ ok: true })
+  }
+
+  expect(cards[0].textContent).toContain('Restarts the host on the landed core.')
+  expect(cards[0].textContent).not.toContain('Needs restart.')
+  expect(cards[0].querySelector('p.text-muted-foreground')?.textContent).toBe(
+    'Restarts the host on the landed core.',
+  )
+  for (const card of [cards[1], cards[2]]) {
+    expect(card.textContent).toContain('Needs restart.')
+    expect(card.textContent).not.toContain('Restarts the host')
+    expect(card.querySelector('p.text-warning')?.textContent).toBe('Needs restart.')
+  }
 })
