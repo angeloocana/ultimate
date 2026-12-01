@@ -3,8 +3,11 @@ import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { temp } from './helpers.ts'
 import { killProcessTree } from '@earendil-works/pi-claude-code/src/claude-cli.ts'
-import { groupAlive, groupTarget } from '../lib/process-group.ts'
+import { groupAlive, groupTarget, readPidFile } from '../lib/process-group.ts'
 import { signalGroup } from '../lib/process-group-signals.ts'
 
 const platform = process.platform
@@ -111,4 +114,16 @@ it('treats macOS EPERM as ended for zombie or vanished groups in signalGroup and
   })
   expect(() => signalGroup(42, 'SIGTERM')).toThrow(denied)
   expect(inspect).not.toHaveBeenCalled()
+})
+
+it('refuses a pid file that would make a stop signal init or every user process', async () => {
+  const dir = await temp('ultimate-pid-file-')
+  const pidFile = join(dir, 'pid')
+  expect(await readPidFile(pidFile)).toBeUndefined()
+  await writeFile(pidFile, '4242\n')
+  expect(await readPidFile(pidFile)).toBe(4242)
+  for (const pid of ['0', '1', '-5', '1.5', 'abc']) {
+    await writeFile(pidFile, pid)
+    await expect(readPidFile(pidFile)).rejects.toThrow(`Invalid pid file ${pidFile}`)
+  }
 })

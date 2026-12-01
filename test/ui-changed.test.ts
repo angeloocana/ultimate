@@ -7,11 +7,12 @@ import { EventFeed } from '../server/events.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import { UiState } from '../shared/ui-state.ts'
 import { SOURCE_HEADER } from '../shared/protocol.ts'
-import { fauxServer, removeTemp, sourceCopy, temp } from './helpers.ts'
+import { fauxServer, removeTemp, temp } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), ['keep-warm'])
 })
 
 const cleanup: (() => Promise<void>)[] = []
