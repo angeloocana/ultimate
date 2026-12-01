@@ -1,5 +1,6 @@
 // Load the faux provider's token-pacing mock before server modules.
-import { fauxServer, sourceCopy, temp } from '../../../test/helpers.ts'
+import { fauxServer, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -54,7 +55,17 @@ it('adds overlay denials to the base list, preserving it through an empty overla
 
 it('denies instance to children with inherited or explicit tools without changing the parent', async () => {
   const home = await temp('ultimate-deny-child-')
-  const root = await sourceCopy(home)
+  const root = join(home, 'source')
+  const projectRoot = join(home, 'project')
+  await mkdir(root)
+  await linkServerSource(root, [
+    'subagents',
+    'instance',
+    'coding-tools',
+    'workspaces',
+    'conversations',
+  ])
+  await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
   await mkdir(join(home, '.ultimate/agents'), { recursive: true })
   for (const name of ['inherited', 'explicit'])
     await writeFile(
@@ -64,10 +75,15 @@ it('denies instance to children with inherited or explicit tools without changin
       ).replace('name: restricted', `name: ${name}`),
     )
   await writeFile(
-    join(root, '.ultimate/settings.json'),
+    join(projectRoot, '.ultimate/settings.json'),
     JSON.stringify({ summaryModel: 'unavailable/test' }),
   )
-  const server = await fauxServer({ ultimateRoot: root, home: join(home, 'state'), userHome: home })
+  const server = await fauxServer({
+    ultimateRoot: root,
+    projectRoot,
+    home: join(home, 'state'),
+    userHome: home,
+  })
   try {
     const route: FauxResponseFactory = (transcript) => {
       server.host.faux!.appendResponses([route])
