@@ -5,6 +5,7 @@ import {
   UI_REVISION,
   viewerUiKey,
 } from '../../../shared/protocol.ts'
+import { utf8ByteLength } from '../../../lib/format.shared.ts'
 import { deadline } from '../../../lib/timers.shared.ts'
 import type { Cancel } from '../../../lib/timers.shared.ts'
 import type { UiUpdateRequest, UiUpdateResponse } from '../../../shared/protocol.ts'
@@ -147,7 +148,7 @@ export function createUiState(
     tab,
   })
   const fitsKeepalive = (ops: PendingOp[]) =>
-    new TextEncoder().encode(JSON.stringify(request(ops))).byteLength <= KEEPALIVE_BYTES
+    utf8ByteLength(JSON.stringify(request(ops))) <= KEEPALIVE_BYTES
 
   function send(ops = oldestWriterRun(), exit = false) {
     if (!write || ops.length === 0) return undefined

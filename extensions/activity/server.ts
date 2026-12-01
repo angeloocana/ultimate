@@ -1,5 +1,5 @@
 import { parseEntryId } from '../../lib/ids.shared.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { defineEvent } from '../../shared/events.ts'
 import { PageAction } from './refs.ts'
 
@@ -10,7 +10,7 @@ const LIMIT = 200
 export const pollActions = ['page']
 export const actions = {
   page: implementAction(PageAction, async (args, { host }) => {
-    const { kinds, before, since, limit = 50 } = (args ?? {}) as Record<string, unknown>
+    const { kinds, before, since, limit = 50 } = unwrap(args)
     if (!Array.isArray(kinds) || !kinds.length || !kinds.every((kind) => typeof kind === 'string'))
       throw new Error('kinds must name at least one event')
     if (before !== undefined && !Number.isSafeInteger(before))

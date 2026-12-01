@@ -110,9 +110,9 @@ export async function moveInto(home: string, backup: string, names: string[]) {
   }
 }
 
-const journalBeforeMoves = (home: string, journal: Journal) =>
+export const journalBeforeMoves = (home: string, journal: Journal) =>
   writeJson(join(home, JOURNAL), journal)
-const removeJournalLast = (home: string) => rm(join(home, JOURNAL))
+export const removeJournalLast = (home: string) => rm(join(home, JOURNAL))
 
 export async function apply(p: Plan) {
   const lock = await lockHome(p.home)

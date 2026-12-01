@@ -27,6 +27,7 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
+import { utf8ByteLength } from '../../lib/format.shared.ts'
 import { stringOrEmpty } from '../../lib/object.shared.ts'
 
 interface Page {
@@ -344,7 +345,7 @@ function FetchedPage(props: { page: Page; open: boolean; id: string; number: num
   const summary = () => {
     const { content, contentTruncated, excerpts } = props.page
     return content
-      ? `content · ${formatBytes(new TextEncoder().encode(content).length)}${contentTruncated ? ' · truncated' : ''}`
+      ? `content · ${formatBytes(utf8ByteLength(content))}${contentTruncated ? ' · truncated' : ''}`
       : plural(excerpts.length, 'excerpt')
   }
   return (

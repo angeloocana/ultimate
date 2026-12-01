@@ -1,13 +1,11 @@
+import { parseJson } from '../../lib/object.shared.ts'
 import type { CallSummary } from './refs.ts'
 
 export type Call = { name: string; args: unknown; status: string }
 
 const parsedArgs = (args: string) => {
-  try {
-    return JSON.parse(args) as unknown
-  } catch {
-    return '[arguments cut]'
-  }
+  const parsed = parseJson(args)
+  return parsed === undefined ? '[arguments cut]' : parsed
 }
 
 export const summaryCalls = (

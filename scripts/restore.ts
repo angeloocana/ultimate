@@ -27,11 +27,13 @@ import {
   backupFolder,
   holder,
   JOURNAL,
+  journalBeforeMoves,
   lockHome,
   movable,
   moveInto as backUpBeforeInstall,
   readJournal,
   refusal,
+  removeJournalLast,
   size,
 } from './reset.ts'
 
@@ -94,10 +96,6 @@ async function locked<T>(home: string, step: () => Promise<T>) {
     await lock.close()
   }
 }
-
-const journalBeforeMoves = (home: string, journal: RestoreJournal) =>
-  writeJson(join(home, JOURNAL), journal)
-const removeJournalLast = (home: string) => rm(join(home, JOURNAL))
 
 export async function restore(o: RestoreOptions) {
   await mkdir(o.home, { recursive: true })
