@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import fsPromises, { mkdir, readdir, readFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { basename, dirname, join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { KEPT_MS } from '../limits.shared.ts'
 import { actions, sweep } from '../server.ts'
 import type { ActionContext } from '../../../server/actions.ts'
@@ -9,6 +10,8 @@ import { removeTemp, temp } from '../../../test/helpers.ts'
 
 const cleanup: string[] = []
 afterEach(async () => {
+  vi.restoreAllMocks()
+  syncBuiltinESMExports()
   for (const root of cleanup.splice(0)) await removeTemp(root)
 })
 
@@ -20,11 +23,15 @@ async function context() {
 
 it('stores an uploaded file under the home by its bare name and returns its path', async () => {
   const ctx = await context()
-  const data = Buffer.from('%PDF-1.7 report').toString('base64')
-  const { path } = await actions.upload({ name: '../../etc/re`port.pdf', data }, ctx)
+  const raw = Buffer.from([0x00, 0x89, 0x50, 0x4e, 0x47, 0xff])
+  const { path } = await actions.upload(
+    { name: '../../etc/re`port.pdf', data: raw.toString('base64') },
+    ctx,
+  )
   expect(dirname(dirname(path))).toBe(join(ctx.host.home, 'attachments'))
   expect(path.endsWith('/report.pdf')).toBe(true)
-  expect(await readFile(path, 'utf8')).toBe('%PDF-1.7 report')
+  expect(await readdir(dirname(path))).toEqual(['report.pdf'])
+  expect(await readFile(path)).toEqual(raw)
 })
 
 it.each([
@@ -35,6 +42,31 @@ it.each([
   expect(basename(path)).toBe(expected)
   expect(await readdir(dirname(path))).toEqual([basename(path)])
   expect(await readFile(path, 'utf8')).toBe('a')
+})
+
+it('removes the upload folder and partial file when writing fails', async () => {
+  const ctx = await context()
+  const diskFull = Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  const actualWriteFile = fsPromises.writeFile
+  vi.spyOn(fsPromises, 'writeFile').mockImplementationOnce(async (file, _data, options) => {
+    await actualWriteFile(file, 'partial', options)
+    throw diskFull
+  })
+  const actualOpen = fsPromises.open
+  vi.spyOn(fsPromises, 'open').mockImplementationOnce(async (...args) => {
+    const handle = await actualOpen(...args)
+    const originalWrite = handle.writeFile.bind(handle)
+    handle.writeFile = async () => {
+      await originalWrite('partial')
+      throw diskFull
+    }
+    return handle
+  })
+  syncBuiltinESMExports()
+  await expect(
+    actions.upload({ name: 'report.pdf', data: Buffer.from('hello').toString('base64') }, ctx),
+  ).rejects.toThrow('ENOSPC')
+  expect(await readdir(join(ctx.host.home, 'attachments'))).toEqual([])
 })
 
 it('refuses a file over 8 MB', async () => {

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
+import { writeAtomically } from '../../lib/json-file.ts'
 import { KEPT_MS, MAX_FILE_BYTES_FOR_12_MB_ACTION } from './limits.shared.ts'
 import { UploadAction } from './refs.ts'
 
@@ -58,7 +59,12 @@ export const actions = {
     const dir = join(uploadsOutsideCheckout(host.home), `${Date.now()}-${randomUUID().slice(0, 8)}`)
     await mkdir(dir, { recursive: true })
     const path = join(dir, safeName(name))
-    await writeFile(path, bytes)
+    try {
+      await writeAtomically(path, bytes, { followSymlinks: false })
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true })
+      throw error
+    }
     return { path }
   }),
 }
