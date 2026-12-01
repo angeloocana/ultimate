@@ -2,6 +2,7 @@ import type { JSX } from '@solidjs/web'
 import { createRoot, createSignal, flush, untrack } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
+import { writerNow } from '../../../../web/src/sdk/writer.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import type { Plan } from '../../refs.ts'
 import { PLAN_OPEN } from '../../status.web.ts'
@@ -13,7 +14,22 @@ const state = createRoot(() => {
   const [request, setRequest] = createSignal<PlanOpen>(null)
   const [plan, setPlan] = createSignal<Plan>()
   const [expanded, setExpanded] = createSignal(false)
-  return { request, setRequest, plan, setPlan, expanded, setExpanded }
+  const writes: [string, unknown, string][] = []
+  const recorded =
+    <T,>(key: string, set: (value: T) => void) =>
+    (value: T) => {
+      writes.push([key, value, writerNow()])
+      set(value)
+    }
+  return {
+    request,
+    setRequest: recorded(PLAN_OPEN, setRequest),
+    plan,
+    setPlan,
+    expanded,
+    setExpanded: recorded('plan.panel', setExpanded),
+    writes,
+  }
 })
 
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -67,6 +83,11 @@ it('opens a linked task when its plan arrives and keeps the row open through edi
   state.setPlan(initial)
   flush()
   expect(untrack(state.request)).toBeNull()
+  // The deep link opens the panel, not the person: both writes are the app's and record no ui.changed.
+  expect(state.writes.slice(-2)).toEqual([
+    ['plan.panel', true, 'app'],
+    [PLAN_OPEN, null, 'app'],
+  ])
   const row = container.querySelector('[data-plan-task="E1.1"]')
   expect(row?.textContent).toContain('Preserve deep links.')
   const next = structuredClone(initial)
@@ -76,4 +97,14 @@ it('opens a linked task when its plan arrives and keeps the row open through edi
   flush()
   expect(container.querySelector('[data-plan-task="E1.1"]')).toBe(row)
   expect(row?.textContent).toContain('Deep links preserved.')
+})
+
+it('records the ?task= deep link request as the app and drops the parameter from the URL', () => {
+  const Link = facet.slots!.overlay as () => JSX.Element
+  history.replaceState(null, '', `/?conversation=${coordinator}&task=E1.2`)
+  state.writes.length = 0
+  renderSolid(() => <Link />)
+  flush()
+  expect(state.writes).toEqual([[PLAN_OPEN, { conversation: coordinator, key: 'E1.2' }, 'app']])
+  expect(location.search).toBe(`?conversation=${coordinator}`)
 })

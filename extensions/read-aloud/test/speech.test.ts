@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { clauses, createPlayer, fetchedVoice, splitReply } from '../speech.web.ts'
 import { until } from '../../../test/helpers.ts'
 
@@ -317,4 +317,44 @@ it('reloading the reply that plays to seek in it keeps its idle waiter until the
   ends.at(-1)!()
   ends.at(-1)!()
   await done
+})
+
+it('next paragraph at the end of what is queued waits while the reply streams and stops once it is done', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const said: string[] = []
+  const player = createPlayer({
+    rate: () => 1,
+    enabled: () => true,
+    listening: () => false,
+    frame: () => () => {},
+    engine: { say: (text) => void said.push(text), halt() {}, reset() {} },
+  })
+  const sentence = (text: string, paragraph: number) => ({
+    text,
+    paragraph,
+    starts: [0],
+    words: [],
+  })
+  const sentences = [sentence('A1.', 0), sentence('A2.', 0), sentence('B1.', 1), sentence('B2.', 1)]
+  player.load('turn', sentences, true)
+  player.play(2)
+  player.paragraph(1)
+  expect(player.state.get()).toMatchObject({ index: 2, playing: true, streaming: true })
+
+  // Back right after a paragraph starts goes to the previous one; well into it, back restarts it.
+  player.paragraph(-1)
+  expect(player.state.get().index).toBe(0)
+  player.play(2)
+  vi.advanceTimersByTime(2000)
+  player.paragraph(-1)
+  expect(player.state.get().index).toBe(2)
+  player.play(3)
+  player.paragraph(-1)
+  expect(player.state.get().index).toBe(2)
+  expect(said).toEqual(['B1.', 'A1.', 'B1.', 'B1.', 'B2.', 'B1.'])
+
+  player.streaming(false)
+  player.paragraph(1)
+  expect(player.state.get()).toMatchObject({ playing: false, paused: false })
+  vi.useRealTimers()
 })
