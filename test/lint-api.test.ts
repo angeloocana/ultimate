@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { parseSync } from 'vite-plus'
 import { expect, it } from 'vitest'
 import ultimate from '../lint/ultimate.ts'
@@ -575,6 +577,27 @@ import { Changed } from '../health/refs.ts'`
     expect.stringContaining("side-chat runs health's browser code"),
   ])
   expect(diagnose('declared-requires', 'extensions/conversations/rows.solid.tsx', dock)).toEqual([])
+})
+
+it('exempts only a core built-in from declared-requires, not a project extension whose api.ts says core', () => {
+  // Before fd5f0629, any extension whose own api.ts said `tier = 'core'` skipped the check, project extensions included.
+  const project = mkdtempSync(join(tmpdir(), 'lint-core-claim-'))
+  const cwd = process.cwd()
+  try {
+    mkdirSync(join(project, '.ultimate/extensions/mine'), { recursive: true })
+    writeFileSync(join(project, '.ultimate/extensions/mine/api.ts'), "export const tier = 'core'\n")
+    process.chdir(project)
+    expect(
+      diagnose(
+        'declared-requires',
+        '.ultimate/extensions/mine/web.solid.tsx',
+        "import { x } from '../other/refs.ts'",
+      ),
+    ).toEqual([expect.stringContaining("mine runs other's browser code")])
+  } finally {
+    process.chdir(cwd)
+    rmSync(project, { recursive: true, force: true })
+  }
 })
 
 const coreMessage = (optional: string) =>

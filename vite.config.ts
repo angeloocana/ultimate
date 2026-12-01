@@ -10,7 +10,7 @@ const uiSdkSolidBuild = /\/@ui-sdk\/solid\/dist\/solid\/.*\.jsx$/
 const lucideSolidSource = /\/@lucide\/solid\/dist\/source\/.*\.jsx$/
 const solidPlugin = () => solid({ include: [solidFiles, uiSdkSolidBuild, lucideSolidSource] })
 const alias = webAliases(fileURLToPath(new URL('.', import.meta.url)))
-const excludeE2e = ['test/e2e/**', 'extensions/*/test/e2e/**']
+const excludeE2e = ['test/e2e/**', 'extensions/*/test/e2e/**', '.ultimate/extensions/*/test/e2e/**']
 const maxWorkers = 8
 const solidRules = Object.fromEntries(
   Object.entries(solidV2Strict.rules as Record<string, number>)
@@ -438,9 +438,13 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['test/sweep-temp.ts', 'test/whole-suite-lock.ts'],
     setupFiles: ['test/setup.ts', 'test/no-group-signals.ts'],
-    // Core and integration tests in test/, each extension's own in extensions/<name>/test/: `pnpm test extensions/<name>/`
-    // runs one extension's.
-    include: ['test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'],
+    // Core and integration tests in test/, each extension's own in extensions/<name>/test/ (a project's in
+    // .ultimate/extensions/<name>/test/): `pnpm test extensions/<name>/` runs one extension's.
+    include: [
+      'test/**/*.test.ts',
+      'extensions/*/test/**/*.test.ts',
+      '.ultimate/extensions/*/test/**/*.test.ts',
+    ],
     exclude: excludeE2e,
     projects: [
       { extends: true, test: { name: 'node' } },
