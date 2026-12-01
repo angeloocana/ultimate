@@ -27,19 +27,37 @@ export function shortenPath(path: string, options: { cwd?: string; home?: string
   return path
 }
 
+function elideMiddle(text: string, max: number): string {
+  if (text.length <= max) return text
+  if (max <= 1) return '…'.slice(0, Math.max(0, max))
+  const keep = max - 1
+  const start = Math.ceil(keep / 2)
+  const end = keep - start
+  return `${text.slice(0, start)}…${end > 0 ? text.slice(-end) : ''}`
+}
+
 /** Elide the middle of a path to at most `max` characters, keeping its first and last segments. */
 export function elidePath(path: string, max = 40): string {
   if (path.length <= max) return path
   const parts = path.split('/')
-  let head = parts.slice(0, parts[0] === '~' || parts[0] === '' ? 2 : 1).join('/')
+  const headCount = parts[0] === '~' || parts[0] === '' ? 2 : 1
+  if (parts.length <= headCount + 1) return elideMiddle(path, max)
+  const ellipsis = '/…/'
+  let head = parts.slice(0, headCount).join('/')
   let tail = parts.at(-1) ?? ''
-  for (let index = parts.length - 2; index > 1; index--) {
+  for (let index = parts.length - 2; index > headCount; index--) {
     const next = `${parts[index]}/${tail}`
-    if (head.length + next.length + 2 > max) break
+    if (head.length + next.length + ellipsis.length > max) break
     tail = next
   }
-  if (head.length + tail.length + 2 > max) head = head.slice(0, Math.max(1, max - tail.length - 2))
-  return `${head}/…/${tail}`
+  const headMax = max - tail.length - ellipsis.length
+  if (headMax < 1) {
+    const prefix = parts[0] === '' ? '/…/' : parts[0] === '~' ? '~/…/' : '…/'
+    if (prefix.length + tail.length <= max) return `${prefix}${tail}`
+    return elideMiddle(path, max)
+  }
+  head = (head.length > headMax ? head.slice(0, headMax) : head).replace(/\/+$/, '')
+  return `${head}${ellipsis}${tail}`
 }
 
 export function prettyName(folder: string) {
