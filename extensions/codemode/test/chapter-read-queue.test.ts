@@ -80,3 +80,16 @@ it('terminates an active worker on abort and waits for it before starting the ne
   expect(started).toEqual(['first', 'next'])
   expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0)
 })
+
+it('rejects when a chapter worker exits without posting and still runs the next read', async () => {
+  const first = readChapterOffThread('first', 'conversations', [])
+  const worker = await held.promise
+  const next = readChapterOffThread('next', 'conversations', [])
+
+  worker.emit('exit', 1)
+  await expect(Promise.race([first, Promise.resolve('pending')])).rejects.toThrow(
+    'Chapter read worker exited with code 1 without an answer',
+  )
+  await expect(next).resolves.toBe('next')
+  expect(started).toEqual(['first', 'next'])
+})

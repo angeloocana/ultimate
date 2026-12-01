@@ -144,6 +144,35 @@ it('lets an agent open a tooltip and a status popover by their names', async () 
   expect(container.textContent).toContain('Everything is fine')
 })
 
+it('places the tooltip arrow on the resolved data-side edge', async () => {
+  const container = renderSolid(() => (
+    <Tooltip>
+      <TooltipTrigger aria-label="Bottom help">
+        <Info aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">Below trigger</TooltipContent>
+    </Tooltip>
+  ))
+  await settle()
+  expect(
+    await agent.act({ steps: [{ ref: refFor('Bottom help'), action: 'setOpen', args: [true] }] }),
+  ).toMatchObject({ ok: true })
+  flush()
+  await settle()
+  const arrow = container.querySelector('[role="tooltip"][data-open] [data-side]')
+  expect(arrow).not.toBeNull()
+  const side = arrow!.getAttribute('data-side')
+  expect(side).toBe('bottom')
+  expect(arrow!.className.split(/\s+/)).toEqual(
+    expect.arrayContaining([
+      'data-[side=bottom]:-top-1',
+      'data-[side=left]:-right-1',
+      'data-[side=right]:-left-1',
+      'data-[side=top]:-bottom-1',
+    ]),
+  )
+})
+
 it('lets an agent fill text fields and a secret it can never read back', async () => {
   const typed = vi.fn<(value: string, source: string) => void>()
   const container = renderSolid(() => (

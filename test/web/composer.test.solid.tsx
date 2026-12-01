@@ -682,3 +682,76 @@ it('a transcript that arrives after the box switched drafts lands in the draft i
   expect(getDraft('dictated-b').get().text).toBe('')
   await registry.setLoaders({})
 })
+
+it('returns focus to the editor when the hidden attach input takes focus from it', async () => {
+  await show(25)
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const attach = container.querySelector<HTMLInputElement>('input[type="file"]')!
+  editor.focus()
+  expect(document.activeElement).toBe(editor)
+  attach.focus()
+  expect(document.activeElement).toBe(editor)
+  editor.blur()
+  attach.focus()
+  expect(document.activeElement).toBe(attach)
+})
+
+it('hides the placeholder while dictation records or shows heard words, and restores it after', async ({
+  onTestFinished,
+}) => {
+  let nextLevel: number | undefined
+  let nextPreview: { text: string; pending: boolean } | undefined
+  await registry.setLoaders({
+    '/extensions/dictate/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(Dictation, (props) => (
+            <>
+              <Button onClick={() => props.level(nextLevel)}>Apply dictation level</Button>
+              <Button onClick={() => props.preview(nextPreview)}>Apply dictation preview</Button>
+            </>
+          )),
+        ],
+      },
+    }),
+  })
+  onTestFinished(() => registry.setLoaders({}))
+  await show(26)
+  const target: ComposerTarget = {
+    placeholder: 'Ask anything',
+    draft: 'dictation-placeholder',
+    send: async () => {},
+  }
+  const container = renderSolid(() => (
+    <ComposerRedirect value={() => target}>
+      <Composer dock />
+    </ComposerRedirect>
+  ))
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('textarea')!
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
+
+  nextLevel = 0.5
+  expect(await act([{ ref: 'Apply dictation level', action: 'press' }])).toMatchObject({ ok: true })
+  expect(editor.hasAttribute('placeholder')).toBe(false)
+
+  nextLevel = undefined
+  expect(await act([{ ref: 'Apply dictation level', action: 'press' }])).toMatchObject({ ok: true })
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
+
+  nextPreview = { text: 'hello', pending: true }
+  expect(await act([{ ref: 'Apply dictation preview', action: 'press' }])).toMatchObject({
+    ok: true,
+  })
+  expect(editor.hasAttribute('placeholder')).toBe(false)
+
+  nextPreview = undefined
+  expect(await act([{ ref: 'Apply dictation preview', action: 'press' }])).toMatchObject({
+    ok: true,
+  })
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
+})
