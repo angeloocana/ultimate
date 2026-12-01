@@ -15,7 +15,7 @@ import {
   useDocOf,
   writingAs,
 } from '@/sdk/solid'
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import { isOpen } from '../../lib/message-state.shared.ts'
 import { every } from '../../lib/timers.shared.ts'
 import { MessagesDoc } from '../messages/refs.ts'
@@ -148,7 +148,7 @@ export function Pusher() {
         return
       }
       const id = parseConversationId(Number(url.searchParams.get('conversation')))
-      if (!Number.isSafeInteger(id) || id <= 0) return
+      if (!isPositiveSafeInteger(id)) return
       const message = Number(url.searchParams.get('message'))
       if (url.searchParams.has('message') && Number.isSafeInteger(message))
         events.emit('messages:open', { conversation: id, message })

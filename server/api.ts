@@ -732,10 +732,8 @@ export async function createApi(
             url.searchParams.has('after') ? Number(url.searchParams.get('after')) : 0,
           )
           if (
-            !Number.isSafeInteger(id) ||
-            id < 1 ||
-            !Number.isSafeInteger(before) ||
-            before < 1 ||
+            !isPositiveSafeInteger(id) ||
+            !isPositiveSafeInteger(before) ||
             !Number.isSafeInteger(revealLowerBoundEntryId) ||
             revealLowerBoundEntryId < 0
           )

@@ -7,6 +7,7 @@ import {
   useStore,
   writingAs,
 } from '@/sdk/solid'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { defaultSpec, getTarget, setTarget, specKey, subscribeTarget } from './link-state.web.ts'
 import type { ReviewRequest } from './link-state.web.ts'
 
@@ -19,7 +20,7 @@ function fromAddress(): ReviewRequest | undefined {
   const side = params.get('side') === 'old' ? 'old' : undefined
   return {
     spec,
-    at: file && Number.isSafeInteger(line) && line > 0 ? { file, line, side } : undefined,
+    at: file && isPositiveSafeInteger(line) ? { file, line, side } : undefined,
   }
 }
 

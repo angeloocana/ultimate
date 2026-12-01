@@ -13,7 +13,7 @@ import {
   useUiState,
   writingAs,
 } from '@/sdk/solid'
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import {
   ConversationEpic,
   ConversationTask,
@@ -90,7 +90,7 @@ function PlanLink() {
     if (!key) return
     url.searchParams.delete('task')
     history.replaceState(history.state, '', url)
-    if (Number.isSafeInteger(conversation) && conversation > 0)
+    if (isPositiveSafeInteger(conversation))
       writingAs('app', () => setRequest({ conversation, key }))
   })
   return null

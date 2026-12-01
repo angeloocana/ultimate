@@ -86,7 +86,7 @@ export function checkReview(input: unknown): ReviewComments {
     if (typeof excerpt !== 'string') throw new Error(`${at}.excerpt must be text`)
     if (excerpt.split('\n').length > limits.excerptLines)
       throw new Error(`${at}.excerpt is longer than ${limits.excerptLines} lines`)
-    if (new TextEncoder().encode(excerpt).length > limits.excerptBytes)
+    if (bytes(excerpt) > limits.excerptBytes)
       throw new Error(`${at}.excerpt is larger than ${limits.excerptBytes / 1024} KB`)
     return { file, side, start, end, excerpt, text }
   })

@@ -4,6 +4,7 @@ import { Show } from 'solid-js'
 import { Markdown } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Fold, renderEntry, api, cn, openPanel, showSurface, switchConversation } from '@/sdk/solid'
+import { parseJson } from '../../lib/object.shared.ts'
 import { FiredEntry, FinishedEntry } from '../entries/refs.ts'
 import { FailedEntry, EscalatedEntry, WritingEntry } from './entries.shared.ts'
 import { looks } from './looks.web.ts'
@@ -26,13 +27,8 @@ type Kind = keyof typeof kinds
 
 function body(text: string) {
   const trimmed = text.trim()
-  if (/^[[{]/.test(trimmed))
-    try {
-      return `\`\`\`json\n${JSON.stringify(JSON.parse(trimmed), null, 2)}\n\`\`\``
-    } catch {
-      return text
-    }
-  return text
+  const parsed = /^[[{]/.test(trimmed) ? parseJson(trimmed) : undefined
+  return parsed === undefined ? text : `\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\``
 }
 
 const shown = (kind: Kind, data: AutomationInput): Kind =>
