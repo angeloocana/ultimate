@@ -12,6 +12,7 @@ import type { Automations as Ledger } from './server.ts'
 import { Escalated, Fired } from './refs.ts'
 import { Hold } from './api.ts'
 import { RunLabel } from './types.shared.ts'
+import { json } from './helpers.ts'
 const MAX_FIRES_PER_HOUR = 6
 const FIRE_WINDOW_MS = 3600000
 const RETAINED_RUNS = 50
@@ -229,7 +230,7 @@ export function scheduler(
       const id = await tx.createTask(
         RunTask,
         {
-          automation: { ...(JSON.parse(JSON.stringify(a)) as Automation), runs: [] },
+          automation: { ...json(a), runs: [] },
           firedAt,
           text,
         },

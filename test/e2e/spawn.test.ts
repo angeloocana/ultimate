@@ -84,6 +84,36 @@ it.each([
   await gone(grandchild)
 })
 
+it('a host that dies after aborting an exec still takes the child that ignored the abort', async () => {
+  const pidFile = join(await temp(), 'child')
+  const spawnModule = new URL('../../lib/spawn.ts', import.meta.url).href
+  const host = nodeSpawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const { execFile } = await import(${JSON.stringify(spawnModule)})
+      const { readFile } = await import('node:fs/promises')
+      const abort = new AbortController()
+      const run = execFile('sh', ['-c', 'trap "" TERM; echo $$ > "$0"; exec sleep 60', ${JSON.stringify(pidFile)}], { signal: abort.signal })
+      while (!(await readFile(${JSON.stringify(pidFile)}, 'utf8').catch(() => '')).endsWith('\\n'));
+      abort.abort()
+      await run.catch(() => {})
+      process.stdout.write('aborted')
+      setInterval(() => {}, 60_000)`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'], detached: true },
+  )
+  let stdout = ''
+  host.stdout.setEncoding('utf8').on('data', (text: string) => (stdout += text))
+  await until(() => stdout === 'aborted')
+  const child = Number((await readFile(pidFile, 'utf8')).trim())
+  grandchildren.add(child)
+  expect(running(child)).toBe(true)
+  process.kill(host.pid!, 'SIGKILL')
+  await gone(child)
+})
+
 it('starts processes from the helper, not from this process', async () => {
   const child = spawn('sh', ['-c', 'read line; echo "got $line"; echo oops >&2; exit 3'])
   let stdout = ''
