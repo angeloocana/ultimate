@@ -106,8 +106,11 @@ async function fixture() {
         target)
       : undefined,
   )
+  const residents = vi.fn<SubagentsService['residents']>(async () => [
+    { name: 'ultimate', description: '' },
+  ])
   services.provided.set('subagents', {
-    residents: async () => [{ name: 'ultimate', description: '' }],
+    residents,
     standing,
     createChild: (tx: Tx, options: Parameters<SubagentsService['createChild']>[1]) =>
       createChild(host, tx, options),
@@ -182,6 +185,7 @@ async function fixture() {
     usage,
     send,
     standing,
+    residents,
     get harness() {
       return opened.harness
     },
@@ -563,6 +567,47 @@ it('fires an idle condition only after the pause, at the threshold, and re-arms 
     condition: { metric: 'context', of: `#${f.target}`, above: 50, idleFor: 8 * HOUR },
   })
   expect((await f.record(a.id)).condition?.inputAt).toBe(Date.now())
+})
+
+// Commit 98781834: a wake whose standing-agent lookup failed ended without evaluating, so the pause never fired.
+it('keeps an idle wake asleep through a failed standing-agent lookup and fires once it succeeds', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const f = await fixture()
+  const notices: string[] = []
+  f.host.notice = (message) => void notices.push(message)
+  await f.harness.commit(async (tx) => {
+    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = f.target
+  }, context)
+  const HOUR = 3600_000
+  const a = (await f.action('create', {
+    name: 'Pause',
+    condition: { metric: 'context', of: '@ultimate', above: 50, idleFor: 8 * HOUR, cooldownMs: 0 },
+  })) as Automation
+  const live = async () =>
+    (await f.harness.commit((tx) => tx.scanTasks({ kind: IDLE_WAKER }, 100), context)).items.filter(
+      (task) => task.state.status !== 'terminal',
+    )
+  const wakers = async () => {
+    await until(async () => (await live()).every((task) => task.state.status === 'sleeping'))
+    return live()
+  }
+  await f.usage(60)
+  await until(async () => (await f.record(a.id)).condition?.value === 60)
+  const [waker] = await wakers()
+  f.residents.mockRejectedValueOnce(new Error('discovery down'))
+  vi.setSystemTime(Date.now() + 8 * HOUR)
+  f.harness.resume()
+  await until(async () => notices.length === 1)
+  const retryAt = Date.now() + 60_000
+  expect(notices).toEqual(['Automation context trigger: Error: discovery down'])
+  expect(await wakers()).toMatchObject([
+    { id: waker.id, state: { status: 'sleeping', until: retryAt } },
+  ])
+  expect((await f.record(a.id)).fires).toBe(0)
+  vi.setSystemTime(retryAt)
+  f.harness.resume()
+  await until(async () => (await f.record(a.id)).fires === 1)
+  expect(await wakers()).toHaveLength(0)
 })
 
 it('sees a re-arm and the crossing after it even when both commit before evaluation', async () => {
