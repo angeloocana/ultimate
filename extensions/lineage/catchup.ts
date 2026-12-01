@@ -1,5 +1,5 @@
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { onCommit } from '../../lib/commits.ts'
 import type { Context } from '@earendil-works/chord/context'
 import { AgentDoc, defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -104,7 +104,14 @@ async function editedFiles(host: ExtensionHost, tx: Tx, id: ConversationId, main
           const path = part.arguments.path
           if (typeof path !== 'string') continue
           const absolute = isAbsolute(path) ? path : resolve(cwd, path)
-          files.add(relative(main.cwd, absolute))
+          const pathInRepo = relative(main.cwd, absolute)
+          if (
+            pathInRepo &&
+            pathInRepo !== '..' &&
+            !pathInRepo.startsWith(`..${sep}`) &&
+            !isAbsolute(pathInRepo)
+          )
+            files.add(pathInRepo)
         }
       }
     }
@@ -143,7 +150,8 @@ async function catchupText(
   const ownFilePathspecForBoundedMergeNames = [...changed]
     .slice(0, MAX_PATHS_WITH_OVERLAP_MARKS)
     .map((path) => (main.workspace ? `:(top,literal)${path}` : `:(literal)${path}`))
-  const overlapMarksOrEmpty = ownFilePathspecForBoundedMergeNames.length
+  let overlapFailure: string | undefined
+  const overlapRecords = ownFilePathspecForBoundedMergeNames.length
     ? await firstParentTargetLogBoundedByRows(
         '--name-only',
         '--no-renames',
@@ -152,7 +160,10 @@ async function catchupText(
         range,
         '--',
         ...ownFilePathspecForBoundedMergeNames,
-      ).catch(() => '')
+      ).catch((error: unknown) => {
+        overlapFailure = error instanceof Error ? error.message : String(error)
+        return ''
+      })
     : ''
   const parse = (records: string) =>
     records
@@ -163,8 +174,8 @@ async function catchupText(
         const [sha, subject, trailer, paths = ''] = record.split('\0')
         return { sha, subject, trailer, paths: paths.trim().split('\n').filter(Boolean) }
       })
-  const overlaps = parse(overlapMarksOrEmpty)
-  if (onlyOverlaps && !overlaps.length) return undefined
+  const overlaps = parse(overlapRecords)
+  if (onlyOverlaps && !overlaps.length && !overlapFailure) return undefined
   const listed = new Set(overlaps.map((commit) => commit.sha))
   const commits = [...overlaps, ...parse(recent).filter((commit) => !listed.has(commit.sha))]
     .map(({ sha, subject, trailer, paths: overlap }) => {
@@ -186,8 +197,13 @@ async function catchupText(
     : 0
   return [
     onlyOverlaps
-      ? `${overlaps.length}${overlaps.length === COMMIT_ROWS_OVERLAPS_FIRST ? '+' : ''} new commits on ${main.target} overlap your checkout:`
+      ? overlapFailure
+        ? `${count} new commits landed on ${main.target}; overlap with your checkout is unknown (${overlapFailure}).`
+        : `${overlaps.length}${overlaps.length === COMMIT_ROWS_OVERLAPS_FIRST ? '+' : ''} new commits on ${main.target} overlap your checkout:`
       : `Since you last worked (${new Date(since.at ?? Date.now()).toISOString()}), ${count} commits landed on ${main.target}:`,
+    ...(!onlyOverlaps && overlapFailure
+      ? [`Overlap with your edits is unknown (${overlapFailure}).`]
+      : []),
     ...commits.map((commit) => commit.row),
     ...(!onlyOverlaps && count > commits.length
       ? [`and ${count - commits.length} more (\`git log --first-parent ${range}\`).`]

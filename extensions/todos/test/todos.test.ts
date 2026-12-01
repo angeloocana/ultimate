@@ -1,7 +1,7 @@
 import type { ConversationId, GenerationHooks, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { compile } from '@earendil-works/pi-schema'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import todosExtension, {
   actions,
   add,
@@ -12,8 +12,11 @@ import todosExtension, {
   update,
 } from '../server.ts'
 import type { ActionContext } from '../../../server/actions.ts'
+import { prepareHarness } from '../../../server/harness.ts'
 import type { TodosService } from '../api.ts'
-import { createTestExtensionHost } from '../../../test/helpers.ts'
+import { createTestExtensionHost, removeTemps, temp } from '../../../test/helpers.ts'
+
+afterEach(removeTemps)
 
 const ULTIMATE = 5 as ConversationId
 
@@ -236,4 +239,29 @@ it("keeps the todo tool to @ultimate and the note to @ultimate's inputs", async 
     )
   expect(await before(9 as ConversationId)).toBeUndefined()
   expect(await before(ULTIMATE)).toBeDefined()
+})
+
+it('returns plain copies from actions.done and actions.reopen after a real commit settles', async () => {
+  const home = await temp('ultimate-todos-settled-')
+  const prepared = await prepareHarness({ home, ultimateRoot: home, userHome: home })
+  const opened = await prepared.open(false)
+  try {
+    const host = createTestExtensionHost({ harness: () => opened.harness })
+    const ctx = { host } as ActionContext
+    const added = await actions.add({ text: 'Check overlay', owner: 'user' }, ctx)
+    const done = await actions.done({ id: added.id }, ctx)
+    expect(done).toMatchObject({ id: added.id, text: 'Check overlay', owner: 'user' })
+    expect(done.done).toBeTypeOf('number')
+    expect(JSON.parse(JSON.stringify(done))).toEqual(done)
+    const reopened = await actions.reopen({ id: added.id }, ctx)
+    expect(reopened).toEqual({
+      id: added.id,
+      at: added.at,
+      text: 'Check overlay',
+      owner: 'user',
+    })
+    expect(JSON.parse(JSON.stringify(reopened))).toEqual(reopened)
+  } finally {
+    await opened.close()
+  }
 })
