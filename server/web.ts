@@ -6,7 +6,8 @@ import { inExtensionTests } from '../shared/extension-api.ts'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { exec } from '../lib/exec.ts'
-import { inProcess, ignoring, isMissing } from '../lib/errors.shared.ts'
+import { inProcess, ignoring, isMissing, meansNone } from '../lib/errors.shared.ts'
+import { parseJson } from '../lib/object.shared.ts'
 import { debounce } from '../lib/timers.shared.ts'
 import { writeTextAtomically } from '../lib/json-file.ts'
 import { discoverExtensions, webFacet } from '../lib/discovery.ts'
@@ -98,16 +99,9 @@ export async function createWeb(options: {
   const webRoot = join(ultimateRoot, 'web')
   const always = [join(ultimateRoot, 'vite.config.ts'), join(ultimateRoot, 'pnpm-lock.yaml')]
   const manifestFile = join(folder, 'manifest.json')
-  let manifest = await readFile(manifestFile, 'utf8').then(
-    (text) => {
-      try {
-        return JSON.parse(text) as Manifest
-      } catch {
-        return undefined
-      }
-    },
-    () => undefined,
-  )
+  let manifest = (await readFile(manifestFile, 'utf8').then(parseJson, meansNone)) as
+    | Manifest
+    | undefined
   let inputs = new Set(manifest?.inputs)
   let brokenRoots = manifest?.broken ?? []
   let stale = !manifest || !(await fresh(manifest))

@@ -180,3 +180,50 @@ it('stops on open what an earlier process recorded and keeps its own', async () 
     await stopGroup(leftoverPid, { leader: leftover })
   }
 })
+
+it('reports no exit when an owner above the conversation concluded meanwhile', async () => {
+  const home = join(directory, 'owned')
+  const go = join(directory, 'go-owned')
+  const ended = new Set<number>()
+  const tx = {
+    conversation: async (id: number) => (id === 7 ? { owner: { conversationId: 5 } } : {}),
+  }
+  const admitted: unknown[] = []
+  let reported!: () => void
+  const report = new Promise<void>((resolve) => (reported = resolve))
+  const bash = codingTools({
+    home,
+    userHome: directory,
+    harness: () =>
+      ({
+        conversation: async () => ({
+          admit: async (_tx: unknown, input: unknown) => admitted.push(input),
+        }),
+        commit: async (write: (tx: unknown) => Promise<unknown>) => {
+          await write(tx)
+          reported()
+        },
+      }) as never,
+    images: undefined as never,
+    need: (() => ({ concludedIn: async () => ended })) as never,
+    notice: () => {},
+    skills: () => [],
+    emit: (async () => undefined) as never,
+    onOpen: () => {},
+    react: () => {},
+  }).tools!.find((tool) => tool.name === 'bash') as ReturnType<typeof createBashTool>
+  const api = {
+    conversationId: 7,
+    env: new NodeExecutionEnv({ cwd: directory }),
+    commit: async (write: (tx: unknown) => Promise<unknown>) => write(tx),
+  } as unknown as ToolExecutionApi
+  await bash.execute(
+    { command: `until [ -e '${go}' ]; do sleep 0.05; done; exit 3`, background: true } as never,
+    api,
+    context,
+  )
+  ended.add(5)
+  await writeFile(go, '')
+  await report
+  expect(admitted).toEqual([])
+})

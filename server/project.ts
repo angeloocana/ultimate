@@ -4,6 +4,7 @@ import type { ConversationSummary } from '../shared/protocol.ts'
 import { alive, readOwner } from '../lib/lock.ts'
 import { writeTextAtomically } from '../lib/json-file.ts'
 import { debounce } from '../lib/timers.shared.ts'
+import { parseJson } from '../lib/object.shared.ts'
 import { rebuiltOnOpen, meansNone, settled } from '../lib/errors.shared.ts'
 
 type ProjectConversation = Pick<
@@ -26,13 +27,8 @@ export async function writeProject(home: string, root: string, name: string) {
     JSON.stringify({ root, name, openedAt: Date.now() }) + '\n',
   )
 }
-async function readJson<T>(path: string): Promise<T | undefined> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch {
-    return undefined
-  }
-}
+const readJsonOrNone = async <T>(path: string) =>
+  (await readFile(path, 'utf8').then(parseJson, meansNone)) as T | undefined
 export async function projects(userHome: string, currentHome: string): Promise<ProjectInfo[]> {
   const directory = join(userHome, '.ultimate/projects')
   const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
@@ -42,7 +38,7 @@ export async function projects(userHome: string, currentHome: string): Promise<P
   if (!homes.includes(currentHome)) homes.push(currentHome)
   return Promise.all(
     homes.toSorted().map(async (home) => {
-      const project = await readJson<{ root: string; name: string; openedAt: number }>(
+      const project = await readJsonOrNone<{ root: string; name: string; openedAt: number }>(
         join(home, 'project.json'),
       )
       const lock = await readOwner(join(home, 'ultimate.lock')).catch(meansNone)
@@ -55,7 +51,7 @@ export async function projects(userHome: string, currentHome: string): Promise<P
           ? { running: { pid: lock.pid, url: `http://127.0.0.1:${lock.port}` } }
           : {}),
         conversations:
-          (await readJson<ProjectConversation[]>(join(home, 'conversations.json'))) ?? [],
+          (await readJsonOrNone<ProjectConversation[]>(join(home, 'conversations.json'))) ?? [],
       }
     }),
   )

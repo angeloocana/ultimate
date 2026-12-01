@@ -315,6 +315,10 @@ describe("background in @ultimate's compact transcript", () => {
     const empty = { messages: [], next: 1 }
     expect(threadRow(row('pi.user'), messagesLog)).toBe(true)
     expect(threadRow(row('board.message', { from: 'user' }), messagesLog)).toBe(true)
+    // What the user said in a voice chat or a side chat stays theirs, not '1 update'.
+    expect(threadRow(row('voice.summary'), messagesLog)).toBe(true)
+    expect(threadRow(row('side-chat.summary'), messagesLog)).toBe(true)
+    expect(threadRow(row('sidechat.summary'), messagesLog)).toBe(true)
     expect(threadRow(row('pi.assistant', undefined, said('toolUse'), [toUser]), messagesLog)).toBe(
       true,
     )

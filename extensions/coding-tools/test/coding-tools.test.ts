@@ -15,6 +15,7 @@ import {
 } from '@earendil-works/pi-ai/providers/faux'
 import { afterEach, expect, it, vi } from 'vitest'
 import codingTools from '../server.ts'
+import { logTail } from '../background.ts'
 import { skillHints } from '../skill-hints.ts'
 import { context } from '../../../server/harness.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
@@ -222,4 +223,14 @@ it('hints once per conversation about Solid files and new extension folders unle
   } finally {
     await harness.close(context)
   }
+})
+
+it('keeps the end of one long last line when the tail read starts mid-file', async () => {
+  const directory = await temp('ultimate-log-tail-')
+  const log = join(directory, 'log')
+  await writeFile(log, `${'x'.repeat(20_000)}end\n`)
+  const tail = await logTail(log)
+  expect(tail).toHaveLength(4000)
+  expect(tail.endsWith('end')).toBe(true)
+  await rm(directory, { recursive: true })
 })
