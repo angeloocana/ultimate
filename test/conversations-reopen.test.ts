@@ -6,11 +6,20 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { beforeAll, expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
 import { UiState } from '../shared/ui-state.ts'
-import { fauxServer, post, sourceCopy, temp, until } from './helpers.ts'
+import { fauxServer, post, temp, until } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [
+    'automations',
+    'conversations',
+    'lineage',
+    'messages',
+    'models',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 async function fixture() {

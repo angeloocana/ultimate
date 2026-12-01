@@ -10,6 +10,7 @@ import { abstract, leaveNote } from '../../server.ts'
 import { Roots } from '../../api.ts'
 import { Seen } from '../../catchup.ts'
 import { Standing } from '../../../subagents/api.ts'
+import { Fork } from '../../../side-chat/server.ts'
 import { context } from '../../../../server/harness.ts'
 import {
   branchProbe,
@@ -288,6 +289,21 @@ it('does not put commit catch-up notes in an ownerless fork of @ultimate', async
   expect(
     (await fork.context(context)).entries.filter((entry) => entry.kind === 'lineage.note'),
   ).toEqual([])
+})
+
+it('gives a side chat fork no commit catch-up, while a plain conversation gets one', async () => {
+  const f = await sharedFixture()
+  const side = await freshConversation()
+  await until(async () => !!(await f.server.harness.snapshot(Seen, side, context))?.main)
+  await f.server.harness.commit(async (tx) => {
+    ;(await tx.doc(Fork, side)).of = f.id
+  }, context)
+  repoGit(f.projectRoot, 'commit', '--allow-empty', '-m', 'Landed before the side chat')
+  const notes = async (id: ConversationId) =>
+    (await ctxOf(f.server, id)).entries.filter((entry) => entry.kind === 'lineage.note')
+  for (const id of [f.id, side]) await ask(f.server, id, 'continue work')
+  expect(await notes(f.id)).toHaveLength(1)
+  expect(await notes(side)).toEqual([])
 })
 
 it('keeps a catch-up exactly once when reopened during the first request', async () => {
