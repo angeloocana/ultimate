@@ -201,3 +201,39 @@ it('nests branches a standing agent started under its row, folded, with an atten
   await settle()
   expect(rows('[data-standing-flights="triage"]')).toEqual(['11', '12'])
 })
+
+it('never folds a subagent whose status row has not loaded', async ({ onTestFinished }) => {
+  const { stream, container } = mount(onTestFinished)
+  const branch = parseConversationId(3)
+  const children = [10, 11, 12, 13].map(parseConversationId)
+  stream.send('conversations', [
+    { id: ROOT, busy: false },
+    { id: branch, branchOf: { conversationId: ROOT, at: parseEntryId(1) }, busy: false },
+    ...children.map((id) => ({
+      id,
+      parentConversationId: branch,
+      ownerTaskId: 4 as TaskId,
+      busy: false,
+    })),
+  ])
+  await settle()
+  const root = server.of(ROOT)!
+  root.send('doc', { kind: RootsDoc.kind, value: { roots: [ROOT] } })
+  root.send('doc', { kind: WorkspacesDoc.kind, value: { items: {}, queue: [], results: {} } })
+  flush()
+  await settle()
+  const shown = () =>
+    [...container.querySelectorAll<HTMLElement>('[data-child-conversation]')].map(
+      (row) => row.dataset.childConversation,
+    )
+  expect(shown()).toEqual(['10', '11', '12', '13'])
+  expect(container.querySelector('[data-earlier-line]')).toBeNull()
+
+  root.send('doc', {
+    kind: OverviewDoc.kind,
+    value: { conversations: Object.fromEntries(children.map((id) => [id, { runState: 'done' }])) },
+  })
+  flush()
+  expect(shown()).toEqual(['12', '13'])
+  expect(container.querySelector('[data-earlier-line]')?.textContent).toContain('2 earlier')
+})

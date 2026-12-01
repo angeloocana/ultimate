@@ -589,6 +589,35 @@ it('a recording whose transcript is empty is never sent to the model', async () 
   expect(f.requests).toHaveLength(asked)
 })
 
+it('a silent turn sent while the empty transcript is being dropped is still dropped', async () => {
+  const f = await fixture()
+  const first = await f.turn({ key: 'one', text: 'start' })
+  const asked = f.requests.length
+  const { harness } = f.server
+  let kept = ''
+  let raced: Promise<Awaited<ReturnType<typeof f.action>>> | undefined
+  const sendDuringDrop = async <T>(stack: string | undefined, result: Promise<T>) => {
+    if (raced || !stack?.includes('dropSilentTurn')) return result
+    raced = f.action('turn', { key: 'silent', text: '', audio: kept })
+    const done = await result
+    await raced
+    return done
+  }
+  const snapshot = harness.snapshot.bind(harness)
+  vi.spyOn(harness, 'snapshot').mockImplementation((...args: Parameters<typeof snapshot>) =>
+    sendDuringDrop(new Error().stack, snapshot(...args)),
+  )
+  const commit = harness.commit.bind(harness)
+  vi.spyOn(harness, 'commit').mockImplementation((fn, ctx) =>
+    sendDuringDrop(new Error().stack, commit(fn, ctx)),
+  )
+  f.transcribed.push('')
+  kept = (await f.action('record', { audio, mimeType: 'audio/webm' })).data.result.audio as string
+  await until(() => raced !== undefined)
+  expect((await raced!).data.result).toMatchObject({ conversation: first.id, dropped: true })
+  expect(f.requests).toHaveLength(asked)
+})
+
 it('loads video_ask in a side chat fork even when the source has not loaded it', async () => {
   const f = await fixture()
   const { source } = await secondSource(f, 'Coordinator')

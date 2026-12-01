@@ -30,6 +30,7 @@ it('asks Gemini TTS for raw 24 kHz PCM in the chosen voice and joins the audio i
   expect([...pcm]).toEqual([1, 2, 3, 4])
   const body = JSON.parse(sent[0].body)
   expect(body).toMatchObject({
+    store: false,
     model: 'gemini-3.8-flash-tts',
     response_format: { mime_type: 'audio/l16', sample_rate: 24000 },
     generation_config: { speech_config: [{ voice: 'Charon' }] },

@@ -244,13 +244,11 @@ it("leaves a person's queued steer to them when an agent sends or presses ↑ on
     { ref: 'Prompt for conversation #13', action: 'setValue', args: ['agent steer'] },
     { ref: 'Send prompt to conversation #13', action: 'press' },
   ])
-  writingAs('agent', () =>
-    container
-      .querySelector('#composer-input')!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })),
-  )
+  const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+  writingAs('agent', () => container.querySelector('#composer-input')!.dispatchEvent(up))
   await settle()
   flush()
+  expect(up.defaultPrevented).toBe(false)
   expect(harness.posts.map(({ path, body, source }) => [path, body, source])).toEqual([
     [
       '/api/conversations/13/submit',
