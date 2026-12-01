@@ -456,6 +456,22 @@ it('drops a poll call mark when the call ends, while closed, after a failed open
   open.close()
 })
 
+it('reports a failure again after a failed trace is closed and reopened', async () => {
+  const file = join(await temp(), 'trace.sqlite')
+  await mkdir(file)
+  const trace = callTrace(file)
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    trace.open()
+    trace.close()
+    trace.open()
+    expect(error).toHaveBeenCalledTimes(2)
+  } finally {
+    error.mockRestore()
+    trace.close()
+  }
+})
+
 it('writes a repeated poll that emits an event, with its chain, so its reactors keep their parents', async () => {
   const home = await temp()
   const prepared = await prepareHarness({

@@ -108,7 +108,9 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
           return
         }
         await web!.handle(request, response)
-      })().catch(() => {
+      })().catch((error: unknown) => {
+        const path = request.url?.split('?')[0]
+        console.error(`Request failed: ${request.method} ${path}:`, error)
         if (!response.headersSent) response.writeHead(500)
         response.end('Internal server error')
       }),

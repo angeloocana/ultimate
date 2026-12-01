@@ -1,5 +1,5 @@
 import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it } from 'vitest'
 import { attach, fauxServer, post, prepareFauxServer, sourceCopy, temp, until } from './helpers.ts'
@@ -134,6 +134,19 @@ it('lists unknown homes and ignores dead locks; skips unchanged index writes and
   index.update(summaries.map((item) => ({ ...item, busy: true })))
   await index.flush()
   expect((await stat(path)).mtimeMs).toBe(before)
+})
+
+it('writes the conversation index again after one write failed', async () => {
+  const home = await temp('ultimate-project-index-retry-')
+  const path = join(home, 'conversations.json')
+  await mkdir(path)
+  const index = conversationIndex(home)
+  index.update([{ id: 1 as ConversationId, cwd: '/a', busy: false }])
+  await expect(index.flush()).rejects.toThrow('conversations.json')
+  await rm(path, { recursive: true })
+  index.update([{ id: 2 as ConversationId, cwd: '/b', busy: false }])
+  await index.flush()
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual([{ id: 2, cwd: '/b' }])
 })
 
 it('leaves the project registration of a running owner alone when a second process is refused its home', async () => {

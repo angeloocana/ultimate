@@ -489,6 +489,15 @@ export default host => { host.resource('cleanup.process',()=>{
       'Harness is not open',
     )
   })
+  it('logs a failed request with its method and path, without its query, and still answers 500', async () => {
+    const { server } = await fixture()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const response = await fetch(`${server.url}/%E0%A4%A?token=secret`)
+    expect(response.status).toBe(500)
+    expect(await response.text()).toBe('Internal server error')
+    expect(error).toHaveBeenCalledWith('Request failed: GET /%E0%A4%A:', expect.any(URIError))
+    expect(JSON.stringify(error.mock.calls)).not.toContain('secret')
+  })
   it('does not inherit the supervisor public URL in an embedded server', async () => {
     vi.stubEnv('ULTIMATE_PUBLIC_URL', 'http://127.0.0.1:1')
     try {
