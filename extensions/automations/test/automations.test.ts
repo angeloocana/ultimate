@@ -1,5 +1,5 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
-import { link, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { awaitWithContext } from '@earendil-works/chord/context'
 import { join } from 'node:path'
@@ -588,6 +588,24 @@ it('refuses a create that loses the race to a malformed manifest, and keeps that
     f.action('create', { name: 'Broken', ask: 'Watch', scope: 'project' }, caller.id),
   ).rejects.toThrow('Automation broken already exists')
   expect(await readFile(path, 'utf8')).toBe('{')
+})
+
+it('removes the draft manifest when writing it fails', async () => {
+  const f = await fixture({ trusted: true })
+  const caller = await f.opened.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const dir = join(f.prepared.projectRoot, '.ultimate/automations/partial')
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(writeFile).mockImplementationOnce(async (file, data, options) => {
+    await actual.writeFile(file, data, options)
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  await expect(
+    f.action('create', { name: 'Partial', ask: 'Watch', scope: 'project' }, caller.id),
+  ).rejects.toThrow('ENOSPC')
+  expect(await readdir(dir)).toEqual([])
 })
 
 it('removes the prompt on an empty update only while subscribers remain', async () => {

@@ -219,14 +219,14 @@ function backend(host: ExtensionHost) {
       if (existingOrInvalidManifest === undefined) {
         await mkdir(projectDir(slug), { recursive: true })
         const exclusiveManifestDraft = `${path}.${process.pid}.${randomUUID()}`
-        await writeFile(
-          exclusiveManifestDraft,
-          `${JSON.stringify(committedManifest(committed), null, 2)}\n`,
-          {
-            flush: true,
-          },
-        )
         try {
+          await writeFile(
+            exclusiveManifestDraft,
+            `${JSON.stringify(committedManifest(committed), null, 2)}\n`,
+            {
+              flush: true,
+            },
+          )
           await link(exclusiveManifestDraft, path)
         } catch (error) {
           if (errnoCode(error) !== 'EEXIST') throw error

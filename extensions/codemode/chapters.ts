@@ -144,22 +144,59 @@ export function readChapterOffThread(
   args: unknown[],
   signal?: AbortSignal,
 ) {
-  const read = previousChapterRead.then(
-    () =>
-      new Promise<unknown>((resolve, reject) => {
-        signal?.throwIfAborted()
-        const worker = new Worker(new URL('./chapter-worker.ts', import.meta.url), {
+  if (signal?.aborted) return Promise.reject(signal.reason)
+  const result = Promise.withResolvers<unknown>()
+  let terminate: (() => void) | undefined
+  const onAbort = () => {
+    result.reject(signal!.reason)
+    terminate?.()
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+
+  const turn = previousChapterRead.then(async () => {
+    try {
+      if (signal?.aborted) return
+      let worker: Worker
+      try {
+        worker = new Worker(new URL('./chapter-worker.ts', import.meta.url), {
           workerData: { database, op, args },
         })
-        worker.once('message', resolve)
-        worker.once('error', reject)
-        worker.once('exit', (code) =>
-          reject(new Error(`Chapter read worker exited with code ${code} without an answer`)),
-        )
-      }),
-  )
-  previousChapterRead = settled(read)
-  return read
+      } catch (error) {
+        result.reject(error)
+        return
+      }
+      let stopping = false
+      const done = Promise.withResolvers<void>()
+      const finish = () => {
+        if (stopping) return
+        terminate = undefined
+        done.resolve()
+      }
+      terminate = () => {
+        if (stopping) return
+        stopping = true
+        done.resolve(settled(worker.terminate()))
+      }
+      worker.once('message', (value) => {
+        result.resolve(value)
+        finish()
+      })
+      worker.once('error', (error) => {
+        result.reject(error)
+        finish()
+      })
+      worker.once('exit', (code) => {
+        result.reject(new Error(`Chapter read worker exited with code ${code} without an answer`))
+        finish()
+      })
+      await done.promise
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      terminate = undefined
+    }
+  })
+  previousChapterRead = settled(turn)
+  return result.promise
 }
 
 export function readChapter(database: string, op: HistoryRead, args: unknown[]) {
