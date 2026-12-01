@@ -665,12 +665,10 @@ export async function createApi(
           const closing = new Set(closes as number[])
           const specs = opens
             .map((item: unknown) => {
-              if (typeof item !== 'object' || item === null || Array.isArray(item))
-                throw new HttpError(400, 'Invalid subscription')
-              const spec = item as Record<string, unknown>
-              if (!Number.isSafeInteger(spec.sub))
+              if (!isObject(item)) throw new HttpError(400, 'Invalid subscription')
+              if (!Number.isSafeInteger(item.sub))
                 throw new HttpError(400, 'Invalid subscription id')
-              return spec as Record<string, unknown> & { sub: number }
+              return item as Record<string, unknown> & { sub: number }
             })
             .filter(({ sub }) => !closing.has(sub))
           const run = connection.queue.then(async () => {
