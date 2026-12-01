@@ -238,4 +238,39 @@ describe('resuming a reload', () => {
     runInNewContext(paint, stale)
     expect(stale.body.children).toEqual([])
   })
+
+  it('starts without a saved place when ultimate.resume-place is corrupt', async () => {
+    const broken = page()
+    broken.items.set('ultimate.resume-place', '{corrupt')
+    vi.stubGlobal('document', broken.document)
+    vi.stubGlobal('sessionStorage', broken.sessionStorage)
+    vi.stubGlobal('addEventListener', broken.addEventListener)
+    const { takeFromLastPage } = await import('../../web/src/sdk/resume.ts')
+    expect(takeFromLastPage('draft')).toBeUndefined()
+    expect(broken.items.has('ultimate.resume-place')).toBe(false)
+  })
+
+  it('does not crash on pagehide while covering when stored cover is corrupt or storage is full', async () => {
+    const corrupt = page('{corrupt')
+    corrupt.body.append(Object.assign(new Element('DIV'), { id: 'resume' }))
+    vi.stubGlobal('document', corrupt.document)
+    vi.stubGlobal('sessionStorage', corrupt.sessionStorage)
+    vi.stubGlobal('addEventListener', corrupt.addEventListener)
+    await import('../../web/src/sdk/resume.ts')
+    expect(() => corrupt.listeners.get('pagehide')!()).not.toThrow()
+    expect(corrupt.items.has('ultimate.resume')).toBe(false)
+
+    vi.resetModules()
+    const full = page(JSON.stringify({ at: Date.now(), html: '<p>hi</p>', css: '' }))
+    full.body.append(Object.assign(new Element('DIV'), { id: 'resume' }))
+    full.sessionStorage.setItem = () => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    }
+    vi.stubGlobal('document', full.document)
+    vi.stubGlobal('sessionStorage', full.sessionStorage)
+    vi.stubGlobal('addEventListener', full.addEventListener)
+    await import('../../web/src/sdk/resume.ts')
+    expect(() => full.listeners.get('pagehide')!()).not.toThrow()
+    expect(full.items.has('ultimate.resume')).toBe(false)
+  })
 })

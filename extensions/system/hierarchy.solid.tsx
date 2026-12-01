@@ -2,6 +2,7 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn, useConversations } from '@/sdk/solid'
+import { meansNone } from '../../lib/errors.shared.ts'
 import {
   Guide,
   TREE_LEVEL_INDENT_PX,
@@ -22,6 +23,14 @@ function savedExpanded() {
     return new Set<number>(Array.isArray(stored) ? stored.filter(Number.isInteger) : [])
   } catch {
     return new Set<number>()
+  }
+}
+
+function saveExpanded(next: Set<number>) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...next].slice(-200)))
+  } catch (error) {
+    meansNone(error)
   }
 }
 
@@ -69,8 +78,8 @@ export function LaneTree(props: {
   const toggle = (parent: number) => {
     const next = new Set(expanded())
     if (!next.delete(parent)) next.add(parent)
-    localStorage.setItem(KEY, JSON.stringify([...next].slice(-200)))
     setExpanded(next)
+    saveExpanded(next)
   }
   const [hovered, setHovered] = createSignal<ConversationId>()
   const [picked, setPicked] = createSignal<ConversationId>()

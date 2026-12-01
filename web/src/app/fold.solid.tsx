@@ -19,8 +19,8 @@ export function useFold(card: () => string | number, always: () => boolean = () 
     folds,
     open,
     setOpen: (next: boolean) => {
-      writeFold(key(), next)
       setOpened({ key: key(), open: next })
+      writeFold(key(), next)
     },
   }
 }
