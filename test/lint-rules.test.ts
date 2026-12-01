@@ -90,6 +90,32 @@ it('rejects raw timers, as in the review surface polling the DOM for a diff line
   expect(f.reports[0]).toMatch(/guesses when something has happened.*lib\/timers\.shared\.ts/)
 })
 
+it('rejects raised test timeouts, as test/lander-trust.test.ts shipped one before 3facc805', async () => {
+  const { parseSync } = await import('vite-plus')
+  const run = (source: string) => {
+    const f = context()
+    const rule = ultimate.rules['no-test-timeout'].create(f.context)
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (!node || typeof node !== 'object') return
+      if ((node as { type?: string }).type === 'CallExpression') rule.CallExpression(node as never)
+      for (const value of Object.values(node)) visit(value)
+    }
+    visit(parseSync('example.test.ts', source).program)
+    return f.reports
+  }
+  const shipped = `it('reconfigures the lander when the project setup is chosen', async () => {
+    await server.close()
+  }, 60000)`
+  expect(run(shipped)).toEqual([
+    expect.stringMatching(/^A raised timeout hides a slow or flaky test/),
+  ])
+  expect(run("test.each([1])('x', fn, { timeout: 1 })")).toHaveLength(1)
+  expect(run("describe.skip('x', fn, 10)")).toHaveLength(1)
+  expect(run('vi.setConfig({ testTimeout: 1 })')).toHaveLength(1)
+  expect(run("it('x', fn); vi.setConfig({ sequence: {} }); other('x', fn, 60000)")).toEqual([])
+})
+
 it('rejects a commented replay: safe, as the restart tool declared it, and accepts the named spreads', async () => {
   const { parseSync } = await import('vite-plus')
   const run = (source: string) => {
