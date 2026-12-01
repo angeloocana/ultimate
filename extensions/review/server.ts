@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
@@ -22,8 +22,7 @@ const index = (host: ExtensionHost, ctx: Context) =>
 
 function conversationOf(value: unknown): ConversationId | undefined {
   if (value === undefined || value === null) return undefined
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new Error('conversation must be a conversation id')
+  if (!isPositiveSafeInteger(value)) throw new Error('conversation must be a conversation id')
   return parseConversationId(value)
 }
 

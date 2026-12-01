@@ -23,6 +23,7 @@ import { meansNone, settled } from '../../lib/errors.shared.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { isolatable } from '../../lib/git.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { writeJson } from '../../lib/json-file.ts'
 import { providerKeyStandsIn } from '../../lib/openai.ts'
 import { secretMetadata } from '../../lib/secrets.ts'
@@ -203,7 +204,7 @@ export const actions: Record<string, ExtensionAction> = {
       input !== null &&
       (typeof input !== 'object' ||
         Array.isArray(input) ||
-        (input.root !== undefined && (!Number.isSafeInteger(input.root) || input.root < 1)) ||
+        (input.root !== undefined && !isPositiveSafeInteger(input.root)) ||
         (input.instructions !== undefined && typeof input.instructions !== 'string'))
     )
       throw new Error('Expected root id and optional instructions')

@@ -1,4 +1,6 @@
+import type { JsonValue } from '@earendil-works/chord/json'
 import { createEffect } from 'solid-js'
+import { detachJson } from '../../lib/object.shared.ts'
 import { api, errorMessage, pageAgent, ROOT, useDocOf, usePageVisible } from '@/sdk/solid'
 import { AnswerAction, ClaimAction, PageAgentDoc } from './refs.ts'
 import type { PageAgentCall } from './refs.ts'
@@ -29,7 +31,7 @@ async function claimAndRun(call: PageAgentCall, visible: boolean) {
   await api.action(AnswerAction, {
     id: call.id,
     page: pageId,
-    result: JSON.parse(JSON.stringify(result ?? null)),
+    result: detachJson(result ?? null) as JsonValue,
   })
 }
 

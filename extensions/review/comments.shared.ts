@@ -1,5 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { plural } from '../../lib/format.shared.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 
 import { sha256 } from './sha256.shared.ts'
@@ -61,9 +62,6 @@ export function draftsKey(spec: string, conversation?: ConversationId) {
   return `drafts:${conversation ?? 'project'}:${name}`
 }
 
-const line = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-
 export function checkReview(input: unknown): ReviewComments {
   if (!isObject(input)) throw new Error('Expected { spec, comments, note? }')
   const { spec, comments, note } = input
@@ -80,7 +78,7 @@ export function checkReview(input: unknown): ReviewComments {
     const { file, side, start, end, excerpt, text } = comment
     if (typeof file !== 'string' || !file) throw new Error(`${at}.file must be a path`)
     if (side !== 'old' && side !== 'new') throw new Error(`${at}.side must be old or new`)
-    if (!line(start) || !line(end) || end < start)
+    if (!isPositiveSafeInteger(start) || !isPositiveSafeInteger(end) || end < start)
       throw new Error(`${at} needs line numbers with start ≤ end`)
     if (typeof text !== 'string' || !text.trim()) throw new Error(`${at}.text must not be empty`)
     if (text.length > limits.text)

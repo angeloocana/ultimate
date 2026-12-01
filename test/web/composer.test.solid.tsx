@@ -489,7 +489,7 @@ it('keeps a typed draft per conversation across a switch', async () => {
   )
 })
 
-it('moves the phone status into the status line when both mount together', async () => {
+it('moves the phone composer status into the status line and clips its overflow', async () => {
   await registry.setLoaders({
     '/extensions/state/web.solid.tsx': async () => ({
       default: { slots: { 'composer.status': () => <span data-status>ready</span> } },
@@ -504,9 +504,9 @@ it('moves the phone status into the status line when both mount together', async
   ))
   await settle()
   flush()
-  expect(container.querySelector('[data-ui="status-line"] [data-status]')?.textContent).toBe(
-    'ready',
-  )
+  const status = container.querySelector('[data-ui="status-line"] [data-status]')
+  expect(status?.textContent).toBe('ready')
+  expect(status?.parentElement?.classList.contains('overflow-hidden')).toBe(true)
   await registry.setLoaders({})
 })
 

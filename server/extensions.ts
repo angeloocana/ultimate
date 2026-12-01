@@ -19,6 +19,7 @@ import { projects } from './project.ts'
 import { discoveryRoots } from '../lib/project-paths.ts'
 import type { ProjectInfo } from './project.ts'
 import { extensionSettingsFiles } from '../lib/extension-settings.ts'
+import { isPositiveSafeInteger } from '../lib/ids.shared.ts'
 import { watchRoots } from './watch-roots.ts'
 import { actionExec } from './actions.ts'
 import type { ExtensionAction } from './actions.ts'
@@ -475,10 +476,7 @@ export async function loadExtensions(
     const table = actions.get(name)
     const fn = table && Object.hasOwn(table, action) ? table[action] : undefined
     if (!fn) throw new Error(actionError(name, action))
-    if (
-      conversationId !== undefined &&
-      (!Number.isSafeInteger(conversationId) || conversationId < 1)
-    )
+    if (conversationId !== undefined && !isPositiveSafeInteger(conversationId))
       throw new Error('Invalid conversationId')
     const call = { caller, callee: name, name: `${name}/${action}`, args, conversationId }
     const poll = pollActions.get(name)?.includes(action)

@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineDoc, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { SubmissionId } from '@earendil-works/pi-durable'
 import { implementAction } from '../../lib/actions.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { promptImages } from '../../lib/prompt-images.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { FollowUpsDoc, FollowUpStatusAction, SubmitFollowUpAction } from './refs.ts'
@@ -54,8 +55,7 @@ export const actions = {
   ),
   followUpStatus: implementAction(FollowUpStatusAction, async (args, { host, conversationId }) => {
     const id = (args as { submissionId?: unknown } | null)?.submissionId
-    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
-      throw new Error('Expected a submission id')
+    if (!isPositiveSafeInteger(id)) throw new Error('Expected a submission id')
     const submission = await host
       .harness()
       .commit((tx) => tx.submission(id as SubmissionId), BACKGROUND_CONTEXT)
