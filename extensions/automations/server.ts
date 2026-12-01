@@ -28,12 +28,13 @@ import { agentDefinitions } from '../../lib/agents.ts'
 import { validateName } from '../../lib/secrets.ts'
 import { groupAlive } from '../../lib/process-group.ts'
 import { writeJson } from '../../lib/json-file.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { AutomationsApi, Hold } from './api.ts'
-import { json, required } from './helpers.ts'
+import { required } from './helpers.ts'
 import {
   CreateAction,
   DeleteAction,
@@ -565,12 +566,12 @@ function backend(host: ExtensionHost) {
     prepared: Awaited<ReturnType<typeof prepare>>,
     caller?: ConversationId,
   ): Promise<Change> {
-    if (args.action === 'events') return { result: json(trigger.list()) }
+    if (args.action === 'events') return { result: detachJson(trigger.list()) }
     const state = await tx.doc(Automations)
     if (args.action === 'list') return changeScript(tx, args, prepared, caller)
     if (args.action === 'create' && args.key !== undefined) {
       const alreadyCreatedForKey = Object.values(state.automations).find((a) => a.key === args.key)
-      if (alreadyCreatedForKey) return { result: json(alreadyCreatedForKey) }
+      if (alreadyCreatedForKey) return { result: detachJson(alreadyCreatedForKey) }
       if (prepared.keyed)
         throw new Error(`The automation for key ${args.key} was deleted meanwhile; create it again`)
     }
@@ -732,7 +733,7 @@ function backend(host: ExtensionHost) {
         },
       )
     }
-    return { result: json(a), ...(abort ? { abort } : {}), ...(effect ? { effect } : {}) }
+    return { result: detachJson(a), ...(abort ? { abort } : {}), ...(effect ? { effect } : {}) }
   }
   async function apply(receipt: Partial<Change>) {
     if (receipt.abort) await host.harness().abortTask(receipt.abort, BACKGROUND_CONTEXT)
@@ -746,10 +747,13 @@ function backend(host: ExtensionHost) {
     const prepared = await prepare(args, caller)
     const receipt = await host
       .harness()
-      .commit(async (tx) => json(await change(tx, args, prepared, caller)), BACKGROUND_CONTEXT)
+      .commit(
+        async (tx) => detachJson(await change(tx, args, prepared, caller)),
+        BACKGROUND_CONTEXT,
+      )
     await apply(receipt)
     if (receipt.effect?.action === 'resume')
-      return json(await scripts.status(required(args.id, 'id')))
+      return detachJson(await scripts.status(required(args.id, 'id')))
     return receipt.result
   }
   async function eventActivationCursor(tx: Tx) {
@@ -868,13 +872,13 @@ export default function automations(host: ExtensionHost) {
     status: api.status,
     read: async (tx, id) => {
       const a = (await tx.doc(Automations)).automations[id]
-      return a && json(a)
+      return a && detachJson(a)
     },
     readByKey: async (tx, key) => {
       const keyed = Object.values((await tx.doc(Automations)).automations).find(
         (a) => a.key === key,
       )
-      return keyed && json(keyed)
+      return keyed && detachJson(keyed)
     },
     trigger: api.trigger.register,
     matched: api.trigger.matched,
@@ -981,15 +985,15 @@ export default function automations(host: ExtensionHost) {
           const caller = tool.conversationId
           let receipt = await tool.commit(
             async (tx) =>
-              json((await tx.doc(ReceiptsByToolCallId, tool.taskId))[tool.callId] ?? {}),
+              detachJson((await tx.doc(ReceiptsByToolCallId, tool.taskId))[tool.callId] ?? {}),
             context,
           )
           if (receipt.result === undefined) {
             const prepared = await api.prepare(args, caller)
             receipt = await tool.commit(async (tx) => {
               const saved = await tx.doc(ReceiptsByToolCallId, tool.taskId)
-              saved[tool.callId] ??= json(await api.change(tx, args, prepared, caller))
-              return json(saved[tool.callId])
+              saved[tool.callId] ??= detachJson(await api.change(tx, args, prepared, caller))
+              return detachJson(saved[tool.callId])
             }, context)
           }
           await api.apply(receipt)

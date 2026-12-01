@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { rebuiltOnOpen, meansNone, settled } from '../../lib/errors.shared.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import {
   chapterFiles,
   chapterName,
@@ -78,7 +79,6 @@ const SCRIPT_ERROR = 'Script error:'
 const LINE_CHARS = 200
 const HANDOFF_CHARS = 12_000
 
-const detachOverlay = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const text = (value: unknown, name: string, max: number) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} must be nonempty text`)
   if (value.trim().length > max) throw new Error(`${name} must be at most ${max} characters`)
@@ -250,13 +250,13 @@ async function fallAsleep(host: ExtensionHost, input: { name?: unknown }) {
     if (chapters.chapters.some((item) => item.name === chapter))
       throw new Error(`Chapter ${chapter} already exists; use switch instead`)
     doc.sleep = { chapter, phase: 'seeding', at: Date.now() }
-    return { prepared: detachOverlay(doc.prepared), name: chapter }
+    return { prepared: detachJson(doc.prepared), name: chapter }
   }, context)
   const progress = (change: Partial<Sleep>) =>
     host.harness().commit(async (tx) => {
       const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
       doc.sleep = { ...doc.sleep!, ...change, at: Date.now() }
-      return detachOverlay(doc.sleep)
+      return detachJson(doc.sleep)
     }, context)
   try {
     const seed = await buildSeed(host, prepared)
@@ -327,7 +327,7 @@ export const actions = {
     const agent = by.source === 'agent'
     await host.harness().commit(async (tx) => {
       const doc = await tx.doc(Next, ROOT_CONVERSATION_ID)
-      const ask = doc.ask ? detachOverlay(doc.ask) : undefined
+      const ask = doc.ask ? detachJson(doc.ask) : undefined
       delete doc.ask
       const data: RequestedEntry = {
         ...(ask ? { automation: ask.automation } : {}),
@@ -425,7 +425,7 @@ export const actions = {
           ],
         },
       })
-      return detachOverlay(doc.prepared)
+      return detachJson(doc.prepared)
     }, context)
     host.harness().resume()
     return prepared

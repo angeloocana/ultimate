@@ -38,6 +38,7 @@ import {
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
 import { shortTitle } from '../../lib/title.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { apiSource, apiSummaries } from '../../lib/api-files.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -368,7 +369,7 @@ function helpers(host: ExtensionHost): Helper[] {
 }
 
 const asJson = (value: unknown) =>
-  value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as JsonValue)
+  value === undefined ? undefined : (detachJson(value) as JsonValue)
 
 export const actions = {
   async read(input: JsonValue, { host, signal }: ActionContext) {

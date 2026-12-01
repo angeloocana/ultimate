@@ -15,6 +15,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { settledSubmission, submitAndSleep } from '../../lib/settled.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { existsSync } from 'node:fs'
 import { onCommit } from '../../lib/commits.ts'
 import { readFile } from 'node:fs/promises'
@@ -578,8 +579,7 @@ export const actions = {
     >
     if (typeof name !== 'string') throw new Error('name is required')
     if (scope !== 'user' && scope !== 'project') throw new Error('scope must be user or project')
-    if (!frontmatter || typeof frontmatter !== 'object' || Array.isArray(frontmatter))
-      throw new Error('frontmatter must be an object')
+    if (!isObject(frontmatter)) throw new Error('frontmatter must be an object')
     if (typeof instructions !== 'string') throw new Error('instructions must be a string')
     const {
       description,

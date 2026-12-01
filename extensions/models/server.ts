@@ -32,6 +32,7 @@ import { DEFAULT_FAMILY } from '../../lib/families.shared.ts'
 import { familiesView, saveFamilies, setDefault } from './families.ts'
 import { checkLogin, fallback, loginChecks as newLoginChecks } from './fallback.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 type MutableJson<T> = T extends readonly (infer U)[]
@@ -104,8 +105,7 @@ const invalidateLoginHealthBestEffort = async (host: ActionContext['host'], prov
 export const actions = {
   families: implementAction(FamiliesAction, (_args, { host }) => familiesView(host)),
   saveFamilies: implementAction(SaveFamiliesAction, (args, { host }) => {
-    if (!args || typeof args !== 'object' || Array.isArray(args))
-      throw new Error('Expected families')
+    if (!isObject(args)) throw new Error('Expected families')
     return saveFamilies(host, args as SaveFamilies)
   }),
   setFamily: implementAction(SetFamilyAction, async (args, { host, conversationId }) => {

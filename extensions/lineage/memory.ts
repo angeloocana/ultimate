@@ -1,5 +1,6 @@
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { isObject } from '../../lib/object.shared.ts'
 import { Memory, Roots } from './api.ts'
 import type { MemoryItem } from './refs.ts'
 
@@ -34,8 +35,8 @@ function parseOp(value: unknown, index: number): MemoryOp {
   const fail = (why: string): never => {
     throw new Error(`Op ${index + 1}: ${why}`)
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('expected an object')
-  const { op, slug, kind, line, body, source } = value as Record<string, unknown>
+  if (!isObject(value)) return fail('expected an object')
+  const { op, slug, kind, line, body, source } = value
   if (op !== 'add' && op !== 'update' && op !== 'delete')
     return fail('op must be add, update or delete')
   if (typeof slug !== 'string' || !MEMORY_SLUG.test(slug))

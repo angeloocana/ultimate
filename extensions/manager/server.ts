@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { contractOutline } from '../../lib/api-files.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import {
   extensionLists,
   toggleExtension,
@@ -24,16 +25,14 @@ export const userActions = ['decide', 'setExtension', 'adoptProjectSetup']
 
 export const actions: Record<string, ExtensionAction> = {
   decide: implementAction(DecideAction, async (args, { host }) => {
-    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.local !== 'boolean')
+    if (!isObject(args) || typeof args.local !== 'boolean')
       throw new Error('local must be a boolean')
     await host.setProjectDecision(args.local)
     return { project: await host.projectSetup() }
   }),
   setExtension: implementAction(SetExtensionAction, async (args, { host }) => {
     if (
-      !args ||
-      typeof args !== 'object' ||
-      Array.isArray(args) ||
+      !isObject(args) ||
       typeof args.name !== 'string' ||
       !args.name.trim() ||
       typeof args.enabled !== 'boolean' ||

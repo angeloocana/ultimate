@@ -16,6 +16,7 @@ import { agentDefinitions } from '../../lib/agents.ts'
 import { chapterScriptsRoot } from '../../lib/chapters.ts'
 import { isMissing, settled } from '../../lib/errors.shared.ts'
 import { writeTextAtomically } from '../../lib/json-file.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import type { AgentDefinition } from '../../lib/agents.ts'
 import {
   closeOutput,
@@ -29,7 +30,7 @@ import { readSecret, validateName } from '../../lib/secrets.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
-import { json, required } from './helpers.ts'
+import { required } from './helpers.ts'
 import { Done, Escalated, Exited, Started } from './refs.ts'
 import { describeSchedule } from './schedule.ts'
 import type { Automations as Ledger } from './server.ts'
@@ -436,7 +437,7 @@ export function supervisor(
     await tx.createTask(
       Deliver,
       {
-        sub: json(sub),
+        sub: detachJson(sub),
         event,
         kind,
         text,
@@ -791,7 +792,7 @@ export function supervisor(
   async function status(id: string): Promise<AutomationListItem> {
     if (!validId(id).startsWith('A')) await discover()
     const sub = await snapshot(id)
-    return { ...json(sub), alive: groupAlive(sub.script?.pid) }
+    return { ...detachJson(sub), alive: groupAlive(sub.script?.pid) }
   }
   const close = async () => {
     reloadStableProcessState.closing = true

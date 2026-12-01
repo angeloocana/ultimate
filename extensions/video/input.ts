@@ -1,5 +1,6 @@
 import { basename, extname } from 'node:path'
 import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import { MAX_CHUNK_BYTES, MAX_UPLOAD_BYTES } from './limits.shared.ts'
 import type { AskArgs, Video } from './refs.ts'
 
@@ -26,9 +27,8 @@ export function idOf(id: unknown) {
 }
 
 export function fields(args: unknown): Record<string, unknown> {
-  if (!args || typeof args !== 'object' || Array.isArray(args))
-    throw new Error('Expected video arguments as an object')
-  return args as Record<string, unknown>
+  if (!isObject(args)) throw new Error('Expected video arguments as an object')
+  return args
 }
 
 export function nameOf(name: unknown) {

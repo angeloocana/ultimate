@@ -9,4 +9,6 @@ export function parseJson(text: string): unknown {
   }
 }
 
+export const detachJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
 export const stringOrEmpty = (value: unknown) => (typeof value === 'string' ? value : '')

@@ -46,7 +46,7 @@ import { conversationIndex } from './project.ts'
 import { shortTitle } from '../lib/title.ts'
 import { batch, every } from '../lib/timers.shared.ts'
 import { HttpError } from '../lib/http-error.ts'
-import { isObject } from '../lib/object.shared.ts'
+import { detachJson, isObject } from '../lib/object.shared.ts'
 import { promptImages } from '../lib/prompt-images.ts'
 
 export class Events {
@@ -109,7 +109,6 @@ const actionPath = /^\/api\/extensions\/([^/]+)\/actions\/([^/]+)$/
 const subscriptionPath = /^\/api\/events\/([0-9a-f-]+)$/
 const presencePath = /^\/api\/events\/([0-9a-f-]+)\/presence$/
 const maxResentSummaryTitleCharacters = 200
-const asSent = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue
 const taskGraphBroadcastIntervalMs = 100
 const liveViewMinimumEntries = 150
 const minReadEveryMs = 250
@@ -294,12 +293,15 @@ export async function createApi(
   )
   latestCommitGraph.tasks ??= graph.value
   const tasks = () => latestCommitGraph.tasks!
-  let sentTasks = asSent(tasks()) as unknown as TaskGraph
+  let sentTasks = detachJson(tasks())
   let closed = false
   let summaries: ConversationSummary[] = []
   const projectIndex = conversationIndex(host.home)
   function publishSummaries(next: ConversationSummary[]) {
-    const ops = diffRevisions(asSent(summaries), asSent(next))
+    const ops = diffRevisions(
+      detachJson(summaries) as unknown as JsonValue,
+      detachJson(next) as unknown as JsonValue,
+    )
     if (!ops.length) return
     summaries = next
     projectIndex.update(summaries)
@@ -362,7 +364,7 @@ export async function createApi(
     publishSummaries(summariesIncludingConcurrentUpdates)
   }
   const scheduleGraph = batch(taskGraphBroadcastIntervalMs, () => {
-    const next = asSent(tasks()) as unknown as TaskGraph
+    const next = detachJson(tasks())
     const ops = diffRevisions(sentTasks as unknown as JsonValue, next as unknown as JsonValue)
     if (ops.length) {
       sentTasks = next

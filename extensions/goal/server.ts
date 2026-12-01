@@ -13,6 +13,7 @@ import {
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction } from '../../lib/actions.ts'
 import { imagesOf, latestImagesEntry } from '../../lib/entries.shared.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { AutomationsApi } from '../automations/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -35,8 +36,6 @@ export const Goals = defineDoc<{ next: number; goals: Goal[] }>({
   initial: () => ({ next: 1, goals: [] }),
 })
 export const docs = [Goals]
-
-const detachGoal = (goal: Goal) => JSON.parse(JSON.stringify(goal)) as Goal
 
 const ultimateOf = async (tx: Tx) => (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate
 
@@ -74,7 +73,7 @@ export async function end(tx: Tx, ending: Ending) {
   const goal = await openGoal(tx)
   if (!goal) throw new Error('No goal is open')
   goal.ended = ending
-  return detachGoal(goal)
+  return detachJson(goal)
 }
 
 const status = (criterion: Criterion) =>
@@ -259,7 +258,7 @@ export const actions = {
       const goal = await start(tx, field(args, 'text'), Date.now(), field(args, 'proposal'))
       await goalNotice(host, tx, 'goal.started', goal)
       await enqueueReminderSync(host, tx, goal.id)
-      return detachGoal(goal)
+      return detachJson(goal)
     }, context),
   ),
   end: implementAction(EndAction, (_args, { host }) =>

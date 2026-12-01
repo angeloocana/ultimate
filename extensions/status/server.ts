@@ -4,6 +4,7 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
+import { isObject } from '../../lib/object.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { HealthApi } from '../health/api.ts'
@@ -26,8 +27,8 @@ async function projectProgress(host: ExtensionHost, signal: AbortSignal) {
     )
       continue
     const value = await host.invoke(extension.name, 'projectProgress', {}, signal).catch(meansNone)
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
-    const { label, index, total } = value as Record<string, unknown>
+    if (!isObject(value)) continue
+    const { label, index, total } = value
     if (
       typeof label === 'string' &&
       label.trim() &&

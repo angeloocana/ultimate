@@ -5,6 +5,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { chapterScriptsRoot } from '../../lib/chapters.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
 import { openQuestion } from '../../lib/message-state.shared.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import type { MemoryItem } from '../lineage/refs.ts'
 import { TodosApi } from '../todos/api.ts'
@@ -52,7 +53,6 @@ const builtInOf = (item: Automation | undefined) =>
     : null
 
 const prototypeFreeMemoryIndex = () => Object.create(null) as Record<string, MemoryItem>
-const detachTransactionOverlays = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promise<Seed> {
   const signal = new AbortController().signal
   const automations = (await host.invoke('automations', 'list', null, signal)) as Automation[]
@@ -146,7 +146,7 @@ export async function buildSeed(host: ExtensionHost, prepared: Prepared): Promis
         ...(model ? { model } : {}),
         ...(thinking ? { thinking } : {}),
       }))
-    return detachTransactionOverlays({
+    return detachJson({
       from: { name: host.chapter.name, number: host.chapter.number },
       learned: prepared.learned,
       memories,

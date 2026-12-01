@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { useProjectSetup } from './project-setup.ts'
 import { isMissing } from './errors.shared.ts'
+import { isObject } from './object.shared.ts'
 
 export function extensionSettingsFiles(projectRoot: string, userHome = homedir()) {
   return [join(userHome, '.ultimate/settings.json'), join(projectRoot, '.ultimate/settings.json')]
@@ -23,22 +24,17 @@ export async function extensionSettings(projectRoot: string, userHome?: string) 
     let content: string | null = null
     try {
       content = await readFile(path, 'utf8')
-      const settings = JSON.parse(content)
-      if (!settings || typeof settings !== 'object' || Array.isArray(settings))
-        throw new Error('Settings must be a JSON object')
-      if (
-        settings.extensions !== undefined &&
-        (!settings.extensions ||
-          typeof settings.extensions !== 'object' ||
-          Array.isArray(settings.extensions))
-      )
+      const settings: unknown = JSON.parse(content)
+      if (!isObject(settings)) throw new Error('Settings must be a JSON object')
+      const extensions = settings.extensions
+      if (extensions !== undefined && !isObject(extensions))
         throw new Error('extensions must be an object')
       const layer = new Map<string, boolean>()
       for (const [key, enabled] of [
         ['enable', true],
         ['disable', false],
       ] as const) {
-        const names = settings.extensions?.[key]
+        const names = extensions?.[key]
         if (names === undefined) continue
         if (!Array.isArray(names) || names.some((name) => typeof name !== 'string'))
           throw new Error(`extensions.${key} must be an array of names`)
