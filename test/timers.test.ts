@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { batch, deadline, debounce, every, nextTurn, pace, within } from '../lib/timers.shared.ts'
 
@@ -64,6 +65,18 @@ it('settles within its deadline, rejects after it and clears it on abort', async
   expect(vi.getTimerCount()).toBe(0)
   vi.advanceTimersByTime(100)
   await expect(Promise.race([dropped, Promise.resolve('pending')])).resolves.toBe('pending')
+  const aborted = new AbortController()
+  aborted.abort()
+  const alreadyDropped = within(100, new Promise(() => {}), () => new Error('late'), aborted.signal)
+  expect(vi.getTimerCount()).toBe(0)
+  expect(getEventListeners(aborted.signal, 'abort')).toHaveLength(0)
+  vi.advanceTimersByTime(100)
+  await expect(Promise.race([alreadyDropped, Promise.resolve('pending')])).resolves.toBe('pending')
+  const reused = new AbortController()
+  await expect(
+    within(100, Promise.resolve(2), () => new Error('late'), reused.signal),
+  ).resolves.toBe(2)
+  expect(getEventListeners(reused.signal, 'abort')).toHaveLength(0)
 })
 
 it('paces after its delay, rejects on abort and refuses an aborted signal', async () => {
