@@ -2,7 +2,7 @@ import { Pause } from '@lucide/solid'
 import { createMemo, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
-import { useProvided, cn, ParkedRuns, ROOT, useDocOf, useTasks } from '@/sdk/solid'
+import { useProvided, cn, ParkedRuns, ROOT, useDocOf, useSurface, useTasks } from '@/sdk/solid'
 import { OverviewDoc } from '../conversations/refs.ts'
 import { AgentMark, ConversationPhase } from '../conversations/ui.solid.tsx'
 import { MessagesDoc } from '../messages/refs.ts'
@@ -19,7 +19,7 @@ import {
 } from '../messages/ui.solid.tsx'
 import { StandingDoc } from '../subagents/refs.ts'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
-import { shell, useShownId, useSurface } from './state.solid.tsx'
+import { shell, useShownId } from './state.solid.tsx'
 
 export const workingWord = (phase?: { word: string; waiting: boolean }) =>
   phase && !phase.waiting ? phase.word : 'working'

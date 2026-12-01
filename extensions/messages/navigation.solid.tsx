@@ -10,7 +10,7 @@ import {
   useDocOf,
   useEvent,
   useReady,
-  useStore,
+  useSurface,
 } from '@/sdk/solid'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { callerOf } from './caller.shared.ts'
@@ -33,7 +33,7 @@ function fromAddress(): Target | undefined {
 
 export function MessageNavigation() {
   const current = useConversation()
-  const surface = useStore((state) => state.ui.surface?.id ?? 'agent')
+  const surface = useSurface()
   const log = useDocOf(() => ROOT, MessagesDoc)
   const ready = useReady()
   const [target, setTarget] = createSignal<Target>()

@@ -13,7 +13,7 @@ import {
   cn,
   openPanel,
   usePanels,
-  useStore,
+  useSurface,
   useViewport,
   ContributedIcon,
 } from '@/sdk/solid'
@@ -25,7 +25,7 @@ const action =
 
 export function PanelActions() {
   const { open, active, tabs } = usePanels()
-  const surface = useStore((state) => state.ui.surface?.id ?? 'agent')
+  const surface = useSurface()
   const viewport = useViewport()
   const quick = createMemo(() => tabs().filter((panel) => quickPanels.includes(panel.id)))
   const more = createMemo(() => tabs().filter((panel) => !quickPanels.includes(panel.id)))

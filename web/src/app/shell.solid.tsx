@@ -33,13 +33,13 @@ import {
   useExtensions,
   usePanels,
   useRegionOpen,
-  useStore,
+  useSurface,
   useUiState,
   useViewport,
 } from '../sdk/hooks.ts'
 import { actions, layout, shellKeys } from '../sdk/actions.ts'
 import { Contribution, ContributedIcon, Slot } from '../sdk/contribution.solid.tsx'
-import { HOME, slotItems } from '../sdk/registry.ts'
+import { slotItems } from '../sdk/registry.ts'
 import type { PanelItem } from '../sdk/registry.ts'
 
 import { Composer } from './composer.solid.tsx'
@@ -534,7 +534,7 @@ const DOCK_WIDTH = 416
 export function Dock(props: { title?: string; side?: 'left' | 'right'; children?: JSX.Element }) {
   const title = () => props.title ?? 'conversation'
   const side = () => props.side ?? 'right'
-  const surface = useStore((state) => state.ui.surface?.id ?? HOME)
+  const surface = useSurface()
   const [stored, setStored] = useUiState<{ open?: boolean; width?: number }>(
     () => `${shellKeys.dock}.${surface()}.${side()}`,
     { open: true, width: DOCK_WIDTH },

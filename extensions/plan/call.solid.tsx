@@ -9,7 +9,7 @@ import {
 } from '@/components/ai/tool.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { useToolDuration, useConversationId, useDoc, type SolidToolProps } from '@/sdk/solid'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { parseJson } from '../../lib/object.shared.ts'
 import { LiteralPlanText, Tag } from './body.solid.tsx'
 import { PlanDoc } from './refs.ts'
 import { TaskChip, useOpenTask, useTaskOf } from './ui.solid.tsx'
@@ -79,15 +79,11 @@ export function PlanCall(props: SolidToolProps) {
   const args = () => call().args
   const action = () => text(args().action)
   const duration = useToolDuration(call)
-  const result = createMemo(() => {
-    if (call().status !== 'done') return undefined
-    try {
-      return JSON.parse(call().output) as { key?: string; epics?: unknown } | null
-    } catch (error) {
-      meansNone(error)
-      return undefined
-    }
-  })
+  const result = createMemo(() =>
+    call().status === 'done'
+      ? (parseJson(call().output) as { key?: string; epics?: unknown } | null | undefined)
+      : undefined,
+  )
   const key = () =>
     text(args().key) ||
     (result()?.epics ? 'ledger' : result()?.key) ||

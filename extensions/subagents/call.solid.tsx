@@ -26,6 +26,7 @@ import {
   type SolidToolProps,
 } from '@/sdk/solid'
 import { parseConversationId } from '../../lib/ids.shared.ts'
+import { parseJson } from '../../lib/object.shared.ts'
 import { ConversationTaskChip } from '../conversations/ui.solid.tsx'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
 import type { LandResult } from '../workspaces/types.ts'
@@ -229,18 +230,10 @@ export function SubagentCall(props: SolidToolProps) {
   )
 }
 
-function parseOutput(output: string): unknown {
-  try {
-    return JSON.parse(output) as unknown
-  } catch {
-    return undefined
-  }
-}
-
 type ChangedFile = { path: string; added?: number; removed?: number }
 
 function Landed(props: { output: string }) {
-  const result = createMemo(() => parseOutput(props.output) as LandResult | undefined)
+  const result = createMemo(() => parseJson(props.output) as LandResult | undefined)
   const commits = () => result()?.commits ?? []
   const files = (): ChangedFile[] =>
     result()?.files ?? result()?.paths?.map((path) => ({ path })) ?? []
@@ -331,7 +324,7 @@ type Child = { conversationId: ConversationId; agent: string; background: boolea
 
 function ChildList(props: { output: string }) {
   const rows = createMemo(() => {
-    const output = parseOutput(props.output)
+    const output = parseJson(props.output)
     return Array.isArray(output) ? (output as Child[]) : undefined
   })
   return (

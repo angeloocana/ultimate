@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/collapsible.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { useToolDuration, cn, shortenPath, useSystem, type SolidToolProps } from '@/sdk/solid'
+import { parseJson } from '../../lib/object.shared.ts'
 import { usePreviewTarget } from './link.solid.tsx'
 import { label } from './links.web.ts'
 
@@ -23,14 +24,6 @@ interface Instance {
   url: string
   home: string
   pid: number
-}
-
-function result(output: string): unknown {
-  try {
-    return JSON.parse(output)
-  } catch {
-    return undefined
-  }
 }
 
 function Card(props: { instance: Instance; status: string; call: string }) {
@@ -142,7 +135,7 @@ export function InstanceCall(props: SolidToolProps) {
   const id = () => (typeof props.call.args.id === 'string' ? props.call.args.id : undefined)
   const done = () => props.call.status === 'done'
   const failed = () => props.call.status === 'error'
-  const value = createMemo(() => (done() ? result(props.call.output) : undefined))
+  const value = createMemo(() => (done() ? parseJson(props.call.output) : undefined))
   const started = () => {
     const instance = value()
     return action() === 'start' && instance && typeof instance === 'object' && 'url' in instance

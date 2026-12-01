@@ -15,6 +15,7 @@ import {
   prettyName,
   shortenPath,
   useRegionOpen,
+  useSurface,
   useSystem,
   useViewport,
 } from '@/sdk/solid'
@@ -23,7 +24,7 @@ import type { GithubRepo } from '../workspaces/refs.ts'
 import { useProjectRepo } from '../workspaces/ui.solid.tsx'
 import { ProjectSwitch, RowEnd } from './points.web.ts'
 import { useMemorySummary } from './root.solid.tsx'
-import { shell, useSidebarState, useSurface } from './state.solid.tsx'
+import { shell, useSidebarState } from './state.solid.tsx'
 import { ProjectSwatch, RepoLabel } from './ui.solid.tsx'
 
 function Repo(props: { repo: GithubRepo }) {

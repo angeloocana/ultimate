@@ -8,6 +8,7 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { type ToolCallView, useToolDuration, cn, ROOT, useDocOf } from '@/sdk/solid'
+import { parseJson } from '../../lib/object.shared.ts'
 import { Subject } from './landing.solid.tsx'
 import { Elapsed, OutcomeBody, short, Steps } from './log-parts.solid.tsx'
 import { WorkspacesDoc } from './refs.ts'
@@ -38,14 +39,6 @@ function useSubmission(id: () => string | undefined) {
     const outcome = index.results[submission]
     return outcome && { ...outcome, outcome }
   })
-}
-
-function submissionResult(output: string): SubmitResult | undefined {
-  try {
-    return JSON.parse(output) as SubmitResult
-  } catch {
-    return undefined
-  }
 }
 
 function StatusChip(props: { state: Submission }) {
@@ -92,7 +85,7 @@ export function WorkspaceCall(props: { call: ToolCallView }) {
   const action = () => (typeof props.call.args.action === 'string' ? props.call.args.action : '')
   const submitted = createMemo(() =>
     action() === 'submit' && props.call.status === 'done'
-      ? submissionResult(props.call.output)
+      ? (parseJson(props.call.output) as SubmitResult | undefined)
       : undefined,
   )
   const state = useSubmission(() => submitted()?.id)

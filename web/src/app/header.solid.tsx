@@ -24,6 +24,7 @@ import {
   useExtensions,
   useRegionOpen,
   useStore,
+  useSurface,
   useSystem,
   useViewport,
 } from '../sdk/hooks.ts'
@@ -31,7 +32,7 @@ import type { ConversationSummary } from '../../../shared/protocol.ts'
 import { actions, layout } from '../sdk/actions.ts'
 import { ContributedIcon, Slot, useProvided } from '../sdk/contribution.solid.tsx'
 import { useExternal } from '../sdk/page.ts'
-import { HOME, panelItems, slotItems, surfaceItems } from '../sdk/registry.ts'
+import { panelItems, slotItems, surfaceItems } from '../sdk/registry.ts'
 import { ContributionError } from './contribution-error.solid.tsx'
 import { Shortcut } from './palette.solid.tsx'
 import { projectTitle } from './project.ts'
@@ -220,7 +221,7 @@ const barButton =
 
 function CurrentSurfaceIcon() {
   const extensions = useExtensions()
-  const shown = useStore((state) => state.ui.surface?.id ?? HOME)
+  const shown = useSurface()
   const current = () => surfaceItems(extensions()).find((surface) => surface.id === shown())
   return (
     <Show when={current()?.icon}>{(icon) => <ContributedIcon class="size-4" icon={icon()} />}</Show>

@@ -11,6 +11,7 @@ import {
   useDocOf,
   useNow,
   useStore,
+  useSurface,
   useTasks,
   useUiState,
   useAllProvided,
@@ -48,7 +49,6 @@ const emptyWorkspaces: WorkspaceIndex = {
 export const useSidebarState = <T extends JsonValue>(key: string, initial: T) =>
   useUiState<T>(`ext.conversations.${key}`, initial)
 
-export const useSurface = () => useStore((state) => state.ui.surface?.id ?? 'agent')
 export const useShownId = () => useStore((state) => state.view?.conversation.id ?? state.requested)
 
 export const shell = {

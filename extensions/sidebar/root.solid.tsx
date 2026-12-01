@@ -15,6 +15,7 @@ import {
   useAction,
   useDocOf,
   useEvents,
+  useSurface,
 } from '@/sdk/solid'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { Committed } from '../coding-tools/refs.ts'
@@ -38,7 +39,7 @@ import type { FoldLine } from './fold.web.ts'
 import { PreviewUp, RowEnd, UnderRow } from './points.web.ts'
 import { ChildRow, EpicLine, RenameField, RowMenu, useRename } from './rows.solid.tsx'
 import { Section } from './section.solid.tsx'
-import { shell, useData, useSidebarState, useSurface } from './state.solid.tsx'
+import { shell, useData, useSidebarState } from './state.solid.tsx'
 import type { SidebarConversation } from './state.solid.tsx'
 import { SummaryHistory } from './summaries.solid.tsx'
 import { workOf } from './work.web.ts'
