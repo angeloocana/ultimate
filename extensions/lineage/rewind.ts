@@ -49,6 +49,8 @@ type Facts = {
 
 type FactsAtContextRevision = { revision: EntryId | null; facts: Facts }
 
+class CommitPathsUnavailable extends Error {}
+
 const EVENTS_PER_PAGE = 5000
 
 const SUMMARY_SYSTEM =
@@ -220,7 +222,7 @@ async function checkoutAndTreeFactsAfterEntry(
   const paths = edited.inside
   if (top)
     for (const { data } of after) {
-      const commitPathsOrEmpty = await git(
+      const commitPaths = await git(
         top,
         'diff-tree',
         '-r',
@@ -229,8 +231,13 @@ async function checkoutAndTreeFactsAfterEntry(
         '--root',
         '--diff-merges=first-parent',
         data.sha,
-      ).catch(() => '')
-      for (const path of rows(commitPathsOrEmpty)) paths.add(path)
+      ).catch((error: unknown) => {
+        throw new CommitPathsUnavailable(
+          `Could not read files changed by commit ${data.sha.slice(0, 7)}. Check the repository and try again.`,
+          { cause: error },
+        )
+      })
+      for (const path of rows(commitPaths)) paths.add(path)
     }
   const files = [
     ...(top ? await fileStates(top, paths, checkoutTipAtRewindPoint) : []),
@@ -470,10 +477,15 @@ export const rewindActions = {
     if (refused) return { ...empty, refused }
     const { plan } = await contextViewsAndRevision(host, id, at, context)
     if (!plan.edits.length) return { ...empty, refused: nothing }
-    return {
-      ...(await checkoutAndTreeFactsAfterEntry(host, id, at, context)),
-      steps: plan.steps,
-      summaryModel,
+    try {
+      return {
+        ...(await checkoutAndTreeFactsAfterEntry(host, id, at, context)),
+        steps: plan.steps,
+        summaryModel,
+      }
+    } catch (error) {
+      if (!(error instanceof CommitPathsUnavailable)) throw error
+      return { ...empty, refused: error.message }
     }
   }),
   rewind: implementAction(RewindAction, async (args, { host }) => {

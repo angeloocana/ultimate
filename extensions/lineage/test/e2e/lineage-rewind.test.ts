@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -116,6 +116,26 @@ it('lists what the set-aside path touched, counted against the entry, and leaves
   expect(git(f.repo, 'rev-parse', 'HEAD')).toBe(late)
   expect(git(f.repo, 'status', '--porcelain')).toBe(status)
   expect(await readFile(join(f.repo, 'base.ts'), 'utf8')).toBe('written\n')
+})
+
+it('refuses to go back if a later commit has been pruned', async () => {
+  const f = await fixture(true)
+  await f.ask('one')
+  const at = await f.tail()
+  const late = await f.commit('late.ts', 'late\n', 'late')
+  await f.recorded(late, 'late')
+  git(f.repo, 'reset', '--hard', 'HEAD^')
+  await unlink(join(f.repo, '.git', 'objects', late.slice(0, 2), late.slice(2)))
+  await f.ask('two')
+  const before = await f.conversation.context(context)
+
+  const args = { conversation: f.conversation.id, at }
+  const preview = await f.call('rewindPreview', args)
+  const reason = `Could not read files changed by commit ${late.slice(0, 7)}. Check the repository and try again.`
+  expect(preview.data.result?.refused).toBe(reason)
+  const rewind = await f.call('rewind', args)
+  expect(rewind.data.error).toBe(reason)
+  expect((await f.conversation.context(context)).messages).toEqual(before.messages)
 })
 
 it('lists the files the path wrote in a repository without a commit', async () => {
