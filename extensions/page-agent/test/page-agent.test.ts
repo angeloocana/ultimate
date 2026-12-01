@@ -1,25 +1,43 @@
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { Message } from '@earendil-works/pi-ai'
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 import { Calls } from '../server.ts'
 
 let ultimateRoot: string
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
+const roots: string[] = []
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-page-agent-source-'), ['page-agent'])
+})
+afterAll(async () => {
+  await removeTemp(ultimateRoot)
 })
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => server.close()))
+  const closing = servers.splice(0)
+  const taken = roots.splice(0)
+  await Promise.all(closing.map((server) => server.close()))
+  for (const root of taken) await removeTemp(root)
 })
 
 async function fixture() {
-  const home = await temp('ultimate-page-agent-')
-  const server = await fauxServer({ ultimateRoot, home, userHome: home })
+  const root = await temp('ultimate-page-agent-')
+  roots.push(root)
+  const projectRoot = join(root, 'project')
+  await mkdir(projectRoot)
+  const server = await fauxServer({
+    ultimateRoot,
+    projectRoot,
+    userHome: join(root, 'home'),
+    home: join(root, 'state'),
+  })
   servers.push(server)
   const requests: Message[][] = []
   const route: FauxResponseFactory = (transcript) => {

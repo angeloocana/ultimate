@@ -5,8 +5,8 @@ import { crc32, deflateSync } from 'node:zlib'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
-import { createRegistry, Harness, MemoryStorage } from '@earendil-works/pi-durable'
-import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import { createRegistry, Harness, LiveDoc, MemoryStorage } from '@earendil-works/pi-durable'
+import type { ConversationDocToken, ToolExecutionApi } from '@earendil-works/pi-durable'
 import { createModels } from '@earendil-works/pi-ai/models'
 import {
   fauxAssistantMessage,
@@ -14,9 +14,11 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
 import { afterEach, expect, it, vi } from 'vitest'
-import codingTools from '../server.ts'
+import codingTools, { actions, docs } from '../server.ts'
+import { CancelledDoc } from '../refs.ts'
 import { logTail } from '../background.ts'
 import { skillHints } from '../skill-hints.ts'
+import type { ActionContext } from '../../../server/actions.ts'
 import { context } from '../../../server/harness.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { projectSkills } from '../../../server/skills.ts'
@@ -233,4 +235,33 @@ it('keeps the end of one long last line when the tail read starts mid-file', asy
   expect(tail).toHaveLength(4000)
   expect(tail.endsWith('end')).toBe(true)
   await rm(directory, { recursive: true })
+})
+
+it('prunes cancel marks of finished bash calls when cancelling a running one', async () => {
+  const cancelledDoc = docs.find(
+    (doc) => doc.definition.kind === CancelledDoc.kind,
+  ) as ConversationDocToken<{ calls: Record<string, number> }>
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models: createModels(), registry: createRegistry() },
+    context,
+  )
+  try {
+    const root = await harness.root(context)
+    await harness.commit(async (tx) => {
+      const live = await tx.doc(LiveDoc, root.id)
+      live.tools = [{ callId: 'running-call', name: 'bash', status: 'running' }]
+      ;(await tx.doc(cancelledDoc, root.id)).calls['finished-call'] = 1
+    }, context)
+    const host = { ...inertHost, harness: () => harness }
+    await actions.cancel({ callId: 'running-call' }, {
+      host,
+      conversationId: root.id,
+    } as unknown as ActionContext)
+    const calls = (await harness.snapshot(cancelledDoc, root.id, context))?.calls
+    expect(calls?.['finished-call']).toBeUndefined()
+    expect(calls?.['running-call']).toEqual(expect.any(Number))
+  } finally {
+    await harness.close(context)
+  }
 })
