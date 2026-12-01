@@ -1,4 +1,6 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import {
   fauxAssistantMessage,
@@ -1048,4 +1050,74 @@ it('copies the retired codemode store once per conversation without overwriting 
   expect(await server.harness.snapshot(CodemodeStoreDoc, server.root.id, context)).toEqual({
     values: { a: null },
   })
+})
+
+it('keeps ultimate helper summary records in memory, so a replayed script does not persist them across a restart', async () => {
+  const { server, options } = await fixture()
+  let attempts = 0
+  const firstAttempt = Promise.withResolvers<void>()
+  const remote = createHttpServer((_request, response) => {
+    attempts++
+    if (attempts === 1) {
+      firstAttempt.resolve()
+      return
+    }
+    response
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ result: [] }))
+  })
+  await new Promise<void>((done) => remote.listen(0, '127.0.0.1', done))
+  try {
+    const stubHome = join(options.userHome, '.ultimate/projects/stub')
+    await mkdir(stubHome, { recursive: true })
+    await writeFile(
+      join(stubHome, 'ultimate.lock'),
+      JSON.stringify({ pid: process.pid, port: (remote.address() as AddressInfo).port }),
+    )
+    server.host.faux!.setResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall('codemode', {
+            code: `const listed = await ultimate.conversations(); const remoteEntries = await ultimate.entries(1, { project: 'stub' }); return { listed: listed.length, remote: remoteEntries.length };`,
+          }),
+        ],
+        { stopReason: 'toolUse' },
+      ),
+      fauxAssistantMessage('Complete'),
+    ])
+    await server.root.submit({ type: 'input', content: 'replay helper summary' }, context)
+    await firstAttempt.promise
+    await server.vite.watcher.close()
+    await server.close()
+    servers.splice(servers.indexOf(server), 1)
+
+    const reopened = await createServer(options)
+    servers.push(reopened)
+    await reopened.harness.waitForIdle(context)
+
+    const view = await reopened.root.context(context)
+    const call = view.entries.findLast((entry) => entry.kind === 'pi.tool-result')!
+    const toolResult = call.model?.[0]
+    expect(toolResult).toMatchObject({ role: 'toolResult', isError: false })
+    const callId = toolResult?.role === 'toolResult' ? toolResult.toolCallId : ''
+    expect(JSON.stringify(toolResult)).toContain('\\"remote\\":0')
+    expect(await reopened.harness.snapshot(SummaryDoc, reopened.root.id, context)).toEqual({
+      calls: { [callId]: { line: 'Ran a script' } },
+    })
+    const summaryTasks = await reopened.harness.commit(async (tx) => {
+      const found: unknown[] = []
+      let cursor
+      do {
+        const page = await tx.scanTasks({}, 256, cursor)
+        for (const task of page.items) if (task.kind === 'codemode.summary') found.push(task.input)
+        cursor = page.next
+      } while (cursor)
+      return found
+    }, context)
+    expect(summaryTasks).toEqual([])
+    expect(attempts).toBe(2)
+  } finally {
+    remote.closeAllConnections()
+    await new Promise<void>((done) => remote.close(() => done()))
+  }
 })
