@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createRealtimeVoice } from '../openai-voice.ts'
 import { until } from '../../../test/helpers.ts'
 
@@ -42,9 +42,12 @@ function fakeRealtime({ closeLate = false } = {}) {
     for (const listener of sockets[at].listeners.get('message') ?? [])
       listener({ data: JSON.stringify(data) })
   }
+  const raw = (data: string, at = sockets.length - 1) => {
+    for (const listener of sockets[at].listeners.get('message') ?? []) listener({ data })
+  }
   const creates = (at = sockets.length - 1) =>
     sockets[at].sent.filter((item) => item.type === 'response.create')
-  return { voice, sockets, event, creates }
+  return { voice, sockets, event, raw, creates }
 }
 
 const audio = (bytes: number[]) => Buffer.from(bytes).toString('base64')
@@ -143,4 +146,22 @@ it('a request aborted while the socket connects stops waiting at once', async ()
   const waiting = voice.speak('sk', 'Hi.', 'cedar', aborting.signal)
   aborting.abort(new Error('deadline'))
   await expect(waiting).rejects.toThrow('deadline')
+})
+
+it('skips an unreadable message and keeps reading', async () => {
+  const { voice, event, raw, creates } = fakeRealtime()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const speaking = voice.speak('sk', 'Hi.', 'cedar', new AbortController().signal)
+  await until(() => creates().length === 1)
+  event({
+    type: 'response.created',
+    response: { id: 'r1', metadata: creates()[0].response!.metadata },
+  })
+  raw('{')
+  raw('null')
+  event({ type: 'response.output_audio.delta', response_id: 'r1', delta: audio([7]) })
+  event({ type: 'response.done', response: { id: 'r1', status: 'completed' } })
+  expect(await speaking).toEqual(Buffer.from([7]))
+  expect(warn).toHaveBeenCalledTimes(2)
+  warn.mockRestore()
 })
