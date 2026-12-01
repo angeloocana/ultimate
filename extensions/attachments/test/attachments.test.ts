@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { KEPT_MS } from '../limits.shared.ts'
 import { actions, sweep } from '../server.ts'
@@ -25,6 +25,16 @@ it('stores an uploaded file under the home by its bare name and returns its path
   expect(dirname(dirname(path))).toBe(join(ctx.host.home, 'attachments'))
   expect(path.endsWith('/report.pdf')).toBe(true)
   expect(await readFile(path, 'utf8')).toBe('%PDF-1.7 report')
+})
+
+it.each([
+  ['a'.repeat(199) + '🙂.txt', 'a'.repeat(199) + '🙂'],
+  ['🙂'.repeat(70) + '.txt', '🙂'.repeat(63)],
+])('returns a usable path for a long Unicode name', async (name, expected) => {
+  const { path } = await actions.upload({ name, data: 'YQ==' }, await context())
+  expect(basename(path)).toBe(expected)
+  expect(await readdir(dirname(path))).toEqual([basename(path)])
+  expect(await readFile(path, 'utf8')).toBe('a')
 })
 
 it('refuses a file over 8 MB', async () => {
