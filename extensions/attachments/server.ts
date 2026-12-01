@@ -12,7 +12,16 @@ function safeName(name: string) {
   const cleaned = basename(name.replaceAll('\\', '/'))
     .replace(/(?![\u0080-\u009f])[\p{Cc}`]/gu, '')
     .trim()
-  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned.slice(0, 200) : 'file'
+  if (!cleaned || cleaned === '.' || cleaned === '..') return 'file'
+  let prefix = ''
+  let bytes = 0
+  for (const char of cleaned) {
+    if (prefix.length >= 200) break
+    bytes += Buffer.byteLength(char)
+    if (bytes > 255) break
+    prefix += char
+  }
+  return prefix.toWellFormed()
 }
 
 export async function sweep(home: string, now = Date.now()) {

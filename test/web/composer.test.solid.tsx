@@ -311,6 +311,56 @@ it('shows a draft another tab changed while the composer was away, and sends tha
   expect(submits().map((post) => post.body)).toEqual([{ text: 'from the other tab', images: [] }])
 })
 
+it('keeps the composer and its attachments usable when draft text storage is blocked', async () => {
+  const id = 24
+  const key = `ultimate.draft.${id}`
+  const file = {
+    id: 'pdf',
+    name: 'report.pdf',
+    path: '/report.pdf',
+    size: '1 KB',
+    mimeType: 'application/pdf',
+  }
+  const storage = localStorage
+  storage.setItem(`${key}.files`, JSON.stringify([file]))
+  const denied = new DOMException('Storage is blocked', 'SecurityError')
+  let readBlocked = true
+  vi.stubGlobal('localStorage', {
+    getItem(name: string) {
+      if (readBlocked && name === key) throw denied
+      return storage.getItem(name)
+    },
+    setItem: storage.setItem.bind(storage),
+    removeItem(name: string) {
+      if (name === key) throw denied
+      storage.removeItem(name)
+    },
+  })
+  await show(id)
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const send = { ref: `Send prompt to conversation #${id}`, action: 'press' }
+  await act([{ ref: `Prompt for conversation #${id}`, action: 'setValue', args: ['hello'] }])
+
+  harness.failSubmit = true
+  await act([send])
+  expect(editor.value).toBe('hello')
+  expect(getDraft(id).get()).toMatchObject({ files: [file], error: 'model offline' })
+
+  readBlocked = false
+  harness.failSubmit = false
+  await act([send])
+  expect(submits().at(-1)).toMatchObject({
+    body: { text: 'hello\n\nAttached file: `report.pdf` (1 KB, application/pdf) at `/report.pdf`' },
+    source: 'agent',
+  })
+  expect(editor.value).toBe('')
+  expect(getDraft(id).get().files).toEqual([])
+  expect(storage.getItem(`${key}.files`)).toBeNull()
+})
+
 it('leaves no live editor when a composer wrapper replaces the composer', async () => {
   await registry.setLoaders({
     '/extensions/dock/web.solid.tsx': async () => ({
