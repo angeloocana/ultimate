@@ -3,6 +3,7 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import type { ChannelListener } from 'node:diagnostics_channel'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { within } from '../../lib/timers.shared.ts'
+import { isObject, parseJson } from '../../lib/object.shared.ts'
 import type { OpenAiVoice } from './refs.ts'
 
 const MODEL = 'gpt-realtime-2.1-mini'
@@ -142,7 +143,12 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
     )
     socket.addEventListener('close', () => forget(new Error('The OpenAI voice disconnected')))
     socket.addEventListener('message', (message) => {
-      const event = JSON.parse(String(message.data)) as RealtimeEvent
+      const parsed = parseJson(String(message.data))
+      if (!isObject(parsed) || typeof parsed.type !== 'string') {
+        console.warn('Read aloud: skipped an unreadable OpenAI voice message', message.data)
+        return
+      }
+      const event = parsed as RealtimeEvent
       if (event.type === 'response.created' && event.response) {
         const tag = event.response.metadata?.tag
         const pending = tag === undefined ? undefined : waiting.get(tag)

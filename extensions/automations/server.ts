@@ -28,7 +28,7 @@ import { agentDefinitions } from '../../lib/agents.ts'
 import { validateName } from '../../lib/secrets.ts'
 import { groupAlive } from '../../lib/process-group.ts'
 import { writeJson } from '../../lib/json-file.ts'
-import { detachJson } from '../../lib/object.shared.ts'
+import { detachJson, parseJson } from '../../lib/object.shared.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
@@ -202,19 +202,15 @@ function backend(host: ExtensionHost) {
         to: args.to ?? '@ultimate',
       }
       const path = join(projectDir(slug), MANIFEST)
-      const existingOrInvalidManifest = await readFile(path, 'utf8').then(
-        (text) => {
-          try {
-            return manifest(JSON.parse(text)) ?? null
-          } catch {
-            return null
-          }
-        },
-        (error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT') throw error
-          return undefined
-        },
-      )
+      const readExistingOrInvalidManifest = () =>
+        readFile(path, 'utf8').then(
+          (text) => manifest(parseJson(text)) ?? null,
+          (error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error
+            return undefined
+          },
+        )
+      const existingOrInvalidManifest = await readExistingOrInvalidManifest()
       const taken = () => new Error(`Automation ${slug} already exists; pass another slug`)
       const manifestConflict =
         existingOrInvalidManifest !== undefined &&
@@ -234,7 +230,7 @@ function backend(host: ExtensionHost) {
           await link(exclusiveManifestDraft, path)
         } catch (error) {
           if (errnoCode(error) !== 'EEXIST') throw error
-          const found = manifest(JSON.parse(await readFile(path, 'utf8')))
+          const found = await readExistingOrInvalidManifest()
           if (JSON.stringify(found) !== JSON.stringify(committed)) throw taken()
         } finally {
           await rm(exclusiveManifestDraft, { force: true })
