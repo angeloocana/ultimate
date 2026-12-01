@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { defineDoc, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { SubmissionId } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { promptImages } from '../../lib/prompt-images.ts'
 import { UserInputEvent } from '../../shared/events.ts'
@@ -25,7 +25,7 @@ export const actions = {
   submitFollowUp: implementAction(
     SubmitFollowUpAction,
     async (args, { host, conversationId, device }) => {
-      const { item, text, images } = (args ?? {}) as Record<string, unknown>
+      const { item, text, images } = unwrap(args)
       if (typeof item !== 'string' || item.length > 120 || !/^[\w-]+:[\w.-]+$/.test(item))
         throw new Error('Expected an Inbox item key')
       if (typeof text !== 'string') throw new Error('Expected text')
@@ -54,7 +54,7 @@ export const actions = {
     },
   ),
   followUpStatus: implementAction(FollowUpStatusAction, async (args, { host, conversationId }) => {
-    const id = (args as { submissionId?: unknown } | null)?.submissionId
+    const id = unwrap(args).submissionId
     if (!isPositiveSafeInteger(id)) throw new Error('Expected a submission id')
     const submission = await host
       .harness()

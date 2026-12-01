@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '../../../lib/format.shared.ts'
 import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { JsonObject, TaskGraph, ConversationId } from '@earendil-works/pi-durable'
 import { applyImmutable } from '@earendil-works/chord/delta'
@@ -85,8 +86,7 @@ const ROOT = parseConversationId(1)
 const EVENT_SOURCE_CLOSED_NO_RETRY = 2
 const SILENT_STREAM_IS_DEAD_MS = HEARTBEAT_MS * 2 + 5_000
 const STREAM_GONE_RECONNECT_RESUBSCRIBES = 410
-const utf8Bytes = new TextEncoder()
-const jsonBytes = (value: unknown) => utf8Bytes.encode(JSON.stringify(value)).byteLength
+const jsonBytes = (value: unknown) => utf8ByteLength(JSON.stringify(value))
 const EMPTY_BATCH_BYTES = jsonBytes({ subscribe: [], unsubscribe: [] })
 const names = [
   'stream',

@@ -11,6 +11,7 @@ import {
 } from '@/components/ai/tool.solid.tsx'
 import { languageFromPath } from '@/components/markdown/highlight.ts'
 import { useToolDuration, formatBytes, plural, type SolidToolProps } from '@/sdk/solid'
+import { utf8ByteLength } from '../../lib/format.shared.ts'
 import { stringOrEmpty } from '../../lib/object.shared.ts'
 import { CodeBlock } from './code.solid.tsx'
 import { Diff } from './diff.solid.tsx'
@@ -123,9 +124,7 @@ export function Write(props: SolidToolProps) {
   const duration = useToolDuration(() => props.call)
   const failed = () => props.call.status === 'error'
   const streaming = () => props.call.status === 'streaming'
-  const size = createMemo(() =>
-    streaming() ? '' : ` · ${formatBytes(new TextEncoder().encode(content()).length)}`,
-  )
+  const size = createMemo(() => (streaming() ? '' : ` · ${formatBytes(utf8ByteLength(content()))}`))
   return (
     <Tool>
       <ToolHeader

@@ -21,6 +21,7 @@ import {
   writingAs,
   type Point,
 } from '@/sdk/solid'
+import { utf8ByteLength } from '../../lib/format.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 import { MessagesDoc } from '../messages/refs.ts'
@@ -249,8 +250,7 @@ function AnswerCard(props: CardProps & { id: number }) {
     advance?.()
     setHeldDraft({ drafts: drafts(), note: note() })
     const answer = { answers, ...(extra ? { note: extra } : {}) }
-    const outlivesPage =
-      new TextEncoder().encode(JSON.stringify(answer)).byteLength <= KEEPALIVE_BYTES
+    const outlivesPage = utf8ByteLength(JSON.stringify(answer)) <= KEEPALIVE_BYTES
     const fire = () => {
       waiting = undefined
       setPhase('sending')

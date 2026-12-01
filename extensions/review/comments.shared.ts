@@ -1,5 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { plural } from '../../lib/format.shared.ts'
+import { plural, utf8ByteLength } from '../../lib/format.shared.ts'
 import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 
@@ -20,11 +20,10 @@ export const limits = {
   drafts: DRAFTS_BUDGET_BYTES,
 } as const
 
-const bytes = (text: string) => new TextEncoder().encode(text).length
-
 export function fitsDraftBudget(next: unknown, before: unknown) {
-  const size = bytes(JSON.stringify(next))
-  const withinBudgetOrNotGrowing = size <= limits.drafts || size <= bytes(JSON.stringify(before))
+  const size = utf8ByteLength(JSON.stringify(next))
+  const withinBudgetOrNotGrowing =
+    size <= limits.drafts || size <= utf8ByteLength(JSON.stringify(before))
   return withinBudgetOrNotGrowing
 }
 
@@ -32,13 +31,13 @@ export function excerptOf(lines: readonly string[]) {
   const kept: string[] = []
   let size = 0
   for (const line of lines.slice(0, limits.excerptLines)) {
-    const next = size + (kept.length ? 1 : 0) + bytes(line)
+    const next = size + (kept.length ? 1 : 0) + utf8ByteLength(line)
     if (next > limits.excerptBytes) {
       if (kept.length) break
       let cut = ''
       let used = 0
       for (const char of line) {
-        used += bytes(char)
+        used += utf8ByteLength(char)
         if (used > limits.excerptBytes) break
         cut += char
       }
@@ -86,7 +85,7 @@ export function checkReview(input: unknown): ReviewComments {
     if (typeof excerpt !== 'string') throw new Error(`${at}.excerpt must be text`)
     if (excerpt.split('\n').length > limits.excerptLines)
       throw new Error(`${at}.excerpt is longer than ${limits.excerptLines} lines`)
-    if (bytes(excerpt) > limits.excerptBytes)
+    if (utf8ByteLength(excerpt) > limits.excerptBytes)
       throw new Error(`${at}.excerpt is larger than ${limits.excerptBytes / 1024} KB`)
     return { file, side, start, end, excerpt, text }
   })

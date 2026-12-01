@@ -41,3 +41,9 @@ export function formatAgo(at: number, now = Date.now(), { ago = false } = {}): s
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
+
+const utf8Encoder = new TextEncoder()
+
+export function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength
+}

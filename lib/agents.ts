@@ -16,6 +16,7 @@ import { familiesPath, readFamilies } from './families-settings.ts'
 import { projectDecision, readDecision, useProjectSetup } from './project-setup.ts'
 import { discoverExtensions } from './discovery.ts'
 import { isMissing } from './errors.shared.ts'
+import { isObject } from './object.shared.ts'
 import { fileMemo } from './memo.ts'
 import type { FileMemoState } from './memo.ts'
 import type { ExtensionHost } from '../server/extensions.ts'
@@ -396,7 +397,7 @@ export function parseOverlay(text: string, path: string, modelRuntime: ModelRunt
 
 const isOverlay = (text: string) => {
   const { frontmatter } = parseFrontmatter(text)
-  return typeof frontmatter === 'object' && !Array.isArray(frontmatter) && 'addTools' in frontmatter
+  return isObject(frontmatter) && 'addTools' in frontmatter
 }
 
 function readDefinition(text: string, path: string, modelRuntime: ModelRuntime): AgentDefinition {

@@ -1,6 +1,7 @@
 import { arr, int, obj, opt, str, unknown } from '@earendil-works/pi-schema'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { parseJson } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { parallelRequest, ParallelApiError } from './client.ts'
 import type {
@@ -132,11 +133,8 @@ export default function parallel(host: ExtensionHost) {
         prepareArguments(args) {
           const input = args as { url: unknown; objective?: string }
           if (typeof input?.url === 'string' && input.url.trim().startsWith('[')) {
-            try {
-              return { ...input, url: JSON.parse(input.url) }
-            } catch {
-              return input
-            }
+            const url = parseJson(input.url)
+            if (url !== undefined) return { ...input, url }
           }
           return input
         },

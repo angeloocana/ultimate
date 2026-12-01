@@ -287,7 +287,7 @@ export const pollActions = ['list', 'pin']
 
 export const actions = {
   list: implementAction(ListAction, (args, { host, signal }) =>
-    list(host, signal, (args as { local?: unknown } | null)?.local === true),
+    list(host, signal, unwrap(args).local === true),
   ),
   pin: implementAction(PinAction, async (args, { host }) => {
     const pinned = unwrap(args).pinned
