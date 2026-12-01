@@ -1,4 +1,6 @@
 import { parseConversationId } from '../../../lib/ids.shared.ts'
+import { isObject, parseJson } from '../../../lib/object.shared.ts'
+import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ActionError, actionMessage, createApi } from './api.ts'
 import { createReads } from './reads.ts'
@@ -33,14 +35,14 @@ function writeConversation(id: ConversationId, replace: boolean) {
 
 export const store = createStore({
   ui: {
-    theme: localStorage.getItem('ultimate.theme') === 'light' ? 'light' : 'dark',
+    theme: readStored('localStorage', 'ultimate.theme') === 'light' ? 'light' : 'dark',
   },
   onFallback: () => {
     replaceSelection = true
     uiState.delete('shell.conversation')
   },
 })
-const driven = sessionStorage.getItem('ultimate.driven') === '1'
+const driven = readStored('sessionStorage', 'ultimate.driven') === '1'
 if (driven) agentsPage()
 
 export const api = createApi(store)
@@ -49,7 +51,7 @@ export const reads = createReads(api, store)
 
 const { shares: followsSharedUiState, ...tabOnly } = tabWrites({
   driven,
-  detached: sessionStorage.getItem('ultimate.detached') === '1',
+  detached: readStored('sessionStorage', 'ultimate.detached') === '1',
   webdriver: navigator.webdriver,
 })
 
@@ -103,10 +105,20 @@ export function holdReload() {
 
 const switchKey = 'ultimate.web-switch'
 export const switched = ((): { at: number; changed: string[] } | undefined => {
-  const stored = sessionStorage.getItem(switchKey)
-  sessionStorage.removeItem(switchKey)
-  const value = stored ? (JSON.parse(stored) as { at: number; changed: string[] }) : undefined
-  return value && Date.now() - value.at < 30000 ? value : undefined
+  const stored = readStored('sessionStorage', switchKey)
+  if (stored === undefined) return undefined
+  dropStored('sessionStorage', switchKey)
+  const value = parseJson(stored)
+  if (!isObject(value)) return undefined
+  const { at, changed } = value
+  if (
+    typeof at === 'number' &&
+    Date.now() - at < 30000 &&
+    Array.isArray(changed) &&
+    changed.every((file): file is string => typeof file === 'string')
+  )
+    return { at, changed }
+  return undefined
 })()
 
 let uiStateServerProcess: string | undefined
@@ -130,7 +142,8 @@ store.subscribe(() => {
 
   if (!switching && system?.web.id && bundle && system.web.id !== bundle) {
     switching = true
-    sessionStorage.setItem(
+    writeStored(
+      'sessionStorage',
       switchKey,
       JSON.stringify({ at: Date.now(), changed: system.web.changed }),
     )
@@ -164,7 +177,7 @@ store.subscribe(() => {
     replaceSelection = false
   }
 
-  localStorage.setItem('ultimate.theme', ui.theme)
+  writeStored('localStorage', 'ultimate.theme', ui.theme)
   document.documentElement.classList.toggle('dark', ui.theme === 'dark')
 
   document

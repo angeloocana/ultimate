@@ -1,8 +1,6 @@
 import { createEffect } from 'solid-js'
 import { shortenPath, useAgent, useStore } from '@/sdk/solid'
 
-export const text = (value: unknown) => (typeof value === 'string' ? value : '')
-
 export function usePath(path: () => string) {
   const agent = useAgent()
   const defaultCwd = useStore((state) => state.system?.execution.defaultCwd)

@@ -34,3 +34,19 @@ it('keeps a draft’s attached files only until reload when the browser storage 
   full = false
   expect(storedFiles('ultimate.draft.8')).toEqual([])
 })
+
+it.each(['{', 'null', '[null]'])(
+  'clears corrupt draft attachments (%s) without losing the draft text',
+  (record) => {
+    const key = 'ultimate.draft.9'
+    stored.set(key, 'draft text')
+    stored.set(`${key}.images`, record)
+    stored.set(`${key}.files`, record)
+
+    expect(storedImages(key)).toEqual([])
+    expect(storedFiles(key)).toEqual([])
+    expect(stored.get(key)).toBe('draft text')
+    expect(stored.has(`${key}.images`)).toBe(false)
+    expect(stored.has(`${key}.files`)).toBe(false)
+  },
+)

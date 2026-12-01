@@ -1,36 +1,46 @@
+import { isObject, parseJson } from '../../../lib/object.shared.ts'
+import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import { attached } from './attachments.ts'
 import type { DraftFile, PastedImage } from './attachments.ts'
 
 const maxStoredImageChars = 2_000_000
 
+function storedAttachments<T>(name: string, valid: (value: unknown) => value is T): T[] {
+  const stored = readStored('localStorage', name)
+  if (stored === undefined) return []
+  const value = parseJson(stored)
+  if (Array.isArray(value) && value.every(valid)) return value
+  dropStored('localStorage', name)
+  return []
+}
+
 export function storedImages(key: string): PastedImage[] {
-  const stored = localStorage.getItem(`${key}.images`)
-  return stored ? (JSON.parse(stored) as PastedImage[]) : []
+  return storedAttachments(
+    `${key}.images`,
+    (value): value is PastedImage =>
+      isObject(value) && typeof value.data === 'string' && typeof value.mimeType === 'string',
+  )
 }
 
 export function storedFiles(key: string): DraftFile[] {
-  const stored = localStorage.getItem(`${key}.files`)
-  return stored ? (JSON.parse(stored) as DraftFile[]) : []
+  return storedAttachments(
+    `${key}.files`,
+    (value): value is DraftFile =>
+      isObject(value) &&
+      ['id', 'name', 'size', 'mimeType', 'path'].every((field) => typeof value[field] === 'string'),
+  )
 }
 
-function keepOnlyUntilReloadWhenStorageIsFull(name: string, value: unknown[]) {
-  try {
-    localStorage.setItem(name, JSON.stringify(value))
-  } catch {
-    localStorage.removeItem(name)
-  }
+function storeAttachments(name: string, value: unknown[]) {
+  if (!value.length || !writeStored('localStorage', name, JSON.stringify(value)))
+    dropStored('localStorage', name)
 }
 
 export function storeFiles(key: string, files: DraftFile[]) {
-  const completedUploads = files.filter(attached)
-  if (completedUploads.length)
-    keepOnlyUntilReloadWhenStorageIsFull(`${key}.files`, completedUploads)
-  else localStorage.removeItem(`${key}.files`)
+  storeAttachments(`${key}.files`, files.filter(attached))
 }
 
 export function storeImages(key: string, images: PastedImage[]) {
-  const name = `${key}.images`
   const base64Chars = images.reduce((total, image) => total + image.data.length, 0)
-  if (images.length === 0 || base64Chars > maxStoredImageChars) localStorage.removeItem(name)
-  else keepOnlyUntilReloadWhenStorageIsFull(name, images)
+  storeAttachments(`${key}.images`, base64Chars > maxStoredImageChars ? [] : images)
 }

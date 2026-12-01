@@ -10,9 +10,9 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { useToolDuration, cn, plural, type SolidToolProps, type ToolCallView } from '@/sdk/solid'
+import { stringOrEmpty } from '../../lib/object.shared.ts'
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '')
-const target = (call: ToolCallView) => text(call.args.url) || 'this UI'
+const target = (call: ToolCallView) => stringOrEmpty(call.args.url) || 'this UI'
 
 function parse(output: string) {
   const lines = output.split('\n').filter(Boolean)
@@ -95,7 +95,7 @@ export function Screenshot(props: SolidToolProps) {
           <>
             <ErrorCount errors={parsed().errors} />
             <span>
-              {text(props.call.args.selector) ||
+              {stringOrEmpty(props.call.args.selector) ||
                 (props.call.args.fullPage === true ? 'full page' : `${width()}×${height()}`)}
             </span>
             <Show when={duration()}>

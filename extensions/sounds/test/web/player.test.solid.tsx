@@ -78,6 +78,7 @@ afterEach(() => {
   store.stop()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   localStorage.clear()
   sessionStorage.clear()
 })
@@ -116,6 +117,22 @@ it('plays the question cue once when @ultimate asks the user something new', asy
   flush()
   await tick()
   expect(harness.played).toEqual(['input'])
+})
+
+it.each(['corrupt', 'full'])('plays new cues when the claim store is %s', async (storage) => {
+  const key = 'ultimate.sounds.played'
+  if (storage === 'corrupt') localStorage.setItem(key, '{')
+  uiState.receive({})
+  const board = await openQuestions()
+  if (storage === 'full')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+  board([question])
+  flush()
+  await tick()
+  expect(harness.played).toEqual(['input'])
+  expect(localStorage.getItem(key)).toBe(storage === 'corrupt' ? '["message:3"]' : null)
 })
 
 it('asks for the selected narrator voice before the composer checks for a key', async ({

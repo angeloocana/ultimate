@@ -1,0 +1,28 @@
+import { meansNone } from './errors.shared.ts'
+
+type Store = 'localStorage' | 'sessionStorage'
+
+export function readStored(store: Store, key: string): string | undefined {
+  try {
+    return globalThis[store].getItem(key) ?? undefined
+  } catch (error) {
+    return meansNone(error)
+  }
+}
+
+export function writeStored(store: Store, key: string, value: string): boolean {
+  try {
+    globalThis[store].setItem(key, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function dropStored(store: Store, key: string): void {
+  try {
+    globalThis[store].removeItem(key)
+  } catch (error) {
+    meansNone(error)
+  }
+}

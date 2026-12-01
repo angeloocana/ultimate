@@ -1,4 +1,4 @@
-import { meansNone } from '../../../lib/errors.shared.ts'
+import { dropStored } from '../../../lib/storage.web.ts'
 import { debounce, deadline } from '../../../lib/timers.shared.ts'
 import { capturePlace, restorePlace } from './resume-place.ts'
 import type { Place } from './resume-place.ts'
@@ -22,14 +22,6 @@ export const firstRender = new Promise<void>((resolve) => {
 export const resumed = previousPageCover !== null
 export const covered = () => covering
 
-function dropStored(name: string) {
-  try {
-    sessionStorage.removeItem(name)
-  } catch (error) {
-    meansNone(error)
-  }
-}
-
 let previousPlace = ((): Place | undefined => {
   try {
     const stored = JSON.parse(sessionStorage.getItem(placeKey) ?? 'null') as
@@ -39,7 +31,7 @@ let previousPlace = ((): Place | undefined => {
       ? stored
       : undefined
   } catch {
-    dropStored(placeKey)
+    dropStored('sessionStorage', placeKey)
     return undefined
   }
 })()
@@ -69,9 +61,9 @@ function keepPlace() {
   try {
     const place = placeForNextPage()
     if (place) sessionStorage.setItem(placeKey, JSON.stringify({ ...place, at: Date.now() }))
-    else dropStored(placeKey)
+    else dropStored('sessionStorage', placeKey)
   } catch {
-    dropStored(placeKey)
+    dropStored('sessionStorage', placeKey)
   }
 }
 
@@ -107,12 +99,12 @@ function captureForNextPage() {
       if (stored)
         sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(stored), at: Date.now() }))
     } catch {
-      dropStored(key)
+      dropStored('sessionStorage', key)
     }
     return
   }
   if (!appHasRendered) {
-    dropStored(key)
+    dropStored('sessionStorage', key)
     return
   }
   const view = document.createElement('div')
@@ -136,7 +128,7 @@ function captureForNextPage() {
   try {
     sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), html, css }))
   } catch {
-    dropStored(key)
+    dropStored('sessionStorage', key)
   }
 }
 
@@ -144,7 +136,7 @@ function uncover() {
   if (!previousPageCover || !covering) return
   takeTypedUnderCover()
   covering = false
-  dropStored(key)
+  dropStored('sessionStorage', key)
   if (document.hidden) previousPageCover.remove()
   else
     void previousPageCover
@@ -174,7 +166,7 @@ export function rendered() {
     cancelCap()
     const place = previousPlace
     previousPlace = undefined
-    dropStored(placeKey)
+    dropStored('sessionStorage', placeKey)
     const typed = takeTypedUnderCover()
     if (place) restorePlace(place, typed)
     uncover()
