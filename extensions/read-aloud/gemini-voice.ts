@@ -1,3 +1,4 @@
+import { isObject, parseJson } from '../../lib/object.shared.ts'
 import type { GeminiVoice } from './refs.ts'
 
 const MODEL = 'gemini-3.8-flash-tts'
@@ -5,6 +6,17 @@ const URL = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 const STYLE = 'natural, calm and conversational, like reading a message to a colleague'
 
 type Interaction = { steps?: { content?: { type?: string; data?: string }[] }[] }
+
+function errorReason(body: string) {
+  const parsed = parseJson(body)
+  if (isObject(parsed)) {
+    const error = parsed.error
+    if (isObject(error) && typeof error.message === 'string' && error.message.trim())
+      return error.message.trim()
+    if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim()
+  }
+  return body.slice(0, 200)
+}
 
 export async function geminiSpeech(
   key: string,
@@ -34,10 +46,11 @@ export async function geminiSpeech(
   })
   const body = await response.text()
   if (!response.ok) {
-    const message = /"message":\s*"([^"]*)"/.exec(body)?.[1] ?? body.slice(0, 200)
+    const message = errorReason(body)
     throw new Error(`Gemini voice: HTTP ${response.status}${message ? `: ${message}` : ''}`)
   }
-  const audio = (JSON.parse(body) as Interaction).steps
+  const parsed = parseJson(body)
+  const audio = (isObject(parsed) ? (parsed as Interaction).steps : undefined)
     ?.flatMap((step) => step.content ?? [])
     .filter((part) => part.type === 'audio' && part.data)
     .map((part) => Buffer.from(part.data!, 'base64'))

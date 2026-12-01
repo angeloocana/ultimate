@@ -2,7 +2,8 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn, useConversations } from '@/sdk/solid'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { parseJson } from '../../lib/object.shared.ts'
+import { dropStored, readStored, writeStored } from '../../lib/storage.web.ts'
 import {
   Guide,
   TREE_LEVEL_INDENT_PX,
@@ -18,20 +19,16 @@ import type { Lane, LaneLink } from './refs.ts'
 const KEY = 'ultimate.system.expanded'
 
 function savedExpanded() {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    return new Set<number>(Array.isArray(stored) ? stored.filter(Number.isInteger) : [])
-  } catch {
-    return new Set<number>()
-  }
+  const raw = readStored('localStorage', KEY)
+  if (raw === undefined) return new Set<number>()
+  const stored = parseJson(raw)
+  if (Array.isArray(stored)) return new Set<number>(stored.filter(Number.isInteger))
+  dropStored('localStorage', KEY)
+  return new Set<number>()
 }
 
 function saveExpanded(next: Set<number>) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...next].slice(-200)))
-  } catch (error) {
-    meansNone(error)
-  }
+  writeStored('localStorage', KEY, JSON.stringify([...next].slice(-200)))
 }
 
 type Box = { left: number; width: number; y: Map<number, number> }

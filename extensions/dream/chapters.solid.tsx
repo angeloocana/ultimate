@@ -32,6 +32,7 @@ import {
   switchConversation,
   writingAs,
 } from '@/sdk/solid'
+import { dropStored, readStored, writeStored } from '../../lib/storage.web.ts'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { AsleepAction, ChaptersAction, DreamDoc, SwitchAction } from './refs.ts'
 import { busyElsewhere } from './types.shared.ts'
@@ -162,7 +163,8 @@ export function SwitchVeil() {
           setPending({ ...intent, failed: true })
         return
       }
-      if (intent.verb === 'asleep') sessionStorage.setItem(OPEN_ULTIMATE_AFTER_WAKE_RELOAD, '1')
+      if (intent.verb === 'asleep')
+        writeStored('sessionStorage', OPEN_ULTIMATE_AFTER_WAKE_RELOAD, '1')
       reloadChapterPage()
     },
   )
@@ -250,8 +252,8 @@ export function useWakeUp(open: () => Promise<void>) {
   createEffect(
     () => system() !== undefined,
     (ready) => {
-      if (!ready || !sessionStorage.getItem(OPEN_ULTIMATE_AFTER_WAKE_RELOAD)) return
-      sessionStorage.removeItem(OPEN_ULTIMATE_AFTER_WAKE_RELOAD)
+      if (!ready || !readStored('sessionStorage', OPEN_ULTIMATE_AFTER_WAKE_RELOAD)) return
+      dropStored('sessionStorage', OPEN_ULTIMATE_AFTER_WAKE_RELOAD)
       void writingAs('app', open).catch(keepLast)
     },
   )

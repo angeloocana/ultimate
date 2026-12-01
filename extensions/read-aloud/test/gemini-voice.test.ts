@@ -44,3 +44,24 @@ it("passes Google's reason on when it refuses", async () => {
   )
   await expect(refused).rejects.toThrow('Gemini voice: HTTP 400: No matching speaker voice found')
 })
+
+it('keeps escaped quotes in Google error messages and falls back to raw text on non-JSON errors', async () => {
+  const escaped = geminiSpeech('key', 'Hi.', 'Kore', new AbortController().signal, async () =>
+    Response.json(
+      { error: { message: 'Voice "Kore" is not supported in this region' } },
+      { status: 400 },
+    ),
+  )
+  await expect(escaped).rejects.toThrow(
+    'Gemini voice: HTTP 400: Voice "Kore" is not supported in this region',
+  )
+
+  const plain = geminiSpeech(
+    'key',
+    'Hi.',
+    'Kore',
+    new AbortController().signal,
+    async () => new Response('Bad Gateway', { status: 502 }),
+  )
+  await expect(plain).rejects.toThrow('Gemini voice: HTTP 502: Bad Gateway')
+})

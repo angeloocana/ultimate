@@ -1,4 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 
 const unsaved = new Map<string, boolean>()
 
@@ -8,19 +9,11 @@ export const foldKey = (conversation: ConversationId | undefined, card: string |
 export function readFold(key: string) {
   const kept = unsaved.get(key)
   if (kept !== undefined) return kept
-  try {
-    return localStorage.getItem(key) === 'open'
-  } catch {
-    return false
-  }
+  return readStored('localStorage', key) === 'open'
 }
 
 export function writeFold(key: string, open: boolean) {
-  try {
-    if (open) localStorage.setItem(key, 'open')
-    else localStorage.removeItem(key)
-    unsaved.delete(key)
-  } catch {
-    unsaved.set(key, open)
-  }
+  const saved = open ? writeStored('localStorage', key, 'open') : dropStored('localStorage', key)
+  if (saved) unsaved.delete(key)
+  else unsaved.set(key, open)
 }

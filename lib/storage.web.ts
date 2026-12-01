@@ -19,10 +19,11 @@ export function writeStored(store: Store, key: string, value: string): boolean {
   }
 }
 
-export function dropStored(store: Store, key: string): void {
+export function dropStored(store: Store, key: string): boolean {
   try {
     globalThis[store].removeItem(key)
-  } catch (error) {
-    meansNone(error)
+    return true
+  } catch {
+    return false
   }
 }
