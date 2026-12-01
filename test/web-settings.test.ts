@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -232,6 +232,46 @@ test('launches no build child when the core hold starts before exec in buildOnce
     expect(held).toBe(true)
     expect(build).not.toHaveBeenCalled()
     expect(web.info().building).toBeUndefined()
+  } finally {
+    await web.close()
+  }
+})
+
+test('fails the web build when web/public cannot be listed for a reason other than ENOENT', async () => {
+  const root = await temp('ultimate-web-public-')
+  const home = join(root, 'state')
+  await mkdir(join(root, 'web'), { recursive: true })
+  await writeFile(join(root, 'web/public'), 'not a directory')
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), '<head></head>built')
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
+    return { stdout: '', stderr: '' }
+  })
+  const notices: string[] = []
+  const web = await createWeb({
+    ultimateRoot: root,
+    projectRoot: root,
+    userHome: join(root, 'user'),
+    home,
+    watch: () => () => {},
+    before: async () => {},
+    held: () => false,
+    pages: () => 1,
+    changed: () => {},
+    notice: (message) => notices.push(message),
+  })
+  try {
+    await web.rebuild()
+    expect(web.info().id).toBe('')
+    expect(web.info().error).toMatch(/^The web UI did not build:.*ENOTDIR/)
+    expect(notices).toEqual([expect.stringMatching(/^The web UI did not build:.*ENOTDIR/)])
+
+    await rm(join(root, 'web/public'))
+    await web.rebuild()
+    expect(web.info().id).not.toBe('')
+    expect(web.info().error).toBeUndefined()
   } finally {
     await web.close()
   }
