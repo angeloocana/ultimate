@@ -3,7 +3,7 @@ import { cloudConfig } from '../../../lib/cloud.ts'
 import { projectIdentity } from '../../../lib/project-identity.ts'
 import { backUp } from '../backup.ts'
 import { CloudApi } from '../api.ts'
-import cloud, { backup } from '../server.ts'
+import cloud, { actions, backup } from '../server.ts'
 import { apis, createTestExtensionHost } from '../../../test/helpers.ts'
 
 vi.mock('../../../lib/cloud.ts', async (original) => ({
@@ -53,6 +53,12 @@ it('publishes optional status and non-forced backup services for the active chap
     rootCommit: 'hash',
   })
   expect(await service.status()).toBe('on')
+  vi.mocked(projectIdentity).mockRejectedValueOnce(new Error('fatal: bad config line 1'))
+  expect(await actions.state(null, { host } as Parameters<typeof actions.state>[1])).toEqual({
+    status: 'local',
+    name: 'project',
+    lastError: "Cannot read the project's git origin: fatal: bad config line 1",
+  })
   const done = { id: 'final', at: 1, machine: 'here', bytes: 12, uploaded: 10 }
   vi.mocked(backUp).mockResolvedValue(done)
   vi.stubEnv('ULTIMATE_CLOUD_SNAPSHOT_KEY', 'test-only')

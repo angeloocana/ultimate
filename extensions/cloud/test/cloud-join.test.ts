@@ -3,7 +3,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chmod, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { join as path, resolve } from 'node:path'
+import { join as path } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { writeSecret } from '../../secrets/store.ts'
@@ -13,6 +13,7 @@ import { readStore } from '../../../lib/secrets.ts'
 import { writeJson } from '../../../lib/json-file.ts'
 import { context } from '../../../server/harness.ts'
 import { fauxServer, post, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 const TOKEN = 'fleet-token-7f3e'
 const KEY = 'snapshot-key-91ab'
@@ -211,7 +212,17 @@ it.concurrent('runs cloud.join for the UI and refuses it to agents', async () =>
   await mkdir(path(userHome, 'project'))
   await writeJson(path(userHome, '.ultimate/settings.json'), { extensions: { enable: ['cloud'] } })
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: await linkServerSource(await temp(), [
+      'automations',
+      'cloud',
+      'codemode',
+      'conversations',
+      'lineage',
+      'messages',
+      'secrets',
+      'subagents',
+      'workspaces',
+    ]),
     projectRoot: path(userHome, 'project'),
     userHome,
     home: path(userHome, 'state'),

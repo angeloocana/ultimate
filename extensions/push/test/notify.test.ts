@@ -144,3 +144,17 @@ it('delivers a push a crash cut off once the host opens again', async () => {
   expect(sending.sent).toHaveLength(2)
   expect(sending.sent[1].payload).toMatchObject({ tag: 'shell:3' })
 })
+
+it('refuses a malformed endpoint or origin with its own error', async () => {
+  const f = await fixture()
+  const ctx = { host: f.host } as Parameters<typeof actions.subscribe>[1]
+  await expect(actions.subscribe({ subscription: subscription('not a url') }, ctx)).rejects.toThrow(
+    'Expected an HTTPS push endpoint',
+  )
+  await expect(
+    actions.subscribe(
+      { subscription: { ...subscription('https://push.example.com/a'), origin: 'not a url' } },
+      ctx,
+    ),
+  ).rejects.toThrow('Expected the page origin')
+})

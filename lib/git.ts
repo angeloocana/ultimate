@@ -1,7 +1,7 @@
-import { readdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readdir, realpath } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { exec } from './exec.ts'
-import { errorMessage, meansNone } from './errors.shared.ts'
+import { errorMessage, ignoring, isMissing, meansNone } from './errors.shared.ts'
 
 export type Git = (...args: string[]) => Promise<string>
 
@@ -9,13 +9,39 @@ type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: 
 
 export async function git(cwd: string | GitOptions, ...args: string[]) {
   const options = typeof cwd === 'string' ? { cwd } : cwd
-  const { stdout } = await exec('git', args, { timeout: 30000, maxBuffer: 1024 * 1024, ...options })
+  const { stdout } = await exec('git', args, {
+    timeout: 30000,
+    maxBuffer: 1024 * 1024,
+    ...options,
+  }).catch(async (error: unknown) => {
+    const broken = isNoRepository(error) && (await gitEntryAbove(options.cwd))
+    throw broken
+      ? new Error(
+          `git ${args[0]}: ${broken} is not a valid repository (missing HEAD or objects); repair or remove it`,
+          { cause: error },
+        )
+      : error
+  })
   return stdout.trim()
 }
 
-export function currentBranch(cwd: string | Git) {
+async function gitEntryAbove(cwd: string) {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const entry = join(dir, '.git')
+    if (await lstat(entry).catch(ignoring(isMissing))) return entry
+    if (dir === dirname(dir)) return undefined
+  }
+}
+
+const isDetached = (error: unknown) => (error as { code?: unknown } | null)?.code === 1
+
+export function checkedOutBranch(cwd: string | Git) {
   const run = typeof cwd === 'string' ? (...args: string[]) => git(cwd, ...args) : cwd
-  return run('symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  return run('symbolic-ref', '--quiet', '--short', 'HEAD').catch(ignoring(isDetached))
+}
+
+export function currentBranch(cwd: string | Git) {
+  return checkedOutBranch(cwd).catch(() => '')
 }
 
 export async function refFiles(cwd: string, branch?: string) {

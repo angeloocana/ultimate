@@ -1692,7 +1692,8 @@ it.concurrent('counts checkouts by state, commits, uncommitted changes and unrea
   expect(info).toMatchObject({
     state: 'ready',
     tip: null,
-    gitError: expect.stringMatching(/gitfile/),
+    currentBranch: null,
+    gitError: expect.stringMatching(/gitfile[^]*symbolic-ref/),
   })
   expect(await actions.info({ id: ahead }, { host: f.host } as ActionContext)).not.toHaveProperty(
     'gitError',

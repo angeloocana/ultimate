@@ -12,7 +12,7 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
-import { currentBranch, git, isolatable } from '../../lib/git.ts'
+import { checkedOutBranch, currentBranch, git, isolatable } from '../../lib/git.ts'
 import {
   errnoCode,
   errorMessage,
@@ -1115,8 +1115,8 @@ export function workspaces(host: Host) {
         ahead,
         tip,
         sourceTip,
-        currentBranch: (await currentBranch(workspace.path)) || null,
-        sourceBranch: (await currentBranch(workspace.source)) || null,
+        currentBranch: (await read(checkedOutBranch(workspace.path))) || null,
+        sourceBranch: (await read(checkedOutBranch(workspace.source))) || null,
         ...(workspace.state === 'ready' && errors.length ? { gitError: errors.join('\n') } : {}),
       }
     },

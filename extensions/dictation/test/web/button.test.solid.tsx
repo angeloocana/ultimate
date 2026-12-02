@@ -13,7 +13,7 @@ import { store as clientStore } from '../../../../web/src/sdk/client.ts'
 import { VoiceButton } from '../../button.solid.tsx'
 import { capture } from '../../capture.web.ts'
 import type { DictationSettings, VoiceStatus } from '../../refs.ts'
-import { setTalkMode, talkMode } from '../../routing.solid.tsx'
+import { setStreaming, setTalkMode, talkMode } from '../../routing.solid.tsx'
 
 vi.mock('../../../../lib/cues.web.ts', () => ({
   startCue: vi.fn<() => void>(),
@@ -203,6 +203,33 @@ it('records for an agent and transcribes into the same composer, leaving the edi
     'agent',
   )
   expect(inserted).toEqual(['hello from the mic'])
+})
+
+it('stops a streaming take when typing in the prompt, not when choosing an attachment', async () => {
+  const container = await mount(8, { available: true })
+  const box = container.querySelector('[data-ui="prompt-box"]')!
+  const attachment = box.appendChild(document.createElement('input'))
+  attachment.type = 'file'
+  const editor = box.appendChild(document.createElement('textarea'))
+  setStreaming(true)
+  try {
+    await settle()
+    await press('Dictate into conversation #8')
+    attachment.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(stopTrack).not.toHaveBeenCalled()
+    expect(harness.transcribe).not.toHaveBeenCalled()
+
+    editor.setRangeText('x')
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(stopTrack).toHaveBeenCalledOnce()
+    expect(inserted).toEqual(['hello from the mic'])
+  } finally {
+    await capture.take()?.cancel()
+    setStreaming(false)
+    await settle()
+  }
 })
 
 it('uploads no take shorter than the spoken minimum and says it was too short', async () => {

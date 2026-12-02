@@ -161,6 +161,9 @@ it('signs in to an OAuth MCP server through its redirect to this page, keeps and
   await expect(
     first.call('signIn', { name: 'course', origin: 'https://evil.example' }),
   ).rejects.toThrow('not an address of this Ultimate')
+  await expect(first.call('signIn', { name: 'course', origin: 'not a url' })).rejects.toThrow(
+    'signIn: not a url is not an address of this Ultimate',
+  )
 
   const { url } = (await first.call('signIn', {
     name: 'course',

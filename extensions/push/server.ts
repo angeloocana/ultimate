@@ -223,7 +223,7 @@ export default function pushExtension(host: ExtensionHost) {
 
 function endpointOf(args: unknown) {
   const endpoint = (args as { endpoint?: unknown } | null)?.endpoint
-  if (typeof endpoint !== 'string' || new URL(endpoint).protocol !== 'https:')
+  if (typeof endpoint !== 'string' || URL.parse(endpoint)?.protocol !== 'https:')
     throw new Error('Expected an HTTPS push endpoint')
   return endpoint
 }
@@ -237,7 +237,7 @@ export const actions = {
     const origin = given?.origin
     if (!keys || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string')
       throw new Error('Expected subscription keys p256dh and auth')
-    if (typeof origin !== 'string' || new URL(origin).origin !== origin)
+    if (typeof origin !== 'string' || URL.parse(origin)?.origin !== origin)
       throw new Error('Expected the page origin')
     await host.harness().commit(async (tx) => {
       const doc = await tx.doc(ServerOnlySubscriptions, ROOT_CONVERSATION_ID)

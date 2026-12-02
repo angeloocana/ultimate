@@ -242,14 +242,20 @@ export function CloudStatus() {
   })
   return (
     <Switch>
-      <Match when={data()?.status === 'local'}>
-        <span
-          class="flex items-center gap-1.5 text-muted-foreground/70"
-          title="The project has no GitHub origin, so it is not backed up"
-        >
-          <Cloud class="size-3" />
-          not backed up
-        </span>
+      <Match when={data()?.status === 'local' && data()}>
+        {(state) => (
+          <span
+            class={cn(
+              'flex items-center gap-1.5',
+              state().lastError ? 'text-warning' : 'text-muted-foreground/70',
+            )}
+            data-cloud-status
+            title={state().lastError ?? 'The project has no GitHub origin, so it is not backed up'}
+          >
+            <Cloud class="size-3" />
+            not backed up
+          </span>
+        )}
       </Match>
       <Match when={data()?.status === 'satellite'}>
         <span
