@@ -437,10 +437,10 @@ it.concurrent('creates and removes checkouts where isolates.worktree.path says, 
     `remove ${name}`,
   ])
 })
-it.concurrent('keeps a checkout ready when its removal fails and git cannot list it', async () => {
+it.concurrent('keeps a checkout ready when a failed removal leaves git unable to read it', async () => {
   const f = await fixture()
   f.host.projectSettings = async () => ({
-    isolates: { worktree: { remove: `printf broken > {path}/.git; exit 1` } },
+    isolates: { worktree: { remove: 'printf broken > {path}/.git; exit 1' } },
   })
   const id = await f.create()
   await f.service.ready(id, context)
