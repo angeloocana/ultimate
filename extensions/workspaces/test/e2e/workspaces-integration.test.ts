@@ -7,6 +7,7 @@ import {
   writeFile,
   access,
   realpath,
+  rename,
   rm,
   unlink,
 } from 'node:fs/promises'
@@ -2760,7 +2761,9 @@ it.concurrent('a failed release keeps a checkout whose registration it cannot re
   const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
   f.host.projectSettings = async () => ({
     isolates: {
-      worktree: { remove: `printf '[broken' >> ${join(f.projectRoot, '.git/config')}; exit 1` },
+      worktree: {
+        remove: `mv {path}/.git {path}/.git-aside; printf '[broken' >> ${join(f.projectRoot, '.git/config')}; exit 1`,
+      },
     },
   })
   const kept = await f.service.release([id], context)
@@ -2770,6 +2773,7 @@ it.concurrent('a failed release keeps a checkout whose registration it cannot re
   expect(JSON.stringify(blocked)).toContain('Workspace checkout registration is unknown:')
   expect(f.writes).toBe(0)
   await writeFile(join(f.projectRoot, '.git/config'), config)
+  await rename(join(workspace.path, '.git-aside'), join(workspace.path, '.git'))
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(false)
   expect(f.writes).toBe(1)
@@ -2804,6 +2808,13 @@ it.concurrent('the tool gate refuses a repository that replaced a still-listed c
   )
   const result = await f.call(id, 'write_commit')
   expect(JSON.stringify(result)).toContain('Workspace checkout is missing or unregistered:')
+  await rm(join(workspace.path, '.git'), { recursive: true })
+  await writeFile(
+    join(workspace.path, '.git'),
+    `gitdir: ${join(f.projectRoot, '.git/objects/info')}\n`,
+  )
+  const pointer = await f.call(id, 'write_commit')
+  expect(JSON.stringify(pointer)).toContain('Workspace checkout is missing or unregistered:')
   expect(f.writes).toBe(0)
 })
 it.concurrent('release leaves a folder that a failed preparation found at the path', async () => {

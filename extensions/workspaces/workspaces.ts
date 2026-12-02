@@ -192,23 +192,27 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
 }
 type Registration = { state: 'registered' | 'absent' } | { state: 'unknown'; error: string }
 async function registration(workspace: WorkspaceIndex['items'][string]): Promise<Registration> {
-  const gitFile = await readFile(join(workspace.path, '.git'), 'utf8').catch(
-    (error: NodeJS.ErrnoException) => {
-      if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code ?? '')) throw error
-      return ''
-    },
-  )
-  const adminDir = /^gitdir: (.+)$/m.exec(gitFile)?.[1]
-  if (!adminDir) return { state: 'absent' }
+  const missingAsEmpty = (error: NodeJS.ErrnoException) => {
+    if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code ?? '')) throw error
+    return ''
+  }
   try {
+    if (!(await listedBySource(workspace))) return { state: 'absent' }
     const common = await git(
       workspace.source,
       'rev-parse',
       '--path-format=absolute',
       '--git-common-dir',
     )
-    const ownAdminDir = dirname(dirname(resolve(workspace.path, adminDir))) === common
-    return { state: ownAdminDir && (await listedBySource(workspace)) ? 'registered' : 'absent' }
+    const gitFile = await readFile(join(workspace.path, '.git'), 'utf8').catch(missingAsEmpty)
+    const pointer = /^gitdir: (.+)$/m.exec(gitFile)?.[1]
+    if (!pointer) return { state: 'absent' }
+    const adminDir = resolve(workspace.path, pointer)
+    if (dirname(adminDir) !== join(common, 'worktrees')) return { state: 'absent' }
+    const back = await readFile(join(adminDir, 'gitdir'), 'utf8').catch(missingAsEmpty)
+    const pointsBack =
+      back.trim() !== '' && resolve(adminDir, back.trim()) === join(workspace.path, '.git')
+    return { state: pointsBack ? 'registered' : 'absent' }
   } catch (error) {
     return { state: 'unknown', error: errorMessage(error) }
   }
