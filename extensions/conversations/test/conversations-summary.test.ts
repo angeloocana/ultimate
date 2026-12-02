@@ -1061,6 +1061,9 @@ it('parses summary JSON wrapped in a single markdown code fence', async () => {
     '```json\n' + summary + '\n```',
     '```\n' + summary + '\n```',
     ' \n```json\n' + summary + '\n```\n ',
+    '```' + summary + '```',
+    '```json ' + summary + '```',
+    '````json\n' + summary + '\n`````',
   ])
     await expect(fenced(text)).resolves.toEqual({
       activity: '',

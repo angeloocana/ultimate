@@ -69,9 +69,13 @@ function cron(expr: string, tz: string) {
 export function parseSchedule(input: string | Schedule, now = Date.now()): Schedule {
   let schedule: Schedule
   if (typeof input !== 'string') schedule = { ...input }
-  else if (input.startsWith('in '))
-    schedule = { kind: 'at', time: new Date(now + duration(input.slice(3).trim())).toISOString() }
-  else if (input.startsWith('every '))
+  else if (input.startsWith('in ')) {
+    const ms = duration(input.slice(3).trim())
+    if (ms < 1000) throw new Error('Delay must be at least 1s')
+    const time = new Date(now + ms).toJSON()
+    if (time === null) throw new Error('Use a shorter delay')
+    schedule = { kind: 'at', time }
+  } else if (input.startsWith('every '))
     schedule = { kind: 'every', ms: duration(input.slice(6).trim()) }
   else if (input.startsWith('cron ')) {
     const match = /^cron\s+"([^"]+)"(?:\s+(\S+))?$/.exec(input)
