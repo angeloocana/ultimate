@@ -73,7 +73,9 @@ it('fails when git cannot read the identity, instead of calling the project loca
   await expect(projectIdentity(checkout)).rejects.toThrow(/bad config/)
   const brokenGitfile = await temp('ultimate-identity-gitfile-')
   await writeFile(join(brokenGitfile, '.git'), 'gitdir: /nowhere\n')
-  await expect(projectIdentity(brokenGitfile)).rejects.toThrow(/not a git repository: /)
+  await expect(projectIdentity(brokenGitfile)).rejects.toThrow(
+    /not a git repository:|gitfile does not point to a valid repository:/,
+  )
   await expect(projectIdentity(join(checkout, 'gone'))).rejects.toThrow(/ENOENT/)
   for (const part of ['HEAD', 'objects']) {
     const damaged = await temp(`ultimate-identity-no-${part}-`)

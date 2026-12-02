@@ -2,7 +2,16 @@ import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import { attach, fauxServer, post, prepareFauxServer, sourceCopy, temp, until } from './helpers.ts'
+import {
+  attach,
+  fauxServer,
+  notices,
+  post,
+  prepareFauxServer,
+  sourceCopy,
+  temp,
+  until,
+} from './helpers.ts'
 import { projects, conversationIndex } from '../server/project.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import { context } from '../server/harness.ts'
@@ -200,26 +209,20 @@ it('reports malformed project.json and conversations.json through notices while 
       .info()
       .some((item) => item.name === 'inventory' && item.server?.loadedAt !== undefined),
   )
-  const stream = await attach(server)
-  try {
-    expect(
-      (await post(server, '/api/extensions/inventory/actions/list', { args: {} })).status,
-    ).toBe(200)
-    await until(() => {
-      const notices = stream.events
-        .filter((event) => event.name === 'notice')
-        .map((event) => (event.data as { message?: string }).message ?? '')
-      return (
-        notices.some((message) => message.includes(badProject)) &&
-        notices.some((message) => message.includes(badConversations))
-      )
-    })
-    const before = stream.events.filter((event) => event.name === 'notice').length
-    expect(
-      (await post(server, '/api/extensions/inventory/actions/list', { args: {} })).status,
-    ).toBe(200)
-    expect(stream.events.filter((event) => event.name === 'notice')).toHaveLength(before)
-  } finally {
-    await stream.close()
-  }
+  const refresh = () => post(server, '/api/extensions/inventory/actions/list', { args: {} })
+  const projectNotices = async () =>
+    (await notices(server))
+      .map(({ message }) => message)
+      .filter((message) => message.includes(corrupt) || message.includes(missing))
+
+  expect((await refresh()).status).toBe(200)
+  await until(async () => (await projectNotices()).length >= 2)
+  expect(await projectNotices()).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining(badConversations),
+      expect.stringContaining(badProject),
+    ]),
+  )
+  expect((await refresh()).status).toBe(200)
+  expect(await projectNotices()).toHaveLength(2)
 })
