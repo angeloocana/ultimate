@@ -326,15 +326,24 @@ export const actions = {
     ).rejects.toThrow('The core changed on disk: decide on project trust after the restart')
     expect(await trust()).toBe(trustBefore)
     await rm(join(options.ultimateRoot, 'shared/landed.ts'))
-    // The watcher can miss the removal of a core file added moments before; the next save brings the owed reload.
-    await writeFile(
-      join(options.ultimateRoot, 'extensions/counter/value.ts'),
-      "export const value = 'new' ",
-    )
     await until(() => server.host.build().extensions.counter !== loaded)
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
     expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('new')
+
+    await until(() => !!server.vite.watcher.getWatched()[join(options.ultimateRoot, 'shared')])
+    const settled = server.extensions.info().find((e) => e.name === 'reload-probe')!
+      .server!.loadedAt
+    await writeFile(join(options.ultimateRoot, 'shared/brief.ts'), 'export const brief = 1\n')
+    await expect(
+      server.extensions.invoke('reload-probe', 'reload', null, new AbortController().signal),
+    ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
+    await rm(join(options.ultimateRoot, 'shared/brief.ts'))
+    await until(
+      () =>
+        server.extensions.info().find((e) => e.name === 'reload-probe')!.server!.loadedAt !==
+        settled,
+    )
   })
   it('refuses to activate a facet and stops the pass if an existing core file changes mid-reload', async () => {
     const control = {

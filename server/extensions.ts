@@ -1001,6 +1001,18 @@ export async function loadExtensions(
       return undefined
     }
   }
+  const watchCore = (directory: string) => {
+    try {
+      const watcher = watchDirectory(directory, { recursive: true }, () => {
+        if (!closed) enqueue(async () => {})
+      })
+      return closeOnWatchError(watcher, directory)
+    } catch (error) {
+      if (!isMissing(error)) throw error
+      return undefined
+    }
+  }
+  const coreWatchers = ['server', 'shared'].map((name) => watchCore(join(host.ultimateRoot, name)))
   let attached = false
   const unwatch = watch((watcher) => {
     reloadAllAfterGraphReplacement = attached
@@ -1033,6 +1045,7 @@ export async function loadExtensions(
     if (closed) return
     closed = true
     unwatch()
+    for (const coreWatcher of coreWatchers) coreWatcher?.close()
   }
   return {
     info: Object.assign(info, {
