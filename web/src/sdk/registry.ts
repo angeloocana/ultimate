@@ -490,7 +490,9 @@ export function codeBlockRenderers(
   language: string,
 ): { extension: string; version: number; component: CodeBlockRenderer }[] {
   return records.flatMap((record) => {
-    const component = record.extension?.codeBlocks?.[language]
+    const renderers = record.extension?.codeBlocks
+    const component =
+      renderers && Object.hasOwn(renderers, language) ? renderers[language] : undefined
     return component ? [{ extension: record.name, version: record.version, component }] : []
   })
 }

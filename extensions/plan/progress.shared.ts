@@ -30,14 +30,14 @@ export function raise(
   current: Record<string, Estimate>,
   next: Record<string, Estimate>,
 ) {
-  const raised: Record<string, Estimate> = {}
-  for (const text of criteria) {
-    const before = Object.hasOwn(current, text) ? current[text] : undefined
-    const after = Object.hasOwn(next, text) ? next[text] : undefined
-    const kept = after && (!before || rank[after.state] > rank[before.state]) ? after : before
-    if (kept) raised[text] = kept
-  }
-  return raised
+  return Object.fromEntries(
+    criteria.flatMap((text) => {
+      const before = Object.hasOwn(current, text) ? current[text] : undefined
+      const after = Object.hasOwn(next, text) ? next[text] : undefined
+      const kept = after && (!before || rank[after.state] > rank[before.state]) ? after : before
+      return kept ? [[text, kept] as const] : []
+    }),
+  )
 }
 
 export function progressLabel(epic: Progress) {

@@ -1,28 +1,32 @@
 const firstSectionChars = 250
 const sectionChars = 1200
 
+function* markdownLines(markdown: string) {
+  let fence: string | undefined
+  for (const line of markdown.split('\n')) {
+    if (fence) {
+      const closing = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1]
+      if (closing?.startsWith(fence)) fence = undefined
+      yield { line, kind: fence ? 'code' : 'close' } as const
+    } else {
+      fence = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1]
+      yield { line, kind: fence ? 'open' : 'prose' } as const
+    }
+  }
+}
+
 export function sections(markdown: string): string[] {
   const blocks: string[] = []
-  let fence: string[] | undefined
   let block: string[] = []
   const flush = () => {
     if (block.join('').trim()) blocks.push(block.join('\n'))
     block = []
   }
-  for (const line of markdown.split('\n')) {
-    if (fence) {
-      fence.push(line)
-      if (/^\s*(```|~~~)/.test(line)) {
-        blocks.push(fence.join('\n'))
-        fence = undefined
-      }
-    } else if (/^\s*(```|~~~)/.test(line)) {
-      flush()
-      fence = [line]
-    } else if (!line.trim()) flush()
-    else block.push(line)
+  for (const { line, kind } of markdownLines(markdown)) {
+    if (kind === 'open' || (kind === 'prose' && !line.trim())) flush()
+    if (kind !== 'prose' || line.trim()) block.push(line)
+    if (kind === 'close') flush()
   }
-  if (fence) blocks.push(fence.join('\n'))
   flush()
   const parts: string[] = []
   let current = ''
@@ -56,8 +60,9 @@ function sentencesWithin(block: string): string[] {
 }
 
 export function plainSpeech(markdown: string): string {
-  return markdown
-    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm, '')
+  return Array.from(markdownLines(markdown))
+    .flatMap(({ line, kind }) => (kind === 'prose' ? [line] : kind === 'open' ? [''] : []))
+    .join('\n')
     .replace(/^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$/gm, '')
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells: string) =>
       cells

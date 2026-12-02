@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { criteriaOf, sectionsOf, verbatim } from '../../body.shared.ts'
-import { criteriaCounts } from '../../progress.shared.ts'
+import { criteriaCounts, raise } from '../../progress.shared.ts'
 
 const body = [
   'Request: pick 1a.',
@@ -50,5 +50,15 @@ it('counts confirmed criteria and estimates of the rest, and confirms all once d
     total: 2,
     confirmed: 2,
     estimated: 0,
+  })
+})
+
+it('keeps estimates for a criterion named __proto__ after a JSON round-trip', () => {
+  const estimates = raise(['__proto__'], {}, { ['__proto__']: { state: 'looks_done', at: 4 } })
+  const epic = { status: 'planning', body: 'Acceptance criteria:\n1. __proto__' }
+  expect(criteriaCounts(epic, JSON.parse(JSON.stringify(estimates)))).toEqual({
+    total: 1,
+    confirmed: 0,
+    estimated: 1,
   })
 })

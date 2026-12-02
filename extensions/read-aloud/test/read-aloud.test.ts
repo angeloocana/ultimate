@@ -60,6 +60,16 @@ it('reads the plain strip when the rewrite drops most of the text', async () => 
   expect(result.spoken).toBe(plainSpeech(sections(message)[0]))
 })
 
+const nestedFence = 'Before.\n\n````md\n```\nCode.\n```\n~~~~\nMore code.\n`````\n\nAfter.'
+
+it('keeps a nested code block together when splitting sections', () => {
+  expect(sections(nestedFence)).toEqual([nestedFence])
+})
+
+it('omits the whole nested code block from speech', () => {
+  expect(plainSpeech(nestedFence)).toBe('Before.\n\nAfter.')
+})
+
 it('strips what does not work heard and keeps every point', () => {
   expect(plainSpeech(message)).toBe(
     'Landed as. It changes only test config.\n\nFaster checks: e2e runs on 8 workers. No retry wait: a test skips the backoff.',

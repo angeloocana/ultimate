@@ -7,17 +7,30 @@ export type AttachedFile = {
 }
 
 const plainTextAttachmentReference =
-  /^Attached file: `([^`\n]+)` \(([^,\n]+), ([^)\n]+)\) at `([^`\n]+)`$/
+  /^Attached file: (?:`(?<name>[^`\n]+)`|(?<nameFence>`{2,}) (?<escapedName>[^\n]+?) \k<nameFence>) \((?<size>[^,\n]+), (?<mimeType>[^)\n]+)\) at (?:`(?<path>[^`\n]+)`|(?<pathFence>`{2,}) (?<escapedPath>[^\n]+?) \k<pathFence>)$/
 const videoReference =
   /^Attached video: `([^`\n]+)` \(([^)\n]+)\), id `v_[a-f0-9]+`; ask about it with video_ask$/
 
+function quoteField(value: string) {
+  const runs = value.match(/`+/g)
+  if (!runs) return `\`${value}\``
+  const fence = '`'.repeat(1 + Math.max(...runs.map((run) => run.length)))
+  return `${fence} ${value} ${fence}`
+}
+
 export const attachmentLine = (file: AttachedFile) =>
   file.line ??
-  `Attached file: \`${file.name}\` (${file.size}, ${file.mimeType || 'application/octet-stream'}) at \`${file.path}\``
+  `Attached file: ${quoteField(file.name)} (${file.size}, ${file.mimeType || 'application/octet-stream'}) at ${quoteField(file.path)}`
 
 function parsed(entry: string): AttachedFile | undefined {
-  const file = plainTextAttachmentReference.exec(entry)
-  if (file) return { name: file[1], size: file[2], mimeType: file[3], path: file[4] }
+  const file = plainTextAttachmentReference.exec(entry)?.groups
+  if (file)
+    return {
+      name: file.name ?? file.escapedName,
+      size: file.size,
+      mimeType: file.mimeType,
+      path: file.path ?? file.escapedPath,
+    }
   const video = videoReference.exec(entry)
   if (video) return { name: video[1], size: video[2], mimeType: 'video/', path: '', line: entry }
   return undefined

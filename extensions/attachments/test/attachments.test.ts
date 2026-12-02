@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { KEPT_MS } from '../limits.shared.ts'
 import { actions, sweep } from '../server.ts'
 import type { ActionContext } from '../../../server/actions.ts'
-import { splitAttachments, withAttachments } from '../../../lib/attachments.shared.ts'
+import {
+  splitAttachments,
+  splitTrailingAttachments,
+  withAttachments,
+} from '../../../lib/attachments.shared.ts'
 import { removeTemp, temp } from '../../../test/helpers.ts'
 
 const cleanup: string[] = []
@@ -102,3 +106,19 @@ it('references files in the prompt as lines the transcript reads back as chips',
   // A merged steer carries one input's lines in the middle.
   expect(splitAttachments(`${text}\nand also this`).files).toEqual([file])
 })
+
+it.each([{ split: splitAttachments }, { split: splitTrailingAttachments }])(
+  '$split.name round-trips backticks in file references',
+  ({ split }) => {
+    const file = {
+      name: 'my`notes.txt',
+      size: '4 B',
+      mimeType: 'text/plain',
+      path: '/h/my``notes.txt',
+    }
+    expect(split(withAttachments('Summarise this', [file]))).toEqual({
+      text: 'Summarise this',
+      files: [file],
+    })
+  },
+)
