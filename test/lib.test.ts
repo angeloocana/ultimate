@@ -18,6 +18,10 @@ it('titles a long Markdown prompt by its first meaningful line, cut short', () =
   expect(shortTitle('fork task')).toBe('fork task')
 })
 
+it('cuts a short title before an emoji it cannot fit whole', () => {
+  expect(shortTitle(`${'a'.repeat(58)}🙂!`)).toBe(`${'a'.repeat(58)}…`)
+})
+
 it('strips attachment lines before deriving a short title, falling back to file names', () => {
   const file =
     'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'

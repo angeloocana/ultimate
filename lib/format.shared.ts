@@ -47,3 +47,8 @@ const utf8Encoder = new TextEncoder()
 export function utf8ByteLength(text: string): number {
   return utf8Encoder.encode(text).byteLength
 }
+
+export function sliceWhole(text: string, max: number): string {
+  const cut = text.slice(0, max)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}

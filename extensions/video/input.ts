@@ -1,4 +1,5 @@
 import { basename, extname } from 'node:path'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import { MAX_CHUNK_BYTES, MAX_UPLOAD_BYTES } from './limits.shared.ts'
@@ -36,7 +37,7 @@ export function nameOf(name: unknown) {
   const cleaned = basename(name.replaceAll('\\', '/'))
     .replace(/[\p{Cc}`]/gu, '')
     .trim()
-  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned.slice(0, 200) : 'video'
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? sliceWhole(cleaned, 200) : 'video'
 }
 
 export function mimeOf(mimeType: unknown) {

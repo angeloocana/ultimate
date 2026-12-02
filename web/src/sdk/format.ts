@@ -1,17 +1,17 @@
-// Pi upstream: @earendil-works/pi-coding-agent@1.7.0 src/modes/interactive/components/footer.ts — copied formatTokens helper, not exported. Drop when Pi exports formatTokens.
+// Pi upstream: @earendil-works/pi-coding-agent@1.7.0 src/modes/interactive/components/footer.ts — copied formatTokens helper, not exported; here the unit is picked after rounding. Drop when Pi exports formatTokens.
 /** Compact token counts, as Pi's footer prints them: 950, 1.2k, 18k, 1.4M. */
 export function formatTokens(count: number): string {
   if (count < 1000) return count.toString()
-  if (count < 10000) return `${(count / 1000).toFixed(1)}k`
-  if (count < 1000000) return `${Math.round(count / 1000)}k`
-  if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`
+  if (count < 9950) return `${(count / 1000).toFixed(1)}k`
+  if (count < 999500) return `${Math.round(count / 1000)}k`
+  if (count < 9950000) return `${(count / 1000000).toFixed(1)}M`
   return `${Math.round(count / 1000000)}M`
 }
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes < 1023.95 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1023.95 * 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
 

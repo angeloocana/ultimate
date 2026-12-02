@@ -7,6 +7,7 @@ import { VideoFailed, VideoReady } from '../refs.ts'
 import type { Runner } from '../prepare.ts'
 import type { Agent } from '@earendil-works/pi-durable'
 import { actions, videoRouteNote } from '../server.ts'
+import { nameOf } from '../input.ts'
 import { fixture, gemini } from './fixture.ts'
 import type { Fake } from './fixture.ts'
 import { GEMINI } from '../gemini.ts'
@@ -411,4 +412,8 @@ it('points an agent without video_ask to a route that works when its input attac
   expect(videoRouteNote({ kind: 'pi.user' }, agent(['read']), 0)).toBeUndefined()
   expect(note(['codemode'], ['video_ask'])).toContain('tools.video_ask')
   expect(note(['read', 'codemode', 'message'])).toContain('Ask @ultimate')
+})
+
+it('caps a video name without splitting the emoji at the cut', () => {
+  expect(nameOf(`${'a'.repeat(199)}🙂.mp4`)).toBe('a'.repeat(199))
 })

@@ -3,7 +3,7 @@ import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { expect, it } from 'vitest'
 import { onCommit } from '../../../lib/commits.ts'
 import { compareLinks, leaveNote, rootOf } from '../server.ts'
-import { Branch, Branched, Roots, Tally } from '../api.ts'
+import { Branch, Branched, Rooted, Roots, Tally } from '../api.ts'
 import { Plan, Started } from '../../plan/server.ts'
 import { Summaries } from '../../conversations/summary.ts'
 import { Compacted } from '../../conversations/refs.ts'
@@ -432,6 +432,28 @@ it('a late branched reaction leaves the title a branch chose since', async () =>
   )
   expect((await server.harness.snapshot(Summaries, id, context))?.generatedTitle).toBeUndefined()
   expect((await server.harness.snapshot(Metadata, id, context))?.title).toBe('Renamed sidebar')
+})
+
+it('titles a new root by the same intent line as a branch', async () => {
+  const { server } = await fixture()
+  const { id } = await server.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const intent = `Rework the sidebar\n\n${'Every detail of the plan goes here. '.repeat(20)}`
+  const title = `${intent.replace(/\s+/g, ' ').slice(0, 79)}…`
+  // As new_root left a root: called by its intent line until its summary names it.
+  const rooted = await server.harness.commit(async (tx) => {
+    ;(await tx.doc(Metadata, id)).title = title
+    return emit(tx, Rooted, { id, intent })
+  }, context)
+  await until(
+    async () =>
+      (await server.harness.snapshot(EventLog, ROOT_CONVERSATION_ID, context))!.cursors[
+        'lineage/named'
+      ] >= rooted.id,
+  )
+  expect((await server.harness.snapshot(Summaries, id, context))?.generatedTitle).toBe(title)
 })
 
 it('keeps a long prompt out of the tally: one intent line, the prompt in the branch', async () => {

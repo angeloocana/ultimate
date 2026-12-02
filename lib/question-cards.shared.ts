@@ -122,7 +122,7 @@ export function draftFor(question: CardQuestion, given: string | string[]): Draf
   if (!values.length) throw new Error(`No answer for "${question.text}"`)
   if (question.kind === 'text') return { chosen: [], text: values.join(', ') }
   const found = values.map((value) => [value, choiceNamed(question, value)] as const)
-  const chosen = found.flatMap(([, index]) => (index >= 0 ? [index] : []))
+  const chosen = [...new Set(found.flatMap(([, index]) => (index >= 0 ? [index] : [])))]
   const typed = found.flatMap(([value, index]) => (index < 0 ? [value] : []))
   if (question.kind === 'confirm' && values.length === 1 && !chosen.length)
     return { chosen: [], other: true, text: typed[0] }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { elidePath } from '../../web/src/sdk/format.ts'
+import { elidePath, formatBytes, formatTokens } from '../../web/src/sdk/format.ts'
 
 describe('elidePath', () => {
   it('returns paths that already fit within max unchanged', () => {
@@ -64,4 +64,15 @@ describe('elidePath', () => {
     expect(longTail.length).toBeLessThanOrEqual(20)
     expect(longTail).not.toContain('//…/')
   })
+})
+
+it('rounds before picking the unit, so a value just under a boundary reads in the next one', () => {
+  expect([9949, 9999, 999_499, 999_999, 9_999_999].map(formatTokens)).toEqual([
+    '9.9k',
+    '10k',
+    '999k',
+    '1.0M',
+    '10M',
+  ])
+  expect([1024 * 1024 - 1, 1024 ** 3 - 1].map(formatBytes)).toEqual(['1.0 MB', '1.0 GB'])
 })

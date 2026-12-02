@@ -49,6 +49,10 @@ it('resolves answers as the card renders them, and refuses what it cannot show',
   })
 })
 
+it('keeps a multi choice once when a draft names it by key and by label', () => {
+  expect(draftFor({ ...choice, kind: 'multi' }, ['a', 'Violet'])).toEqual({ chosen: [0] })
+})
+
 it('refuses a reply whose text or note is not a string', () => {
   expect(() => checkReply({ text: null, note: 'Go ahead' })).toThrow('Invalid answers')
   expect(() => checkReply({ text: 'yes', note: 42 })).toThrow('Invalid answers')
