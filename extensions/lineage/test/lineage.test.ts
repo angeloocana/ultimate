@@ -440,8 +440,8 @@ it('titles a new root by the same intent line as a branch', async () => {
     { ownership: { kind: 'ownerless' } },
     context,
   )
-  const intent = `Rework the sidebar\n\n${'Every detail of the plan goes here. '.repeat(20)}`
-  const title = `${intent.replace(/\s+/g, ' ').slice(0, 79)}…`
+  const intent = `Rework\n\n${'the sidebar '.repeat(5)}pick these 🙂 icons in every detail`
+  const title = `Rework ${'the sidebar '.repeat(5)}pick these …`
   // As new_root left a root: called by its intent line until its summary names it.
   const rooted = await server.harness.commit(async (tx) => {
     ;(await tx.doc(Metadata, id)).title = title

@@ -16,6 +16,7 @@ import type {
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isMissing, meansNone } from '../../lib/errors.shared.ts'
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { arr, bool, int, lit, obj, opt, str, union } from '@earendil-works/pi-schema'
@@ -633,7 +634,7 @@ function projectCheckoutTip(host: ExtensionHost) {
 
 function oneLine(text: string, max: number) {
   const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  return flat.length > max ? `${sliceWhole(flat, max - 1)}…` : flat
 }
 
 function intentLine(prompt: string, title?: string) {
