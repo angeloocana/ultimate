@@ -1,7 +1,7 @@
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
-import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
 import {
   configure,
@@ -190,12 +190,28 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const matched = new Set(ignored.split('\n'))
   return paths.every((path) => matched.has(path))
 }
-async function registeredCheckout(workspace: WorkspaceIndex['items'][string]) {
-  if (!(await onDisk(workspace.path))) return false
-  const listed = await git(workspace.path, 'worktree', 'list', '--porcelain').catch(() => '')
-  return listed
-    .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
+type Registration = { state: 'registered' | 'absent' } | { state: 'unknown'; error: string }
+async function registration(workspace: WorkspaceIndex['items'][string]): Promise<Registration> {
+  const gitFile = await readFile(join(workspace.path, '.git'), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code ?? '')) throw error
+      return ''
+    },
+  )
+  const adminDir = /^gitdir: (.+)$/m.exec(gitFile)?.[1]
+  if (!adminDir) return { state: 'absent' }
+  try {
+    const common = await git(
+      workspace.source,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-common-dir',
+    )
+    const ownAdminDir = dirname(dirname(resolve(workspace.path, adminDir))) === common
+    return { state: ownAdminDir && (await listedBySource(workspace)) ? 'registered' : 'absent' }
+  } catch (error) {
+    return { state: 'unknown', error: errorMessage(error) }
+  }
 }
 export function workspaces(host: Host) {
   const sourceWriteQueues = host.resource(
@@ -594,11 +610,16 @@ export function workspaces(host: Host) {
       return undefined
     } catch (error) {
       const reason = errorMessage(error)
-      const present = await registeredCheckout(workspace)
+      const found = await registration(workspace)
       await host.harness().commit(async (tx) => {
         const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
-        saved.state = present ? 'ready' : 'removed'
-        saved.error = reason
+        if (found.state === 'unknown') {
+          saved.state = workspace.state
+          saved.error = `${reason}; checkout registration unknown: ${found.error}`
+        } else {
+          saved.state = found.state === 'registered' ? 'ready' : 'removed'
+          saved.error = reason
+        }
       }, context)
       return { ...item, reason }
     }
@@ -878,7 +899,10 @@ export function workspaces(host: Host) {
     }
     if (workspace.state !== 'ready')
       return `Workspace is ${workspace.state}: ${workspace.error ?? 'checkout is not ready; send a new input to retry'}`
-    if (!(await registeredCheckout(workspace)))
+    const found = await registration(workspace)
+    if (found.state === 'unknown')
+      return `Workspace checkout registration is unknown: ${found.error}; call a tool again once \`git worktree list\` works in ${workspace.source}`
+    if (found.state === 'absent')
       return `Workspace checkout is missing or unregistered: ${workspace.path}${workspace.error ? `; ${workspace.error}` : ''}`
     return undefined
   }
