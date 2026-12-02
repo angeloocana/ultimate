@@ -1,5 +1,16 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
-import { cp, mkdir, readdir, readFile, writeFile, access, realpath, unlink } from 'node:fs/promises'
+import {
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+  writeFile,
+  access,
+  realpath,
+  rename,
+  rm,
+  unlink,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { obj } from '@earendil-works/pi-schema'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -2698,6 +2709,72 @@ it.concurrent('release never removes a registered checkout whose .git file is br
     path: workspace.path,
   })
   expect(await readFile(join(workspace.path, 'precious.txt'), 'utf8')).toBe('keep me')
+})
+it.concurrent('a failed release keeps a checkout whose registration it cannot read', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await commit(workspace.path)
+  await f.service.land(id, context)
+  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
+  f.host.projectSettings = async () => ({
+    isolates: {
+      worktree: {
+        remove: `mv {path}/.git {path}/.git-aside; printf '[broken' >> ${join(f.projectRoot, '.git/config')}; exit 1`,
+      },
+    },
+  })
+  const kept = await f.service.release([id], context)
+  expect(kept).toEqual([{ id, uncommitted: 0, unlanded: 0, reason: expect.any(String) }])
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  const blocked = await f.call(id, 'write_commit')
+  expect(JSON.stringify(blocked)).toContain('Workspace checkout registration is unknown:')
+  expect(f.writes).toBe(0)
+  await writeFile(join(f.projectRoot, '.git/config'), config)
+  await rename(join(workspace.path, '.git-aside'), join(workspace.path, '.git'))
+  const result = await f.call(id, 'write_commit')
+  expect(result?.role === 'toolResult' && result.isError).toBe(false)
+  expect(f.writes).toBe(1)
+})
+it.concurrent('a source outage never marks a repository at a released path ready', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await f.service.release([id], context)
+  await mkdir(workspace.path)
+  await git(workspace.path, 'init', '-b', 'main')
+  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
+  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
+  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
+  await f.service.ready(id, context)
+  expect((await f.service.get(id, context))!.state).toBe('removed')
+  await writeFile(join(f.projectRoot, '.git/config'), config)
+  await f.service.release([id], context)
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+})
+it.concurrent('the tool gate refuses a repository that replaced a still-listed checkout', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await rm(workspace.path, { recursive: true, force: true })
+  await mkdir(workspace.path)
+  await git(workspace.path, 'init', '-b', 'main')
+  expect(await git(f.projectRoot, 'worktree', 'list', '--porcelain')).toContain(
+    `worktree ${workspace.path}`,
+  )
+  const result = await f.call(id, 'write_commit')
+  expect(JSON.stringify(result)).toContain('Workspace checkout is missing or unregistered:')
+  await rm(join(workspace.path, '.git'), { recursive: true })
+  await writeFile(
+    join(workspace.path, '.git'),
+    `gitdir: ${join(f.projectRoot, '.git/objects/info')}\n`,
+  )
+  const pointer = await f.call(id, 'write_commit')
+  expect(JSON.stringify(pointer)).toContain('Workspace checkout is missing or unregistered:')
+  expect(f.writes).toBe(0)
 })
 it.concurrent('release leaves a folder that a failed preparation found at the path', async () => {
   const f = await fixture()
