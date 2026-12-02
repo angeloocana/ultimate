@@ -7,33 +7,32 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, inject, it } from 'vitest'
-import { browserBinary } from '../../../browser/server.ts'
 import { Started } from '../../../messages/addresses.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
-import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
+import { fauxServer, post, temp, until } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 it('runs through an answered question without an error where the Notifications and Push APIs are missing', async () => {
   const home = await temp('ultimate-push-webview-')
-  cleanup.push(() => removeTemp(home))
+  const userHome = join(home, 'user')
   const projectRoot = join(home, 'project')
   await mkdir(projectRoot, { recursive: true })
-  await mkdir(join(home, '.ultimate'), { recursive: true })
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
   await writeFile(
-    join(home, '.ultimate/settings.json'),
+    join(userHome, '.ultimate/settings.json'),
     JSON.stringify({ extensions: { enable: ['push'] } }),
   )
   const server = await fauxServer({
     ultimateRoot: inject('prebuiltWeb').root,
     projectRoot,
-    userHome: home,
+    userHome,
     home: join(home, 'state'),
     port: 0,
   })
@@ -69,13 +68,8 @@ it('runs through an answered question without an error where the Notifications a
     args: { messageId: asked.id, text: 'yes' },
   })
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage()
   await page.addInitScript(() => {
     const scope = window as unknown as Record<string, unknown>
