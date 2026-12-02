@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   admit,
+  createAccess,
   deviceOf,
   loopbackAuthority,
   loopbackOrigin,
@@ -109,3 +110,16 @@ it('refuses another site’s no-cors request to loopback, which carries no Origi
   expect(await from('cross-site', 'navigate', 'document', '/')).toBe(true)
   expect(await from('same-origin', 'cors', 'empty')).toBe(true)
 })
+
+it.each(['not a url', 'http://[', '', 'ftp://example.com', 'https://example.com/'])(
+  'refuses access rule origin %j without adding it',
+  (origin) => {
+    const changed = vi.fn<() => void>()
+    const access = createAccess(changed)
+    expect(() => access.allow({ origin, verify: () => ({ login: 'guest' }) })).toThrow(
+      'Access requires a full HTTP origin',
+    )
+    expect(access.rules.size).toBe(0)
+    expect(changed).not.toHaveBeenCalled()
+  },
+)

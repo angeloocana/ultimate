@@ -226,3 +226,31 @@ it("refuses another Tailscale login's input, so only the machine owner's Antigra
   )
   await expect(call({ source: 'person' })).rejects.toThrow('ACP is not loaded')
 })
+
+it('marks an interrupted connecting session offline on open without creating a turn', async () => {
+  const { tx, entries, docs } = fakeTx()
+  const session = { status: 'connecting', permission: {} }
+  docs.set('acp.session', session)
+  Object.assign(tx, { scanConversations: async () => ({ items: [{ id: ID }] }) })
+  let open!: Opener
+  makeClient(
+    createTestExtensionHost({
+      need: () => ({}),
+      implement: () => undefined,
+      onOpen: (opener: Opener) => {
+        open = opener
+      },
+      react: () => undefined,
+      harness: () => ({
+        commit: async (runTx: (tx: Tx) => Promise<unknown>) => runTx(tx),
+        snapshot: async ({ definition }: { definition: { kind: string } }) =>
+          docs.get(definition.kind),
+      }),
+    }),
+  )
+  await using opened = new AsyncDisposableStack()
+  await open(opened)
+  expect(session).toEqual({ status: 'offline' })
+  expect(docs.has('acp.turn')).toBe(false)
+  expect(entries).toEqual([])
+})

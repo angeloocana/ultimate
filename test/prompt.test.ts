@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { context } from '../server/harness.ts'
 import { Profile } from '../extensions/subagents/api.ts'
 import { fauxServer, temp, removeTemp, until } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 
 it('renders only enabled guidance, lists off building blocks, and adds self guidance live', async () => {
   const home = await temp()
@@ -26,7 +27,14 @@ it('renders only enabled guidance, lists off building blocks, and adds self guid
   const settings = join(projectRoot, '.ultimate/settings.json')
   await writeFile(settings, JSON.stringify({ extensions: { disable: ['self'] } }))
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: await linkServerSource(await temp('source-', home), [
+      'coding-tools',
+      'conversations',
+      'prompt',
+      'self',
+      'sounds',
+      'workspaces',
+    ]),
     projectRoot,
     userHome: home,
     home: join(home, 'state'),

@@ -125,3 +125,23 @@ it('lets an agent open notifications and unsubscribe this device', async ({ onTe
     }),
   )
 })
+
+it('ignores a notification click whose url does not parse', async () => {
+  vi.useFakeTimers()
+  store.start()
+  harness.sources[0].open()
+  renderSolid(() => <Pusher />)
+  await vi.advanceTimersByTimeAsync(10)
+  flush()
+  const errors: unknown[] = []
+  const record = (event: ErrorEvent) => {
+    event.preventDefault()
+    errors.push(event.error)
+  }
+  window.addEventListener('error', record)
+  navigator.serviceWorker.dispatchEvent(
+    new MessageEvent('message', { data: { type: 'ultimate:open', url: 'http://[' } }),
+  )
+  window.removeEventListener('error', record)
+  expect(errors).toEqual([])
+})

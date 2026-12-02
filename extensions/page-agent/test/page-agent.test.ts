@@ -95,6 +95,27 @@ it('a visible page claims an unnamed request first, and only its answer is the r
   expect((await f.calls())!.calls).toEqual([])
 })
 
+it('a new UI request prunes stale unclaimed calls but keeps stale claimed calls', async () => {
+  const f = await fixture()
+  await f.action('claim', { id: f.call.id, page: 'page-a', visible: true })
+  await f.action('answer', { id: f.call.id, page: 'page-a', result: [] })
+  await f.conversation.waitForIdle(context)
+
+  const stale = { ...f.call, at: f.call.at - 60_000 }
+  const claimed = { ...stale, id: 'stale-claimed', claimed: 'page-a' }
+  await f.server.harness.commit(async (tx) => {
+    const doc = await tx.doc(Calls, ROOT_CONVERSATION_ID)
+    doc.calls = [{ ...stale, id: 'stale-unclaimed' }, claimed]
+  }, context)
+
+  await f.conversation.submit({ type: 'input', content: 'look again' }, context)
+  await until(async () => (await f.calls())!.calls.some((call) => !call.id.startsWith('stale-')))
+  expect((await f.calls())!.calls).toEqual([
+    claimed,
+    expect.objectContaining({ conversation: f.id, op: 'query' }),
+  ])
+})
+
 it('a claimed request that times out unanswered warns that it may have run', async () => {
   const f = await fixture()
   await f.action('claim', { id: f.call.id, page: 'page-a', visible: true })
