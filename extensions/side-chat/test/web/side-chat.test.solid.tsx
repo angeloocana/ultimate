@@ -1078,3 +1078,50 @@ it('each sidebar Side chat row names its source so multiple rows have distinct a
   ])
   await expectDistinctAgentNames(agent)
 })
+
+it.each(['pointercancel', 'unmount'])(
+  'dragging the floating window leaves no window listeners after %s',
+  async (end) => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    harness.desktop = true
+    HTMLElement.prototype.setPointerCapture = () => {}
+    const added = vi.spyOn(window, 'addEventListener')
+    const removed = vi.spyOn(window, 'removeEventListener')
+    let hide = () => {}
+    const view = renderSolid(() => {
+      const [shown, setShown] = createSignal(true)
+      hide = () => setShown(false)
+      return (
+        <ExtensionName value="side-chat">
+          <Show when={shown()}>
+            <SideChatOverlay />
+          </Show>
+        </ExtensionName>
+      )
+    })
+    await root({ sessions: { [ultimate]: { id: fork, startedAt: 1 } } })
+    setSideChatOpen(true)
+    flush()
+    await settle()
+    const header = view.querySelector<HTMLElement>('[data-side-chat-panel] header')!
+    header.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }),
+    )
+    const moves = () =>
+      added.mock.calls.filter(([type]) => type === 'pointermove').map(([, fn]) => fn)
+    expect(moves()).toHaveLength(1)
+    if (end === 'pointercancel') window.dispatchEvent(new PointerEvent('pointercancel'))
+    else {
+      hide()
+      flush()
+    }
+    const gone = removed.mock.calls.filter(([type]) => type === 'pointermove').map(([, fn]) => fn)
+    expect(gone).toEqual(moves())
+    added.mockRestore()
+    removed.mockRestore()
+  },
+)

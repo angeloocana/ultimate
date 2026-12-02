@@ -15,17 +15,23 @@ vi.mock('../lib/exec.ts', async (original) => ({
   exec: build,
 }))
 
-function page(web: Awaited<ReturnType<typeof createWeb>>) {
-  return new Promise<string>((resolve, reject) => {
+function serve(web: Awaited<ReturnType<typeof createWeb>>, url = '/') {
+  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+    let status = 0
     const response = {
-      writeHead: () => response,
-      end: (body: string) => resolve(body),
+      writeHead: (code: number) => {
+        status = code
+        return response
+      },
+      end: (body: string) => resolve({ status, body }),
     }
     web
-      .handle({ url: '/', headers: {} } as IncomingMessage, response as unknown as ServerResponse)
+      .handle({ url, headers: {} } as IncomingMessage, response as unknown as ServerResponse)
       .catch(reject)
   })
 }
+
+const page = async (web: Awaited<ReturnType<typeof createWeb>>) => (await serve(web)).body
 
 test('a page load after a source change gets the last bundle this process built while the next one builds', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-stale-')))
@@ -125,6 +131,38 @@ test('a page load after a trust revoke waits for the rebuild instead of serving 
     expect(await second).not.toContain(facet)
   } finally {
     for (const release of releases) release()
+    await web.close()
+  }
+})
+
+test('a malformed percent-encoded path answers 400', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-malformed-')))
+  const userHome = join(root, 'home')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await mkdir(join(root, 'project'))
+  const ultimateRoot = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1)
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), '<head></head>page')
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
+    return { stdout: '', stderr: '' }
+  })
+  const web = await createWeb({
+    ultimateRoot,
+    projectRoot: join(root, 'project'),
+    userHome,
+    home: join(root, 'state'),
+    watch: fakeWatcher().watch,
+    before: async () => {},
+    held: () => false,
+    pages: () => 0,
+    changed: () => {},
+    notice: (message) => expect.fail(message),
+  })
+  try {
+    expect(await serve(web, '/%E0%A4%A')).toEqual({ status: 400, body: 'Bad request path' })
+  } finally {
     await web.close()
   }
 })

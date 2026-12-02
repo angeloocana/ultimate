@@ -44,6 +44,7 @@ export function speakCommand(command: string[], text: string, signal: AbortSigna
     let bytes = 0
     let stderr = ''
     const fail = (error: Error) => {
+      signal.removeEventListener('abort', abort)
       reject(error)
       child.kill('SIGKILL')
       child.stdin.destroy()

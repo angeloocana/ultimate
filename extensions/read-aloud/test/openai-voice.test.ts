@@ -165,3 +165,22 @@ it('skips an unreadable message and keeps reading', async () => {
   expect(warn).toHaveBeenCalledTimes(2)
   warn.mockRestore()
 })
+
+it('a settled request leaves no abort listener on its signal', async () => {
+  const { voice, event, creates } = fakeRealtime()
+  const signal = new AbortController().signal
+  const added = vi.spyOn(signal, 'addEventListener')
+  const removed = vi.spyOn(signal, 'removeEventListener')
+  const speaking = voice.speak('sk', 'Hi.', 'cedar', signal)
+  await until(() => creates().length === 1)
+  event({
+    type: 'response.created',
+    response: { id: 'r1', metadata: creates()[0].response!.metadata },
+  })
+  event({ type: 'response.done', response: { id: 'r1', status: 'completed' } })
+  await speaking
+  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
+  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
+  expect(listeners.length).toBeGreaterThan(0)
+  expect(gone).toEqual(expect.arrayContaining(listeners))
+})

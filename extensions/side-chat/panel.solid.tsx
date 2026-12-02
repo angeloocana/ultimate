@@ -850,6 +850,8 @@ export function SideChatOverlay() {
     if (snap() === 'full') return FULL_HEIGHT
     return `${REST * 100}dvh`
   }
+  let endDrag: (() => void) | undefined
+  onCleanup(() => endDrag?.())
   const drag = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     if (phone()) return swipe(event)
     if ((event.target as HTMLElement).closest('button, [popover], label')) return
@@ -868,9 +870,14 @@ export function SideChatOverlay() {
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      endDrag = undefined
     }
+    endDrag?.()
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    endDrag = up
   }
   const style = () => {
     const at = place()

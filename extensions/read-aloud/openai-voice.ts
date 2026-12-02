@@ -199,23 +199,21 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
       const ws = await waitFor(ready, signal)
       signal.throwIfAborted()
       const tag = String(++next)
+      let aborted = () => {}
       const pcm = new Promise<Buffer>((resolve, reject) => {
         const pending: Pending = { chunks: [], resolve, reject }
         waiting.set(tag, pending)
-        signal.addEventListener(
-          'abort',
-          () => {
-            waiting.delete(tag)
-            const id = [...running].find(([, item]) => item === pending)?.[0]
-            if (id) {
-              running.delete(id)
-              ws.send(JSON.stringify({ type: 'response.cancel', response_id: id }))
-            }
-            reject(signal.reason as Error)
-          },
-          { once: true },
-        )
-      })
+        aborted = () => {
+          waiting.delete(tag)
+          const id = [...running].find(([, item]) => item === pending)?.[0]
+          if (id) {
+            running.delete(id)
+            ws.send(JSON.stringify({ type: 'response.cancel', response_id: id }))
+          }
+          reject(signal.reason as Error)
+        }
+        signal.addEventListener('abort', aborted, { once: true })
+      }).finally(() => signal.removeEventListener('abort', aborted))
       ws.send(
         JSON.stringify({
           type: 'response.create',
