@@ -3,7 +3,7 @@ import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 // restore that installs a backup as a home's state.
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { backUp, backupPath, classify, Conflict, readBackup } from '../backup.ts'
@@ -22,6 +22,7 @@ import { acquireLock } from '../../../lib/lock.ts'
 import { findProject, main, restore } from '../../../scripts/restore.ts'
 import { cloudStub } from './cloud-stub.ts'
 import { eventHost, fauxServer, post, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 const key = 'github.com/o/app'
 const stub = cloudStub()
@@ -680,7 +681,16 @@ it('backs up from the UI, records the refusal as a failed event with the sentenc
     JSON.stringify({ extensions: { enable: ['cloud'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: await linkServerSource(await temp(), [
+      'automations',
+      'cloud',
+      'conversations',
+      'lineage',
+      'messages',
+      'secrets',
+      'subagents',
+      'workspaces',
+    ]),
     projectRoot,
     userHome,
     home: join(userHome, 'state'),
