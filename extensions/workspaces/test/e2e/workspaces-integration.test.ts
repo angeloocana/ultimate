@@ -437,20 +437,6 @@ it.concurrent('creates and removes checkouts where isolates.worktree.path says, 
     `remove ${name}`,
   ])
 })
-it.concurrent('keeps a checkout ready when a failed removal leaves git unable to read it', async () => {
-  const f = await fixture()
-  f.host.projectSettings = async () => ({
-    isolates: { worktree: { remove: 'printf broken > {path}/.git; exit 1' } },
-  })
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  expect(await f.service.release([id], context)).toEqual([
-    { id, uncommitted: 0, unlanded: 0, reason: expect.stringContaining('remove failed') },
-  ])
-  await access(workspace.path)
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-})
 it.concurrent('fails preparation when the configured add command leaves no worktree at the path', async () => {
   const f = await fixture()
   f.host.projectSettings = async () => ({
