@@ -24,7 +24,9 @@ function remembered(
     return hit
   }
   const loading = load()
-  loading.catch(() => cache.delete(key))
+  loading.catch(() => {
+    if (cache.get(key) === loading) cache.delete(key)
+  })
   cache.set(key, loading)
   if (cache.size > limit) {
     const [oldest, evicted] = cache.entries().next().value!

@@ -54,7 +54,7 @@ export function formatKeys(keys: string): string[] {
   const parts = keys
     .trim()
     .toLowerCase()
-    .split('+')
+    .split(/\+(?!$)/)
     .map((part) => (part === 'esc' ? 'escape' : part))
   return [
     ...order.filter((modifier) => parts.includes(modifier)),
