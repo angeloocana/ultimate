@@ -107,6 +107,9 @@ it('tells another running Ultimate one-way, and its @ultimate answers with a tel
     text: 'Landed abc.',
     remote: { project: 'beta' },
   })
+  // Logged is not delivered: let A's @ultimate take B's tell first, or it steers into the next turn's tool call.
+  await until(() => a.seen.some((text) => text.startsWith('Message from @ultimate@beta on ')))
+  await a.server.harness.waitForIdle(context)
   // reply: true is refused before anything is sent.
   await tell(a, `return await tools.tell({ project: 'beta', text: 'Wait for me', reply: true })`)
   await a.server.harness.waitForIdle(context)
