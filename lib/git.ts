@@ -29,7 +29,9 @@ export async function refFiles(cwd: string, branch?: string) {
 }
 
 export const isNoRepository = (error: unknown) =>
-  /not a git repository \(or any of the parent directories\)/.test(errorMessage(error))
+  /not a git repository \(or any (of the parent directories|parent up to mount point)/.test(
+    errorMessage(error),
+  )
 export const isNoCommit = (error: unknown) =>
   /does not have any commits yet/.test(errorMessage(error))
 

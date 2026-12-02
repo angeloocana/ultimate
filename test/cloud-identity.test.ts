@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { projectIdentity, projectKey } from '../lib/project-identity.ts'
-import { git } from '../lib/git.ts'
+import { git, isNoRepository } from '../lib/git.ts'
 import { temp } from './helpers.ts'
 
 it.each([
@@ -75,4 +75,13 @@ it('fails when git cannot read the identity, instead of calling the project loca
   await writeFile(join(brokenGitfile, '.git'), 'gitdir: /nowhere\n')
   await expect(projectIdentity(brokenGitfile)).rejects.toThrow(/not a git repository: /)
   await expect(projectIdentity(join(checkout, 'gone'))).rejects.toThrow(/ENOENT/)
+})
+
+it('counts both of git discovery messages as no repository, and a broken gitfile as an error', () => {
+  for (const tail of [
+    '(or any of the parent directories): .git',
+    '(or any parent up to mount point /Volumes)',
+  ])
+    expect(isNoRepository(new Error(`fatal: not a git repository ${tail}`))).toBe(true)
+  expect(isNoRepository(new Error('fatal: not a git repository: /srv/x/.git'))).toBe(false)
 })
