@@ -203,6 +203,43 @@ it('queues a follow-up from a long press on send', async () => {
   ])
 })
 
+it('keeps the editor focused when pressing prompt controls or a send-menu item', async () => {
+  await show(17, { 'pi.live': { run: { taskId: 3, inputs: [], turns: 0 } } })
+  fillComposer(17, 'next prompt')
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const stop = container.querySelector('[aria-label="Stop the run in conversation #17"] svg')!
+  const attach = container.querySelector('[aria-label="Attach images"] svg')!
+  const send = container.querySelector('[aria-label="Send prompt to conversation #17"]')!
+  const press = (target: Element) => {
+    const init = { bubbles: true, cancelable: true }
+    return [new PointerEvent('pointerdown', init), new MouseEvent('mousedown', init)].map(
+      (event) => {
+        target.dispatchEvent(event)
+        return event.defaultPrevented
+      },
+    )
+  }
+
+  editor.focus()
+  expect(press(stop)).toEqual([true, true])
+  expect(press(attach)).toEqual([true, true])
+  expect(press(editor)).toEqual([false, false])
+  editor.blur()
+  expect(press(stop)).toEqual([false, false])
+  expect(press(attach)).toEqual([false, false])
+
+  editor.focus()
+  send.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+  await settle()
+  flush()
+  expect(document.activeElement).toBe(editor)
+  const item = document.querySelector('[role="menu"][data-open] [role="menuitem"]')!
+  expect(press(item)).toEqual([true, true])
+})
+
 it('withdraws a queued steer into the next steer, and restores both when the submit fails', async () => {
   await show(12, {
     'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } },

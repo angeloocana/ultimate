@@ -19,6 +19,7 @@ import {
   useSystem,
   useViewport,
 } from '@/sdk/solid'
+import { worktreeOf } from '../../lib/worktree.shared.ts'
 import { MEMORY_SURFACE, useOpenMemory } from '../lineage/ui.solid.tsx'
 import type { GithubRepo } from '../workspaces/refs.ts'
 import { useProjectRepo } from '../workspaces/ui.solid.tsx'
@@ -67,11 +68,9 @@ export function Project(props: { root?: ConversationId; shown: boolean; children
     const current = system()
     if (!current) return undefined
     const home = current.machine.home
-    const worktree = /\/\.ultimate\/projects\/(.+)-[\da-f]{8}\/worktrees\/(\d+)$/.exec(
-      current.project.root,
-    )
-    const path = worktree ? `#${worktree[2]}` : shortenPath(current.project.root, { home })
-    const folder = worktree?.[1] ?? current.project.name
+    const worktree = worktreeOf(current.project.root)
+    const path = worktree ? `#${worktree.id}` : shortenPath(current.project.root, { home })
+    const folder = worktree?.project ?? current.project.name
     return {
       folder,
       name: prettyName(folder),
