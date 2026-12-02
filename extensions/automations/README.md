@@ -7,7 +7,8 @@ Exactly one per automation:
 - **Schedule.** `cron "0 9 * * 1-5" Europe/Vienna`: five fields (minute, hour, day of month, month, weekday) with
   numbers, lists, ranges and steps; Sunday is 0 or 7; the timezone defaults to the machine's. `at
   2026-12-01T09:00:00Z` or `in 30m` / `2h` / `1d` fires once, then disables (prefer explicit ISO offsets). `every 15m`
-  is an elapsed interval of at least one second (units s, m, h, d). Overdue fires run once after a restart; an
+  repeats at an elapsed interval. Delays and intervals must be at least one second (units s, m, h, d).
+  Overdue fires run once after a restart; an
   overlapping prompt run is recorded as skipped. Editing other fields keeps the next fire time; resuming a spent
   one-shot is refused until its time is updated.
 - **Event.** `event: {name, where?}` fires for matching domain events after creation or resume. `automation events`

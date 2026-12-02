@@ -520,6 +520,18 @@ export default host => { host.resource('cleanup.process',()=>{
     expect(error).toHaveBeenCalledWith('Request failed: GET /some/page:', failure)
     expect(JSON.stringify(error.mock.calls)).not.toContain('secret')
   })
+  it('answers 400 to an invalid request URL', async () => {
+    const { server } = await fixture()
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(server.url, { path: '//example.invalid:invalid' }, (response) => {
+        response.resume()
+        resolve(response.statusCode)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(status).toBe(400)
+  })
   it('answers 400 to a malformed percent-encoded path', async () => {
     const { server } = await fixture()
     const response = await fetch(`${server.url}/%E0%A4%A`)

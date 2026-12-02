@@ -235,8 +235,8 @@ export async function askSummaryModel(
 
 function parseJsonResponse(text: string): unknown {
   const trimmed = text.trim()
-  if (!trimmed.startsWith('```') || !trimmed.endsWith('```')) return JSON.parse(trimmed)
-  return JSON.parse(trimmed.slice(trimmed.indexOf('\n') + 1, -3))
+  const fenced = /^(`{3,})(?:[ \t]*[\w-]+)?\s*(\{[\s\S]*\})\s*\1`*$/.exec(trimmed)
+  return JSON.parse(fenced?.[2] ?? trimmed)
 }
 
 export async function generateSummary(
