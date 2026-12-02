@@ -226,3 +226,13 @@ it('keeps the result of a check whose TMPDIR cannot be removed', async () => {
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+it('names a failed test on the last output line even without a trailing newline', async () => {
+  vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
+    options.onOutput('ok\n FAIL  test/last.test.ts > ends without newline')
+    return { code: 1, outOfMemory: false }
+  })
+  expect(await runLanderCheck('.', 'pnpm test', context)).toMatchObject({
+    cause: 'exit 1: test/last.test.ts > ends without newline',
+  })
+})

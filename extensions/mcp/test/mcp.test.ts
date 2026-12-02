@@ -215,6 +215,10 @@ it('lists a server too large for one tool result by name, and gives the schemas 
   expect(matched).toContain('tool_190: ')
   expect(matched).not.toContain('tool_1: ')
 
+  const invalid = await tool.execute({ server: 'many', match: '[' }, {} as never, {} as never)
+  expect(invalid.isError).toBe(true)
+  expect((invalid.output as { text: string }[])[0].text).toContain('match "[" is not a valid regex')
+
   const short = await text({ server: 'short' })
   expect(short).toContain('\nshort_699')
   expect(short).not.toContain('input:')
