@@ -175,15 +175,18 @@ export default function antigravity(
         }
         if (checkpointFailed) throw checkpointFailed
         const tail = stderr.trim().split('\n').slice(-10).join('\n')
-        const failure =
-          exitCode === 127 || /ENOENT/.test(spawnError ?? '')
-            ? `\`${command()}\` was not found: install the Antigravity CLI and log in by running \`agy\` once.`
-            : /authentication required/i.test(`${last?.error ?? ''}\n${stderr}`)
-              ? 'agy is not logged in: run `agy` once interactively to log in, then call antigravity again.'
-              : spawnError ||
-                (exitCode !== 0 || !last
-                  ? `agy exited ${exitCode}: ${last?.error || tail || 'no output'}. Its full output is in ${log}; fix the cause it names and call antigravity again${conversation ? ' with this conversation to continue' : ''}.`
-                  : last.error)
+        const missingCommand =
+          exitCode === 127 ||
+          (exitCode === 126 && stderr.includes('cannot execute: No such file or directory')) ||
+          /ENOENT/.test(spawnError ?? '')
+        const failure = missingCommand
+          ? `\`${command()}\` was not found: install the Antigravity CLI and log in by running \`agy\` once.`
+          : /authentication required/i.test(`${last?.error ?? ''}\n${stderr}`)
+            ? 'agy is not logged in: run `agy` once interactively to log in, then call antigravity again.'
+            : spawnError ||
+              (exitCode !== 0 || !last
+                ? `agy exited ${exitCode}: ${last?.error || tail || 'no output'}. Its full output is in ${log}; fix the cause it names and call antigravity again${conversation ? ' with this conversation to continue' : ''}.`
+                : last.error)
         const error = [failure, logFailed].filter(Boolean).join('\n') || undefined
         const tokens = last?.usage?.total_tokens
         return deliver({
