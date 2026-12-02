@@ -1,8 +1,17 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { createModels } from '@earendil-works/pi-ai/models'
+import {
+  createRegistry,
+  defineDoc,
+  Harness,
+  ROOT_CONVERSATION_ID,
+} from '@earendil-works/pi-durable'
+import type { EntryId } from '@earendil-works/pi-durable'
+import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import { context } from '../server/harness.ts'
+import { activeChapter } from '../lib/chapters.ts'
+import { context, prepareHarness } from '../server/harness.ts'
 import { EventFeed } from '../server/events.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import { UiState } from '../shared/ui-state.ts'
@@ -66,6 +75,48 @@ async function serve(home?: string) {
 const sets = (set: Record<string, unknown>) =>
   Object.entries(set).map(([key, value]) => ({ key, value }))
 const deletes = (...keys: string[]) => keys.map((key) => ({ key }))
+
+it('does not copy pre-upgrade UI state when forking at an old entry', async () => {
+  const folder = await temp()
+  const home = join(folder, 'state')
+  const legacyUi = defineDoc({
+    ...UiState.definition,
+    history: 'rewindable',
+    fork: 'asOf',
+  })
+  await mkdir(home)
+  const { database } = await activeChapter(home)
+  const legacy = await Harness.open(
+    await openNodeSqliteStorage(database),
+    { models: createModels(), registry: createRegistry() },
+    context,
+  )
+  let entry: EntryId
+  try {
+    const root = await legacy.root(context)
+    await root.commit(async (tx) => {
+      ;(await tx.doc(legacyUi, root.id))['shell.panel'] = 'tasks'
+    }, context)
+    entry = (await root.commit((tx) => tx.appendEntry(root.id, { kind: 'test.seed' }), context)).id
+  } finally {
+    await legacy.close(context)
+  }
+  const prepared = await prepareHarness({
+    ultimateRoot: folder,
+    home,
+    userHome: join(folder, 'user'),
+  })
+  const opened = await prepared.open(false)
+  const { root, harness } = opened
+  try {
+    expect(await harness.snapshot(UiState, root.id, context)).toEqual({ 'shell.panel': 'tasks' })
+    const fork = await root.fork(entry, { ownership: { kind: 'ownerless' } }, context)
+    expect(await harness.snapshot(legacyUi, fork.id, context)).toBeUndefined()
+  } finally {
+    await opened.close()
+    await prepared.closeTelemetry()
+  }
+})
 
 it('records each stored UI-state change in the commit that writes it, with who, from where and the device', async () => {
   const { server, send, post, changes } = await serve()
