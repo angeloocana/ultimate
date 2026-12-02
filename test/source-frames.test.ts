@@ -45,6 +45,23 @@ it('maps bundled frames to their source files and keeps the rest', async () => {
   ])
 })
 
+it.each([
+  ['invalid map URL', 'http://[bad]/map', undefined],
+  ['HTML in place of the map', 'bad.js.map', '<!doctype html>'],
+  ['JSON that is not a source map', 'bad.js.map', '{}'],
+])('keeps a frame with %s without losing other mappings', async (_case, url, body) => {
+  const stack =
+    'at Bad (http://host/assets/bad.js:1:1)\nat Crash (http://host/assets/web-1.js:1:17)'
+  const source = await sourceFrames(stack, async (asset) => {
+    if (asset === 'http://host/assets/bad.js') return `//# sourceMappingURL=${url}`
+    if (asset === 'http://host/assets/bad.js.map') return body
+    return files[asset]
+  })
+  expect(source).toBe(
+    'at Bad (http://host/assets/bad.js:1:1)\nat Crash (/repo/extensions/a/web.tsx:3:9)',
+  )
+})
+
 afterEach(() => vi.unstubAllGlobals())
 
 it("fetches only its own origin's bundle assets", async () => {

@@ -8,17 +8,16 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { useToolDuration, ROOT, useDocOf, type SolidToolProps } from '@/sdk/solid'
+import { trimmedString } from '../../lib/object.shared.ts'
 import { TodosDoc } from './refs.ts'
-
-const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
 export function TodoCall(props: SolidToolProps) {
   const duration = useToolDuration(() => props.call)
   const todos = useDocOf(() => ROOT, TodosDoc)
-  const action = () => words(props.call.args.action)
-  const owner = () => words(props.call.args.owner)
+  const action = () => trimmedString(props.call.args.action)
+  const owner = () => trimmedString(props.call.args.owner)
   const todoText = () => {
-    if (action() === 'add' || action() === 'update') return words(props.call.args.text)
+    if (action() === 'add' || action() === 'update') return trimmedString(props.call.args.text)
     const id = props.call.args.id
     return (
       /^Done \d+: ([^]*)$/.exec(props.call.output)?.[1] ??

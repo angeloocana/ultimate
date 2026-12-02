@@ -16,11 +16,11 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
+import { trimmedString } from '../../lib/object.shared.ts'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { MemoryChip } from './ui.solid.tsx'
 
-const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 const failed = (call: ToolCallView) => call.status === 'error' || call.status === 'interrupted'
 
 type RememberOp = {
@@ -37,12 +37,12 @@ function rememberOps(ops: unknown): RememberOp[] {
   return ops.flatMap((raw) => {
     if (!raw || typeof raw !== 'object') return []
     const { op, slug, kind, line, body, source } = raw as Record<string, unknown>
-    if ((op !== 'add' && op !== 'update' && op !== 'delete') || !words(slug)) return []
+    if ((op !== 'add' && op !== 'update' && op !== 'delete') || !trimmedString(slug)) return []
     const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
     return [
       {
         op,
-        slug: words(slug),
+        slug: trimmedString(slug),
         kind: text(kind),
         line: text(line),
         body: text(body),
@@ -171,9 +171,9 @@ export function MemoryCall(props: SolidToolProps) {
   const duration = useToolDuration(() => props.call)
   const slugs = createMemo(() => {
     const read = props.call.args.read
-    return (Array.isArray(read) ? read : [read]).map(words).filter(Boolean)
+    return (Array.isArray(read) ? read : [read]).map(trimmedString).filter(Boolean)
   })
-  const query = () => words(props.call.args.query)
+  const query = () => trimmedString(props.call.args.query)
   return (
     <Show when={!failed(props.call)} fallback={props.core}>
       <Tool>

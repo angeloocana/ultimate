@@ -12,7 +12,8 @@ export async function sourceFrames(
     if (!map) {
       map = read(script).then(async (code) => {
         const url = code && /\/\/# sourceMappingURL=(\S+)\s*$/.exec(code)?.[1]
-        const json = url && (await read(new URL(url, script).href))
+        const mapUrl = url && URL.parse(url, script)
+        const json = mapUrl && (await read(mapUrl.href))
         return json ? new TraceMap(json) : undefined
       })
       maps.set(script, map)
@@ -22,10 +23,14 @@ export async function sourceFrames(
   const found = [...text.matchAll(frame)]
   const resolved = await Promise.all(
     found.map(async ([, script, line, column]) => {
-      const map = await load(script)
-      const position =
-        map && originalPositionFor(map, { line: Number(line), column: Number(column) - 1 })
-      return position?.source && `${position.source}:${position.line}:${position.column + 1}`
+      try {
+        const map = await load(script)
+        const position =
+          map && originalPositionFor(map, { line: Number(line), column: Number(column) - 1 })
+        return position?.source && `${position.source}:${position.line}:${position.column + 1}`
+      } catch {
+        return undefined
+      }
     }),
   )
   let at = 0

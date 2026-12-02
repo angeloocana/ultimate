@@ -546,35 +546,39 @@ export default function instanceExtension(
           .slice(-100000)
       }
       const notReady = () => new Error(`Instance did not become ready:\n${item.output}`)
-      const serving = new Promise<void>((resolve, reject) => {
-        let stdout = ''
-        child.stdout?.on('data', (chunk: Buffer) => {
-          append(chunk)
-          stdout += chunk.toString()
-          const lines = stdout.split('\n')
-          stdout = lines.pop()!.slice(-10000)
-          for (const line of lines) {
-            const match = /^Ultimate: (http:\/\/127\.0\.0\.1:([1-9]\d*))\r?$/.exec(line)
-            if (match) {
-              item.url = match[1]
-              resolve()
-            }
+      const { promise: serving, resolve, reject } = Promise.withResolvers<void>()
+      let stdout = ''
+      child.stdout?.on('data', (chunk: Buffer) => {
+        append(chunk)
+        stdout += chunk.toString()
+        const lines = stdout.split('\n')
+        stdout = lines.pop()!.slice(-10000)
+        for (const line of lines) {
+          const match = /^Ultimate: (http:\/\/127\.0\.0\.1:([1-9]\d*))\r?$/.exec(line)
+          if (match) {
+            item.url = match[1]
+            resolve()
           }
-        })
-        child.on('error', (error) => {
-          item.output += String(error)
-          reject(notReady())
-        })
-        child.on('exit', () => reject(notReady()))
-        const signal = context.abortSignal
-        if (signal?.aborted) reject(signal.reason)
-        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+        }
       })
+      child.on('error', (error) => {
+        item.output += String(error)
+        reject(notReady())
+      })
+      child.on('exit', () => reject(notReady()))
       child.stderr?.on('data', append)
+      const signal = context.abortSignal
+      const abort = () => reject(signal?.reason)
+      if (signal?.aborted) abort()
+      else signal?.addEventListener('abort', abort, { once: true })
       try {
-        output(`Starting ${id}\n`)
-        await within(60000, serving, notReady, context.abortSignal)
-        context.abortSignal?.throwIfAborted()
+        try {
+          output(`Starting ${id}\n`)
+          await within(60000, serving, notReady, signal)
+        } finally {
+          signal?.removeEventListener('abort', abort)
+        }
+        signal?.throwIfAborted()
         return info(item)
       } catch (error) {
         await stop(instances, id)

@@ -13,10 +13,10 @@ import {
   useToolDuration,
   type SolidToolProps,
 } from '@/sdk/solid'
+import { trimmedString } from '../../lib/object.shared.ts'
 import { ThumbnailAction, VideosDoc } from './refs.ts'
 import type { AskDetails } from './refs.ts'
 
-const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 const seconds = (value: number) => `${Math.round(value)} s`
 
 function range(args: SolidToolProps['call']['args']) {
@@ -42,7 +42,7 @@ export function VideoAskCall(props: SolidToolProps) {
 function AskCard(props: { call: SolidToolProps['call'] }) {
   const duration = useToolDuration(() => props.call)
   const videos = useDocOf(() => ROOT, VideosDoc)
-  const video = () => videos()?.videos[words(props.call.args.id)]
+  const video = () => videos()?.videos[trimmedString(props.call.args.id)]
   const details = () => props.call.details as AskDetails | undefined
   const answered = () => {
     const value = details()
@@ -74,11 +74,11 @@ function AskCard(props: { call: SolidToolProps['call'] }) {
       `${formatTokens(done.usage.candidatesTokenCount)} out`,
     ].join(' · ')
   }
-  const name = () => details()?.name ?? video()?.name ?? words(props.call.args.id)
+  const name = () => details()?.name ?? video()?.name ?? trimmedString(props.call.args.id)
   const length = () => details()?.seconds ?? video()?.seconds
   const thumbnail = useAction(
     ThumbnailAction,
-    { id: untrack(() => words(props.call.args.id)) },
+    { id: untrack(() => trimmedString(props.call.args.id)) },
     { conversation: ROOT, onError: keepLast, on: () => video()?.thumbnail },
   )
   const image = () => (video()?.thumbnail ? thumbnail.data() : undefined)
@@ -137,7 +137,7 @@ function AskCard(props: { call: SolidToolProps['call'] }) {
           </div>
           <div class="min-w-0 flex-1 space-y-1.5">
             <p class="font-sans text-[13px] leading-snug text-foreground/90">
-              {words(props.call.args.question)}
+              {trimmedString(props.call.args.question)}
             </p>
             <ol
               aria-label={`Video question #${props.call.id} progress`}

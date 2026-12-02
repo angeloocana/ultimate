@@ -13,16 +13,15 @@ import {
   writerNow,
   type ToolCallView,
 } from '@/sdk/solid'
+import { trimmedString } from '../../lib/object.shared.ts'
 import { openUltimate, useOpenGoal } from './chip.solid.tsx'
 import { GoalDoc, StartAction } from './refs.ts'
-
-const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
 export function ProposedGoal(props: { call: ToolCallView }) {
   const doc = useDocOf(() => ROOT, GoalDoc)
   const started = () => doc()?.goals.find((goal) => goal.proposal === props.call.id)
   const open = useOpenGoal()
-  const proposed = () => words(props.call.args.text)
+  const proposed = () => trimmedString(props.call.args.text)
   return (
     <Card data-goal-proposal={props.call.id}>
       <header class="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2 font-mono text-[11px] text-muted-foreground">

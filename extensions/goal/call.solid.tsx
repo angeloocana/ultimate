@@ -3,27 +3,30 @@ import type { JSX } from '@solidjs/web'
 import { For, Show, createMemo } from 'solid-js'
 import { Tool, ToolContent, ToolHeader, ToolSection } from '@/components/ai/tool.solid.tsx'
 import { useToolDuration, type ToolCallView } from '@/sdk/solid'
+import { trimmedString } from '../../lib/object.shared.ts'
 import { ProposedGoal } from './propose.solid.tsx'
 
-const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 const prose = 'font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-foreground/90'
 
 function headline(args: ToolCallView['args']): [string, string?] {
   const n = typeof args.n === 'number' ? args.n : ''
   const count = Array.isArray(args.criteria) ? args.criteria.length : 0
-  switch (words(args.action)) {
+  switch (trimmedString(args.action)) {
     case 'criteria':
       return ['Set criteria', count ? `${count} to meet` : undefined]
     case 'decide':
-      return ['Decided', [words(args.question), words(args.picked)].filter(Boolean).join(' → ')]
+      return [
+        'Decided',
+        [trimmedString(args.question), trimmedString(args.picked)].filter(Boolean).join(' → '),
+      ]
     case 'met':
       return [`Criterion ${n} met`]
     case 'failed':
       return [`Criterion ${n} not met yet`]
     case 'finish':
-      return ['Goal finished', words(args.outcome)]
+      return ['Goal finished', trimmedString(args.outcome)]
     case 'pause':
-      return ['Waiting on you', words(args.reason)]
+      return ['Waiting on you', trimmedString(args.reason)]
     case 'resume':
       return ['Back on the goal']
     default:
@@ -52,10 +55,10 @@ function GoalTool(props: { call: ToolCallView }) {
   const args = () => props.call.args
   const title = createMemo(() => headline(args()))
   const criteria = createMemo(() =>
-    Array.isArray(args().criteria) ? (args().criteria as unknown[]).map(words) : [],
+    Array.isArray(args().criteria) ? (args().criteria as unknown[]).map(trimmedString) : [],
   )
-  const reason = () => words(args().reason)
-  const summary = () => words(args().summary)
+  const reason = () => trimmedString(args().reason)
+  const summary = () => trimmedString(args().summary)
   const paused = () => args().action === 'pause'
   return (
     <Tool>

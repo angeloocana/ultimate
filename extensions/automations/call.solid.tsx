@@ -18,10 +18,10 @@ import {
   switchConversation,
   type SolidToolProps,
 } from '@/sdk/solid'
+import { stringOrEmpty } from '../../lib/object.shared.ts'
 import { openAutomation, openAutomationsPanel } from './navigation.web.ts'
 
 const shell = { openPanel, showSurface, switchConversation }
-const words = (value: unknown) => (typeof value === 'string' ? value : '')
 
 function TextSection(props: { label: string; text: string }) {
   return (
@@ -38,13 +38,15 @@ function TextSection(props: { label: string; text: string }) {
 export function AutomationCall(props: SolidToolProps) {
   const duration = useToolDuration(() => props.call)
   const args = () => props.call.args
-  const action = () => words(args().action) || '…'
+  const action = () => stringOrEmpty(args().action) || '…'
   const id = createMemo(
-    () => words(args().id) || (/^(A\d+|[a-z][a-z0-9-]*) .+ — /.exec(props.call.output)?.[1] ?? ''),
+    () =>
+      stringOrEmpty(args().id) ||
+      (/^(A\d+|[a-z][a-z0-9-]*) .+ — /.exec(props.call.output)?.[1] ?? ''),
   )
-  const name = () => words(args().name)
-  const schedule = () => words(args().schedule)
-  const ask = () => words(args().ask)
+  const name = () => stringOrEmpty(args().name)
+  const schedule = () => stringOrEmpty(args().schedule)
+  const ask = () => stringOrEmpty(args().ask)
   const kind = () =>
     args().event || args().condition ? Zap : ask() ? Radar : schedule() ? CalendarClock : Timer
   const destination = () => (id() ? `Show ${id()} in Automations` : 'Show Automations')
@@ -78,8 +80,10 @@ export function AutomationCall(props: SolidToolProps) {
               <Show when={name()}>
                 <span class="text-foreground/85"> {name()}</span>
               </Show>
-              {action() === 'abort' && words(args().runId) && ` run ${words(args().runId)}`}
-              {words(args().to) && ` → ${words(args().to)}`}
+              {action() === 'abort' &&
+                stringOrEmpty(args().runId) &&
+                ` run ${stringOrEmpty(args().runId)}`}
+              {stringOrEmpty(args().to) && ` → ${stringOrEmpty(args().to)}`}
             </>
           }
         />
@@ -99,8 +103,8 @@ export function AutomationCall(props: SolidToolProps) {
       </div>
       <ToolContent>
         <TextSection label="Watch for" text={ask()} />
-        <TextSection label="Prompt" text={words(args().prompt)} />
-        <TextSection label="Reason" text={words(args().reason)} />
+        <TextSection label="Prompt" text={stringOrEmpty(args().prompt)} />
+        <TextSection label="Reason" text={stringOrEmpty(args().reason)} />
         <ToolOutput isError={props.call.status === 'error'} output={props.call.output} />
         <ToolDiagnostics diagnostics={props.call.diagnostics} />
       </ToolContent>

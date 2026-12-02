@@ -14,6 +14,7 @@ type Stage = {
 
 let stage: Stage = { blocked: false }
 let band: Band | undefined
+let selection: AbortController | undefined
 let cancels: Cancel[] = []
 const listeners = new Set<() => void>()
 
@@ -27,41 +28,43 @@ export const subscribe = (listener: () => void) => {
 }
 export const current = () => stage
 
-async function resumeAudioAfterGesture() {
-  const { unlock, running } = await engine()
-  await unlock()
-  if (running()) set({ blocked: false })
-}
-function waitForGesture() {
+function waitForGesture(signal: AbortSignal, resume: () => Promise<void>) {
+  const events = ['pointerdown', 'keydown'] as const
   const once = () => {
-    for (const type of ['pointerdown', 'keydown'] as const) removeEventListener(type, once, true)
-    resumeAudioAfterGesture().catch((error: unknown) => console.warn('Audio start failed', error))
+    for (const type of events) removeEventListener(type, once, true)
+    resume().catch((error: unknown) => console.warn('Audio start failed', error))
   }
-  for (const type of ['pointerdown', 'keydown'] as const)
-    addEventListener(type, once, { capture: true })
+  for (const type of events) addEventListener(type, once, { capture: true, signal })
 }
 
 export async function conduct(variant: Variant | undefined) {
   if (variant === stage.variant) return
+  selection?.abort()
   band?.dispose()
   band = undefined
   if (!variant) {
+    selection = undefined
     stopDemo()
     set({ variant: undefined, blocked: false })
     return
   }
-  set({ variant })
+  selection = new AbortController()
+  const { signal } = selection
+  set({ variant, blocked: false })
   const tone = await engine()
-
-  const variantSuperseded = stage.variant !== variant
-  if (variantSuperseded) return
+  if (signal.aborted) return
 
   const browserNeedsAudioGesture = !navigator.userActivation.hasBeenActive
-  if (browserNeedsAudioGesture) {
-    set({ blocked: true })
-    waitForGesture()
-  } else await tone.unlock()
+  if (!browserNeedsAudioGesture) await tone.unlock()
+  if (signal.aborted) return
   band = tone.band(variant)
+  if (browserNeedsAudioGesture) {
+    waitForGesture(signal, async () => {
+      await tone.unlock()
+      if (!signal.aborted && tone.running()) set({ blocked: false })
+    })
+    set({ blocked: true })
+  }
 }
 
 export const hit = (happening: Happening) => {
