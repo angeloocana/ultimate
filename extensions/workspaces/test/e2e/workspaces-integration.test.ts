@@ -2828,7 +2828,7 @@ it.concurrent('the tool gate names a git failure instead of a missing checkout',
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(true)
   const text = JSON.stringify(result)
-  expect(text).toContain('Workspace check failed: git worktree list:')
+  expect(text).toContain('Workspace checkout registration is unknown:')
   expect(text).toContain("bad boolean config value 'core.sparseCheckoutCone'")
   expect(text).not.toContain('missing or unregistered')
   expect(f.writes).toBe(0)
