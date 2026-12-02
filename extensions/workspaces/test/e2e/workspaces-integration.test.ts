@@ -9,9 +9,10 @@ import {
   realpath,
   rename,
   rm,
+  symlink,
   unlink,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { obj } from '@earendil-works/pi-schema'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -2712,9 +2713,7 @@ it.concurrent('release never removes a registered checkout whose .git file is br
       id,
       uncommitted: 0,
       unlanded: 0,
-      reason: expect.stringMatching(
-        /not a git repository|gitfile does not point to a valid repository/,
-      ),
+      reason: expect.stringContaining('not a registered checkout'),
     },
   ])
   expect((await f.service.get(id, context))!).toMatchObject({
@@ -2874,4 +2873,122 @@ it.concurrent('a conversation whose checkout is gone can still message', async (
   expect(sent?.role === 'toolResult' && sent.isError).toBe(false)
   expect(JSON.stringify(sent)).toContain('Message 1 sent.')
   expect(f.writes).toBe(0)
+})
+
+it.concurrent('release refuses a clean repository that replaced a still-listed checkout', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await rm(workspace.path, { recursive: true, force: true })
+  await mkdir(workspace.path)
+  await git(workspace.path, 'init', '-b', 'main')
+  await git(workspace.path, 'config', 'user.email', 'test@example.com')
+  await git(workspace.path, 'config', 'user.name', 'Test')
+  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
+  await git(workspace.path, 'add', 'unrelated.txt')
+  await git(workspace.path, 'commit', '-m', 'unrelated')
+  f.host.projectSettings = async () => ({
+    isolates: { worktree: { remove: 'rm -rf {path}' } },
+  })
+  expect(await f.service.release([id], context)).toEqual([
+    {
+      id,
+      uncommitted: 0,
+      unlanded: 0,
+      reason: expect.stringContaining('not a registered checkout'),
+    },
+  ])
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
+  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
+  expect(await f.service.release([id], context)).toEqual([
+    {
+      id,
+      uncommitted: 0,
+      unlanded: 0,
+      reason: expect.stringContaining('Workspace checkout registration is unknown:'),
+    },
+  ])
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+})
+
+it.concurrent('ready refuses a repository that replaced a still-listed removed checkout', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await f.opened.harness.commit(async (tx) => {
+    ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
+  }, context)
+  await rm(workspace.path, { recursive: true, force: true })
+  await mkdir(workspace.path)
+  await git(workspace.path, 'init', '-b', 'main')
+  await git(workspace.path, 'config', 'user.email', 'test@example.com')
+  await git(workspace.path, 'config', 'user.name', 'Test')
+  await git(workspace.path, 'commit', '--allow-empty', '-m', 'init')
+  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
+  expect(await f.service.ready(id, context)).toEqual({
+    id,
+    uncommitted: 0,
+    unlanded: 0,
+    reason: expect.stringContaining('not a registered checkout'),
+  })
+  expect((await f.service.get(id, context))!.state).toBe('removed')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+})
+
+it.concurrent('discard refuses a repository that replaced a still-listed checkout or an unreadable source', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await rm(workspace.path, { recursive: true, force: true })
+  await mkdir(workspace.path)
+  await git(workspace.path, 'init', '-b', 'main')
+  await git(workspace.path, 'config', 'user.email', 'test@example.com')
+  await git(workspace.path, 'config', 'user.name', 'Test')
+  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
+  await git(workspace.path, 'add', 'unrelated.txt')
+  await git(workspace.path, 'commit', '-m', 'unrelated')
+  f.host.projectSettings = async () => ({
+    isolates: { worktree: { remove: 'rm -rf {path}' } },
+  })
+  await expect(f.service.discard(id, context)).rejects.toThrow(
+    'Workspace path is not a registered checkout:',
+  )
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
+  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
+  await expect(f.service.discard(id, context)).rejects.toThrow(
+    'Workspace checkout registration is unknown:',
+  )
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+})
+
+it.concurrent('a checkout reached through a symlink passes registration and runs tools', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  const linkWorktrees = join(f.home, 'worktrees-link')
+  const linkSourceParent = join(f.home, 'source-link')
+  await symlink(dirname(workspace.path), linkWorktrees)
+  await symlink(dirname(workspace.source), linkSourceParent)
+  const symlinkedPath = join(linkWorktrees, basename(workspace.path))
+  const symlinkedSource = join(linkSourceParent, basename(workspace.source))
+  await f.opened.harness.commit(async (tx) => {
+    const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
+    saved.path = symlinkedPath
+    saved.source = symlinkedSource
+  }, context)
+  const result = await f.call(id, 'write_commit')
+  expect(result?.role === 'toolResult' && result.isError).toBe(false)
+  expect(f.writes).toBe(1)
+  await f.service.discard(id, context)
+  expect((await f.service.get(id, context))!.state).toBe('removed')
 })

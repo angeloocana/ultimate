@@ -1,7 +1,7 @@
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import { lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
 import {
   configure,
@@ -13,7 +13,13 @@ import {
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
 import { currentBranch, git, isolatable } from '../../lib/git.ts'
-import { errorMessage, meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
+import {
+  errnoCode,
+  errorMessage,
+  meansNone,
+  overshadowed,
+  settled,
+} from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -171,10 +177,29 @@ const workHeldByRegisteredCheckout = (
         (error: unknown) => ({ id, uncommitted: 0, unlanded: 0, reason: errorMessage(error) }),
       )
     : Promise.resolve({ id, uncommitted: 0, unlanded: 0 })
+async function canonicalPath(path: string): Promise<string> {
+  const absolute = resolve(path)
+  try {
+    return await realpath(absolute)
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR'].includes(errnoCode(error) ?? '') || dirname(absolute) === absolute)
+      throw error
+    return join(await canonicalPath(dirname(absolute)), basename(absolute))
+  }
+}
 async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
-  return (await git(workspace.source, 'worktree', 'list', '--porcelain'))
+  const paths = (await git(workspace.source, 'worktree', 'list', '--porcelain'))
     .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
+    .flatMap((entry) =>
+      entry
+        .split('\n')
+        .filter((line) => line.startsWith('worktree '))
+        .map((line) => line.slice('worktree '.length)),
+    )
+  const target = await canonicalPath(workspace.path)
+  if (paths.includes(workspace.path) || paths.includes(target)) return true
+  for (const path of paths) if ((await canonicalPath(path)) === target) return true
+  return false
 }
 async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const entries = await readdir(workspace.path, { withFileTypes: true })
@@ -186,14 +211,17 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const matched = new Set(ignored.split('\n'))
   return paths.every((path) => matched.has(path))
 }
-type Registration = { state: 'registered' | 'absent' } | { state: 'unknown'; error: string }
+type Registration =
+  | { state: 'registered' }
+  | { state: 'absent'; listed: boolean }
+  | { state: 'unknown'; error: string }
 async function registration(workspace: WorkspaceIndex['items'][string]): Promise<Registration> {
   const missingAsEmpty = (error: NodeJS.ErrnoException) => {
     if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code ?? '')) throw error
     return ''
   }
   try {
-    if (!(await listedBySource(workspace))) return { state: 'absent' }
+    if (!(await listedBySource(workspace))) return { state: 'absent', listed: false }
     const common = await git(
       workspace.source,
       'rev-parse',
@@ -202,13 +230,18 @@ async function registration(workspace: WorkspaceIndex['items'][string]): Promise
     )
     const gitFile = await readFile(join(workspace.path, '.git'), 'utf8').catch(missingAsEmpty)
     const pointer = /^gitdir: (.+)$/m.exec(gitFile)?.[1]
-    if (!pointer) return { state: 'absent' }
-    const adminDir = resolve(workspace.path, pointer)
-    if (dirname(adminDir) !== join(common, 'worktrees')) return { state: 'absent' }
+    if (!pointer) return { state: 'absent', listed: true }
+    const checkout = await canonicalPath(workspace.path)
+    const adminDir = await canonicalPath(resolve(checkout, pointer))
+    if (dirname(adminDir) !== (await canonicalPath(join(common, 'worktrees'))))
+      return { state: 'absent', listed: true }
     const back = await readFile(join(adminDir, 'gitdir'), 'utf8').catch(missingAsEmpty)
+    const backPath = back.trim() ? resolve(adminDir, back.trim()) : ''
     const pointsBack =
-      back.trim() !== '' && resolve(adminDir, back.trim()) === join(workspace.path, '.git')
-    return { state: pointsBack ? 'registered' : 'absent' }
+      backPath !== '' &&
+      basename(backPath) === '.git' &&
+      (await canonicalPath(dirname(backPath))) === checkout
+    return pointsBack ? { state: 'registered' } : { state: 'absent', listed: true }
   } catch (error) {
     return { state: 'unknown', error: errorMessage(error) }
   }
@@ -530,14 +563,6 @@ export function workspaces(host: Host) {
     if (!workspace || !['ready', 'failed', 'removed'].includes(workspace.state)) return undefined
     return (await onDisk(workspace.path)) ? workspace : undefined
   }
-  async function recordedCheckout(id: ConversationId, context: Context) {
-    const workspace = await presentCheckout(id, context)
-    if (!workspace) return undefined
-    const registered = await listedBySource(workspace)
-    const potentiallyForeignFolder = !registered && workspace.state !== 'ready'
-    if (potentiallyForeignFolder) return undefined
-    return { workspace, registered }
-  }
   async function progress(ids: ConversationId[], context: Context): Promise<KeptWork[]> {
     const result = await Promise.all(
       ids.map(async (id) => {
@@ -553,9 +578,9 @@ export function workspaces(host: Host) {
   async function pending(ids: ConversationId[], context: Context): Promise<KeptWork[]> {
     const result: KeptWork[] = []
     for (const id of (await candidates(ids, context)).ids) {
-      const checkout = await recordedCheckout(id, context)
-      if (!checkout?.registered) continue
-      const item = await changes(id, checkout.workspace)
+      const workspace = await presentCheckout(id, context)
+      if (!workspace || !(await listedBySource(workspace))) continue
+      const item = await changes(id, workspace)
       if (item.uncommitted || item.unlanded) result.push(item)
     }
     return result
@@ -567,7 +592,10 @@ export function workspaces(host: Host) {
   ) {
     let item: KeptWork = { id, uncommitted: 0, unlanded: 0 }
     try {
-      if (await listedBySource(workspace)) {
+      const found = await registration(workspace)
+      if (found.state === 'unknown')
+        throw new Error(`Workspace checkout registration is unknown: ${found.error}`)
+      if (found.state === 'registered') {
         item = { id, ...(await workLostWithCheckout(workspace)) }
         if (item.uncommitted || item.unlanded) {
           await host.harness().commit(async (tx) => {
@@ -582,7 +610,7 @@ export function workspaces(host: Host) {
           treeName(workspace.branch),
         )
       } else if (await onDisk(workspace.path)) {
-        if (!(await onlyIgnored(workspace)))
+        if (found.listed || !(await onlyIgnored(workspace)))
           throw new Error(`Workspace path is not a registered checkout: ${workspace.path}`)
         await rm(workspace.path, { recursive: true, force: true })
       }
@@ -608,6 +636,9 @@ export function workspaces(host: Host) {
         if (found.state === 'unknown') {
           saved.state = workspace.state
           saved.error = `${reason}; checkout registration unknown: ${found.error}`
+        } else if (found.state === 'absent' && found.listed) {
+          saved.state = workspace.state
+          saved.error = reason
         } else {
           saved.state = found.state === 'registered' ? 'ready' : 'removed'
           saved.error = reason
@@ -637,12 +668,31 @@ export function workspaces(host: Host) {
           kept.push({ id, uncommitted: 0, unlanded: 0, busy: 'Workspace is preparing' })
           return
         }
-        const checkout = await recordedCheckout(id, context)
-        const present = Boolean(checkout)
-        const registered = Boolean(checkout?.registered)
-        const item: KeptWork = present
-          ? await workHeldByRegisteredCheckout(id, workspace, registered)
-          : { id, uncommitted: 0, unlanded: 0 }
+        const onDiskCheckout = await presentCheckout(id, context)
+        const found = onDiskCheckout ? await registration(onDiskCheckout) : undefined
+        const registered = found?.state === 'registered'
+        const leftoverFolder =
+          Boolean(onDiskCheckout) &&
+          found?.state === 'absent' &&
+          !found.listed &&
+          workspace.state === 'ready'
+        const owned = registered || leftoverFolder
+        const item: KeptWork =
+          found?.state === 'unknown'
+            ? {
+                id,
+                uncommitted: 0,
+                unlanded: 0,
+                reason: `Workspace checkout registration is unknown: ${found.error}`,
+              }
+            : found?.state === 'absent' && found.listed
+              ? {
+                  id,
+                  uncommitted: 0,
+                  unlanded: 0,
+                  reason: `Workspace path is not a registered checkout: ${workspace.path}`,
+                }
+              : await workHeldByRegisteredCheckout(id, workspace, registered)
         if (retained.has(id)) item.descendant = retained.get(id)
         const reason = await host.harness().commit(async (tx) => {
           const live = await tx.doc(LiveDoc, id)
@@ -674,8 +724,8 @@ export function workspaces(host: Host) {
         }
         using external = await host.want(ExternalSessions)?.stop([id])
         void external
-        if (!present && !(await onDisk(workspace.source))) return
-        if (present && !registered) await rm(workspace.path, { recursive: true, force: true })
+        if (!owned && !(await onDisk(workspace.source))) return
+        if (leftoverFolder) await rm(workspace.path, { recursive: true, force: true })
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) kept.push(remaining)
       })
@@ -1080,13 +1130,18 @@ export function workspaces(host: Host) {
         if (workspace.state !== 'removed') {
           using external = await host.want(ExternalSessions)?.stop([id])
           void external
-          if (await listedBySource(workspace))
+          const found = await registration(workspace)
+          if (found.state === 'unknown')
+            throw new Error(`Workspace checkout registration is unknown: ${found.error}`)
+          if (found.state === 'registered')
             await removeCheckoutWithoutForce(
               await host.projectSettings(),
               workspace.source,
               workspace.path,
               treeName(workspace.branch),
             )
+          else if (await onDisk(workspace.path))
+            throw new Error(`Workspace path is not a registered checkout: ${workspace.path}`)
           await host.harness().commit(async (tx) => {
             ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
           }, context)
