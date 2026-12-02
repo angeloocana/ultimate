@@ -1,5 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -26,6 +26,8 @@ import { writeJson } from '../../../lib/json-file.ts'
 import { until } from '../../../test/helpers.ts'
 import { at, label } from '../links.web.ts'
 import type { PreviewsService } from '../../conversations/api.ts'
+
+vi.mock('node:fs/promises', { spy: true })
 
 const homes: string[] = []
 afterEach(async () => {
@@ -260,6 +262,27 @@ it("leaves a linked extension's node_modules and git history out of the preview 
   expect(existsSync(join(copied, '.git'))).toBe(false)
   expect(await readFile(join(checkout, 'shell/node_modules/pkg/index.js'), 'utf8')).toBe('pkg')
   expect(await readFile(join(checkout, 'shell/.git/HEAD'), 'utf8')).toBe('ref: refs/heads/main')
+})
+
+it('removes the staging directory when creating its .ultimate folder fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-seed-rollback-'))
+  homes.push(root)
+  const [user, copy] = ['user', 'preview'].map((name) => join(root, name))
+  await mkdir(join(user, '.ultimate'), { recursive: true })
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const denied = Object.assign(new Error('EACCES: cannot create .ultimate'), { code: 'EACCES' })
+  vi.mocked(mkdir).mockImplementation(async (path, options) => {
+    if (String(path).startsWith(`${copy}.seed-`) && String(path).endsWith('/.ultimate'))
+      throw denied
+    return actual.mkdir(path, options)
+  })
+  try {
+    await expect(seedUserHome(user, copy)).rejects.toBe(denied)
+  } finally {
+    vi.mocked(mkdir).mockImplementation(actual.mkdir)
+  }
+  expect((await readdir(root)).filter((name) => name.includes('.seed-'))).toEqual([])
+  expect(existsSync(copy)).toBe(false)
 })
 
 // Regression: `home: "~/…"` was resolved against the server's cwd and created a literal `~` in the clone.

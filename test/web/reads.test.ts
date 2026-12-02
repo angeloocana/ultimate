@@ -99,6 +99,30 @@ it('lets a running refetch finish and runs once more after it, however often it 
   expect(read.get()).toMatchObject({ data: 'second', loading: false })
 })
 
+it('queues a refetch requested during the loading notification behind the running fetch', async () => {
+  const { reads, action } = setup()
+  const read = reads.get('test', 'status', null)
+  const first = Promise.withResolvers<{ result: string; rev: number }>()
+  action.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ result: 'second', rev: 2 })
+  let reentrant: Promise<unknown> | undefined
+  const stop = read.subscribe(() => {
+    if (!read.get().loading || reentrant) return
+    reentrant = read.refetch()
+  })
+  const running = read.refetch()
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(reentrant).toBeDefined()
+  expect(action).toHaveBeenCalledTimes(1)
+  first.resolve({ result: 'first', rev: 1 })
+  expect(await running).toBe('first')
+  expect(await reentrant).toBe('second')
+  expect(action).toHaveBeenCalledTimes(2)
+  expect(read.get()).toMatchObject({ data: 'second', loading: false })
+  stop()
+})
+
 it('applies an HTTP refetch immediately and settles UI steps without waiting for the stream', async () => {
   const { watched, reads, action } = setup()
   const read = reads.get('test', 'status', null)
