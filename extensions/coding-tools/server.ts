@@ -40,15 +40,19 @@ import {
 } from './refs.ts'
 import { Concluded, ConversationsApi } from '../conversations/api.ts'
 import { defineEffect } from '../../lib/effect.ts'
+import { BackgroundGroups } from './api.ts'
 import {
-  BackgroundGroups,
   dropHostNodeEnv,
+  forgetCommand,
+  forgetStarted,
   logTail,
   recordStarted,
   startBackground,
   type Started,
+  startedByThisProcess,
   stopStarted,
   sweepEarlierProcesses,
+  type Swept,
   takeStarted,
 } from './background.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
@@ -349,6 +353,28 @@ export default function codingTools(
     const handle = await harness.conversation(conversation, BACKGROUND_CONTEXT)
     if (!handle) return
     await harness.commit(async (tx) => {
+      if (!(await concludedWithOwners(tx, conversation)))
+        await handle.admit(tx, {
+          type: 'input',
+          requestId: `background-ended:${name}`,
+          whenBusy: 'steer',
+          entry: {
+            kind: BackgroundEndedEntry.kind,
+            data: { command, pgid, exitCode, signal, log, tail },
+          },
+          content,
+        })
+      await forgetStarted(tx, (other) => other !== name)
+    }, BACKGROUND_CONTEXT)
+    await forgetCommand(host.home, { conversation, name })
+  }
+  const reportRestart = async ({ conversation, name, pgid, command, log }: Swept) => {
+    const tail = await logTail(log)
+    const harness = host.harness()
+    const handle = await harness.conversation(conversation, BACKGROUND_CONTEXT)
+    if (!handle) return
+    const group = pgid === null ? 'Background process group' : `Background process group ${pgid}`
+    await harness.commit(async (tx) => {
       if (await concludedWithOwners(tx, conversation)) return
       await handle.admit(tx, {
         type: 'input',
@@ -356,16 +382,20 @@ export default function codingTools(
         whenBusy: 'steer',
         entry: {
           kind: BackgroundEndedEntry.kind,
-          data: { command, pgid, exitCode, signal, log, tail },
+          data: { command, pgid: pgid ?? 0, exitCode: null, signal: 'restart', log, tail },
         },
-        content,
+        content: `${group} was stopped when Ultimate restarted: ${command}. Log: ${log}. Rerun it if you still need it.`,
       })
     }, BACKGROUND_CONTEXT)
   }
   host.onOpen(() =>
-    sweepEarlierProcesses(host.home).catch((error: unknown) =>
-      host.notice(`Stopping background processes an earlier Ultimate left: ${String(error)}`),
-    ),
+    sweepEarlierProcesses(host.home, startedByThisProcess, reportRestart)
+      .then(() =>
+        host.harness().commit((tx) => forgetStarted(tx, startedByThisProcess), BACKGROUND_CONTEXT),
+      )
+      .catch((error: unknown) =>
+        host.notice(`Stopping background processes an earlier Ultimate left: ${String(error)}`),
+      ),
   )
   const StopBackground = defineEffect<{ groups: Started[] }, null>(
     'coding-tools.stop-background',
@@ -380,8 +410,7 @@ export default function codingTools(
         )
     },
   )
-  host.react('stop-background', [BackgroundStarted, Concluded], async (tx, event) => {
-    if (BackgroundStarted.is(event)) return recordStarted(tx, event.data)
+  host.react('stop-background', [Concluded], async (tx, event) => {
     if (!Concluded.is(event)) return
     const groups = await takeStarted(tx, event.data.conversations)
     if (!groups.length) return
@@ -413,7 +442,7 @@ export default function codingTools(
     background: opt(
       bool({
         description:
-          'For servers, test runs and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes or Ultimate restarts.',
+          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes or Ultimate restarts.',
       }),
     ),
   })
@@ -439,6 +468,7 @@ export default function codingTools(
         const concluded = await api
           .commit(async (tx) => {
             if (await concludedWithOwners(tx, api.conversationId)) return true
+            await recordStarted(tx, started)
             await host.emit(tx, BackgroundStarted, started)
             return false
           }, context)

@@ -53,7 +53,7 @@ export function useProjectLink(
   const name = () => prettyName(project().name)
   const pending = () => opening() === project().url
   const busy = () => (project().busy ?? 0) > 0
-  const questions = () => project().questions ?? 0
+  const waiting = () => project().waiting ?? 0
   const here = () => project().current
   const to = createMemo(() => destination(project(), location))
   const unreachable = () => !here() && !to().href
@@ -65,7 +65,7 @@ export function useProjectLink(
       project().repo?.name,
       port(),
       !here() && to().reason,
-      questions() && `${questions()} for you`,
+      waiting() && `${waiting()} for you`,
       busy() && 'working',
       here() && to().reason,
       pending() && 'opening',
@@ -84,13 +84,13 @@ export function useProjectLink(
     )
       open(project().url)
   }
-  return { name, pending, busy, questions, here, to, unreachable, port, title, navigate }
+  return { name, pending, busy, waiting, here, to, unreachable, port, title, navigate }
 }
 
-export function ProjectState(props: { busy: boolean; questions: number }) {
+export function ProjectState(props: { busy: boolean; waiting: number }) {
   return (
     <Show
-      when={props.questions > 0}
+      when={props.waiting > 0}
       fallback={
         <Show when={props.busy}>
           <span class="size-1.5 shrink-0 animate-pulse-dot rounded-full bg-brand" />
@@ -98,7 +98,7 @@ export function ProjectState(props: { busy: boolean; questions: number }) {
       }
     >
       <span class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400/15 px-1.5 font-mono text-[10px] font-semibold text-amber-700 tabular-nums ring-1 ring-amber-500/30 ring-inset dark:text-amber-300">
-        {props.questions}
+        {props.waiting}
       </span>
     </Show>
   )

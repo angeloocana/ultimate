@@ -259,7 +259,7 @@ export default function todosExtension(host: ExtensionHost) {
           "The project's to-dos, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?}, done {id}, update {id, text?, priority?, due?} for an open one, list. Use priority 'high', 'normal' or 'low' and a local calendar due date (YYYY-MM-DD). The user manages to-dos in the Inbox; never add one for a question, which already appears there. Keep open loops here, not in codemode store. Other projects read this list with ultimate.doc('todos', 1, {project}) and ask you to add through tools.tell.",
         parameters: obj({
           action: strEnum(['add', 'done', 'list', 'update']),
-          text: opt(str()),
+          text: opt(str({ maxLength: TEXT_CHARS })),
           owner: opt(strEnum(OWNERS)),
           priority: opt(strEnum(PRIORITIES)),
           due: opt(str({ description: 'Local calendar date (YYYY-MM-DD)' })),

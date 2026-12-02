@@ -3,11 +3,8 @@ import { expect, it, vi } from 'vitest'
 import { context } from '../../../server/harness.ts'
 import { createLander } from '../lander.ts'
 
-type After = Parameters<typeof createLander>[3]
-
-it('retires a concluded landing once and faults with the saved error when its card fails, across a restart', async () => {
-  const retireLanding = vi.fn<After['retireLanding']>(async () => {})
-  const submitLanding = vi.fn<After['submitLanding']>(async () => {
+it('does not try to send the failed card for a concluded landing again after a restart', async () => {
+  const admit = vi.fn<() => Promise<never>>(async () => {
     throw new Error('starter refused the card')
   })
   const lander = createLander(
@@ -18,9 +15,6 @@ it('retires a concluded landing once and faults with the saved error when its ca
       starter: async () => undefined,
       working: async () => false,
       conclude: async () => {},
-      reserveLanding: async () => {},
-      retireLanding,
-      submitLanding,
       release: async () => [],
     },
   )
@@ -36,7 +30,7 @@ it('retires a concluded landing once and faults with the saved error when its ca
   } as { phase: string }
   const runtime = {
     signal: new AbortController().signal,
-    conversation: async () => ({}),
+    conversation: async () => ({ admit }),
     commit: async (write: (tx: unknown) => Promise<{ checkpoint?: { phase: string } }>) => {
       const result = await write({})
       if (result?.checkpoint) state = result.checkpoint
@@ -54,7 +48,6 @@ it('retires a concluded landing once and faults with the saved error when its ca
   // The host restarts here: the failure is committed, the task has not faulted yet.
   await expect(async () => run()).rejects.toThrow('starter refused the card')
 
-  expect(submitLanding).toHaveBeenCalledOnce()
-  expect(retireLanding).toHaveBeenCalledOnce()
+  expect(admit).toHaveBeenCalledOnce()
   expect(state).toEqual({ phase: 'card-failed', error: 'starter refused the card' })
 })

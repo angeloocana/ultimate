@@ -29,7 +29,7 @@ import { validateName } from '../../lib/secrets.ts'
 import { groupAlive } from '../../lib/process-group.ts'
 import { writeJson } from '../../lib/json-file.ts'
 import { detachJson } from '../../lib/object.shared.ts'
-import { Standing, SubagentsApi } from '../subagents/api.ts'
+import { SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -291,20 +291,6 @@ function backend(host: ExtensionHost) {
     }
     return prepared
   }
-  async function owedAtCreation(
-    tx: Tx,
-    id: string,
-    subscribers: Subscriber[],
-    caller?: ConversationId,
-  ) {
-    if (caller === undefined || (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate !== caller)
-      return {}
-    const firesWakeCaller = subscribers.some((s) => s === caller || s === '@ultimate')
-    const { branches } = await host
-      .need(MessagesApi)
-      .owed(tx, caller, firesWakeCaller ? id : undefined)
-    return branches ? { branches: { ids: branches, by: caller } } : {}
-  }
   async function changeScript(
     tx: Tx,
     args: Args,
@@ -355,7 +341,6 @@ function backend(host: ExtensionHost) {
           updatedAt: Date.now(),
           subscribers,
           ...(args.key ? { key: args.key } : {}),
-          ...(await owedAtCreation(tx, sub.id, subscribers, caller)),
         })
         sub.script!.state = 'writing'
         await deliver(tx, sub, 'create', 'writing', sub.script!.ask)
@@ -367,7 +352,6 @@ function backend(host: ExtensionHost) {
         : args.prompt
           ? []
           : [caller!]
-      const owed = await owedAtCreation(tx, id, subscribers, caller)
       const conversationId = await agentConversation(tx, prepared, id, name)
       const now = Date.now()
       const sub: Automation = {
@@ -388,7 +372,6 @@ function backend(host: ExtensionHost) {
         updatedAt: now,
         runs: [],
         fires: 0,
-        ...owed,
       }
       state.automations[id] = sub
       await deliver(tx, sub, 'create', 'writing', sub.script!.ask)
@@ -429,8 +412,6 @@ function backend(host: ExtensionHost) {
         sub.enabled = false
         if (sub.script!.state !== 'done') sub.script!.state = 'stopped'
       }
-      if (args.action !== 'escalate')
-        await scripts.drop(tx, sub, args.action === 'delete' ? 'was deleted' : 'was stopped')
       if (args.action === 'delete') {
         delete state.automations[id]
         const conversations = host.need(ConversationsApi)
@@ -596,7 +577,6 @@ function backend(host: ExtensionHost) {
         fires: 0,
         ...(args.key ? { key: args.key } : {}),
         subscribers,
-        ...(await owedAtCreation(tx, id, subscribers, caller)),
       }
     }
     const a = state.automations[id]
@@ -629,7 +609,6 @@ function backend(host: ExtensionHost) {
     delete a.scheduler
     if (args.action !== 'update') delete a.nextAt
     if (args.action === 'delete') {
-      await scripts.drop(tx, a, 'was deleted')
       delete state.automations[id]
       return { result: { id }, ...(abort ? { abort } : {}) }
     }
@@ -707,7 +686,6 @@ function backend(host: ExtensionHost) {
       }
     } else if (args.action === 'pause') {
       a.enabled = false
-      await scripts.drop(tx, a, 'was stopped')
     } else if (args.action === 'resume') a.enabled = true
     else throw new Error(`Unknown action: ${args.action}`)
     if (args.action === 'resume' && a.event) a.event.sinceEvent = await eventActivationCursor(tx)
