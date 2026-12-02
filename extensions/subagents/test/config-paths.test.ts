@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -28,6 +28,7 @@ it('refuses code directories named in another case, which APFS resolves to the s
   expect(allowed('.ultimate/EXTENSIONS/deploys/server.ts')).toBe(false)
   expect(allowed(`${homedir()}/.ultimate/Projects/my-app/worktrees/1/src/a.ts`)).toBe(false)
   expect(allowed('~/.ultimate/pRojects/my-app/worktrees/1/src/a.ts')).toBe(false)
+  expect(allowed('.ultimate/extenſions/deploys/server.ts')).toBe(false)
   expect(allowed('.ultimate/Settings.json')).toBe(true)
 })
 
@@ -38,8 +39,11 @@ it('refuses configuration paths that a symlink points at code', () => {
   mkdirSync(join(project, 'src'))
   symlinkSync(join(project, '.ultimate/extensions/deploys'), join(project, '.ultimate/skills'))
   symlinkSync(join(project, 'src'), join(project, '.ultimate/agents'))
+  symlinkSync(join(project, 'src/new.ts'), join(project, '.ultimate/dangling.ts'))
   expect(isConfigPath('.ultimate/skills/server.ts', linked)).toBe(false)
   expect(isConfigPath('.ultimate/agents/index.ts', linked)).toBe(false)
   expect(isConfigPath('.ultimate/settings.json', linked)).toBe(true)
+  expect(isConfigPath('.ultimate/dangling.ts', linked)).toBe(false)
   expect(isConfigPath('.gitignore', linked)).toBe(true)
+  rmSync(project, { recursive: true })
 })
