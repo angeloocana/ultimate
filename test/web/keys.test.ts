@@ -20,6 +20,7 @@ it.each(['Linux', 'MacIntel'])('normalizes and displays shortcuts on %s', async 
     platform === 'MacIntel' ? ['⌘', '⇧', 'K'] : ['Ctrl', 'Shift', 'K'],
   )
   expect(formatKeys('esc')).toEqual([platform === 'MacIntel' ? 'esc' : 'Esc'])
+  expect(formatKeys('constructor')).toEqual(['constructor'])
   const mod = { ctrlKey: platform === 'Linux', metaKey: platform === 'MacIntel' }
   expect(chordOf(event({ ...mod, shiftKey: true, key: 'K' }))).toBe('mod+shift+k')
   expect(chordOf(event({ ...mod, key: 'k', code: 'KeyV' }))).toBe('mod+k')

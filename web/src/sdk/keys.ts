@@ -59,5 +59,7 @@ export function formatKeys(keys: string): string[] {
   return [
     ...order.filter((modifier) => parts.includes(modifier)),
     ...parts.filter((part) => !order.includes(part)),
-  ].map((part) => symbols[part] ?? (part.length === 1 ? part.toUpperCase() : part))
+  ].map((part) =>
+    Object.hasOwn(symbols, part) ? symbols[part] : part.length === 1 ? part.toUpperCase() : part,
+  )
 }

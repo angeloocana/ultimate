@@ -214,14 +214,15 @@ export async function runLanderCheck(
       stoppedBy: reason,
     }
   }
+  const recordFailure = (line: string) => {
+    const plain = stripVTControlCharacters(line).trim()
+    if (vitestFailureLine.test(plain)) failed.add(plain.slice(0, 300))
+  }
   const onOutput = (text: string) => {
     output = (output + text).slice(-3000)
     const split = (partial + text).split('\n')
     partial = split.pop()!.slice(-1000)
-    for (const line of split) {
-      const plain = stripVTControlCharacters(line).trim()
-      if (vitestFailureLine.test(plain)) failed.add(plain.slice(0, 300))
-    }
+    for (const line of split) recordFailure(line)
     stallDeadline()
   }
   try {
@@ -236,10 +237,12 @@ export async function runLanderCheck(
         onOutput,
       })
     } catch (error) {
+      recordFailure(partial)
       context.abortSignal?.throwIfAborted()
       if (stoppedBy) return reportStoppedCheck(stoppedBy, String(error))
       return { failure: `${output}\n${String(error)}`.trim(), cause: String(error) }
     }
+    recordFailure(partial)
     context.abortSignal?.throwIfAborted()
     if (stoppedBy) return reportStoppedCheck(stoppedBy)
     if (exit.outOfMemory) return report(`Out of memory: exit ${exit.code}`, 'Failed tests so far:')

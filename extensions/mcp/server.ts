@@ -175,8 +175,7 @@ export async function secrets(host: ExtensionHost) {
 const HARNESS_RESULT_BYTES = 50 * 1024
 const HARNESS_RESULT_LINES = 2000
 
-function listing(server: Server, match: string | undefined) {
-  const pattern = match === undefined ? undefined : new RegExp(match, 'i')
+function listing(server: Server, pattern: RegExp | undefined) {
   const tools = server.tools.filter((tool) => pattern?.test(tool.name) ?? true)
   const head = `${server.name}: ${tools.length} tools${pattern ? ` match ${pattern}` : ''}. Call one with mcp {server, tool, args}.`
   const full = [
@@ -539,7 +538,17 @@ export default async function mcp(host: ExtensionHost) {
                 return failure(
                   `MCP server ${name} is ${server.state}: ${server.error ?? 'not connected'}`,
                 )
-              if (!tool) return { output: [{ type: 'text', text: listing(server, match) }] }
+              if (!tool) {
+                let pattern: RegExp | undefined
+                try {
+                  pattern = match === undefined ? undefined : new RegExp(match, 'i')
+                } catch (error) {
+                  return failure(
+                    `match ${JSON.stringify(match)} is not a valid regex (${(error as Error).message}): fix the pattern or omit match`,
+                  )
+                }
+                return { output: [{ type: 'text', text: listing(server, pattern) }] }
+              }
               const client = server.client
               try {
                 const result = await client.callTool(tool, args ?? {}, {
