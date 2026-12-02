@@ -126,7 +126,8 @@ const languages: Record<string, string> = {
 export function languageOf(path: string) {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
-  return dot > 0 ? (languages[name.slice(dot + 1).toLowerCase()] ?? '') : ''
+  const extension = name.slice(dot + 1).toLowerCase()
+  return dot > 0 && Object.hasOwn(languages, extension) ? languages[extension] : ''
 }
 
 export function code(value: string) {

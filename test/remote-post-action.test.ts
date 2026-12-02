@@ -1,0 +1,29 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { postAction } from '../lib/remote.ts'
+
+const target = { url: 'http://peer.test:4747', label: 'my-app on peer' }
+const answer = (body: string, status = 200) =>
+  vi.stubGlobal('fetch', async () => new Response(body, { status }))
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('refuses a malformed remote URL by naming the target', async () => {
+  await expect(
+    postAction({ url: 'not a url', label: 'my-app on peer' }, 'x', 'y', null),
+  ).rejects.toThrow('my-app on peer has an invalid URL "not a url"')
+})
+
+it('returns the result of a JSON object and rejects any other answer', async () => {
+  answer('{"result":7}')
+  expect(await postAction(target, 'x', 'y', null)).toBe(7)
+  answer('<html>proxy</html>')
+  await expect(postAction(target, 'x', 'y', null)).rejects.toThrow(
+    'my-app on peer answered without a JSON object: <html>proxy</html>',
+  )
+  answer('null')
+  await expect(postAction(target, 'x', 'y', null)).rejects.toThrow('without a JSON object')
+  answer('{"error":"Unknown action"}', 404)
+  await expect(postAction(target, 'x', 'y', null)).rejects.toThrow('my-app on peer: Unknown action')
+  answer('Bad gateway', 502)
+  await expect(postAction(target, 'x', 'y', null)).rejects.toThrow('my-app on peer: Bad gateway')
+})

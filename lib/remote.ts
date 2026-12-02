@@ -2,7 +2,7 @@ import { machineHostname } from './machine.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { cloudConfig, fetchRegister } from './cloud.ts'
 import type { Register } from './cloud.ts'
-import { isObject } from './object.shared.ts'
+import { isObject, parseJson } from './object.shared.ts'
 import { meansNone } from './errors.shared.ts'
 import { projectIdentity } from './project-identity.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
@@ -131,7 +131,11 @@ export async function postAction(
   args: JsonValue,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const admittedOrigin = new URL(target.url).origin
+  const admittedOrigin = URL.parse(target.url)?.origin
+  if (!admittedOrigin)
+    throw new Error(
+      `${target.label} has an invalid URL ${JSON.stringify(target.url)}; fix it in its remote settings`,
+    )
   const response = await fetch(`${target.url}/api/extensions/${extension}/actions/${action}`, {
     method: 'POST',
     headers: { Origin: admittedOrigin, 'Content-Type': 'application/json' },
@@ -143,17 +147,17 @@ export async function postAction(
   const text = await response.text()
   if (Buffer.byteLength(text) > REMOTE_BYTES)
     throw new Error(`${target.label} answered more than 1 MiB; ask for a smaller limit`)
-  const body = (() => {
-    try {
-      return JSON.parse(text) as { result?: unknown; error?: string }
-    } catch {
-      return { error: text.slice(0, 200) }
-    }
-  })()
+  const parsed = parseJson(text)
+  const body = isObject(parsed) ? parsed : undefined
   if (response.status === 403)
     throw new Error(
       `${target.label} refused the call (403): your tailnet login is not in its tailscale.allow`,
     )
-  if (!response.ok) throw new Error(`${target.label}: ${body.error ?? response.status}`)
+  if (!response.ok)
+    throw new Error(
+      `${target.label}: ${typeof body?.error === 'string' ? body.error : text.slice(0, 200) || response.status}`,
+    )
+  if (!body)
+    throw new Error(`${target.label} answered without a JSON object: ${text.slice(0, 200)}`)
   return body.result
 }

@@ -55,3 +55,32 @@ it('keeps receipts for independent sends and tracks each input through settlemen
     await harness.close(context)
   }
 })
+
+it('sends an image-only follow-up without an empty text block', async () => {
+  const home = await temp()
+  const prepared = await prepareHarness({
+    ultimateRoot: home,
+    userHome: home,
+    home,
+    faux: fauxProvider(),
+  })
+  const sent: unknown[] = []
+  prepared.faux!.setResponses([
+    (transcript) => {
+      sent.push(transcript.messages.findLast((message) => message.role === 'user')?.content)
+      return fauxAssistantMessage('Seen')
+    },
+  ])
+  const { root, harness } = await prepared.open()
+  try {
+    const image = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }
+    const { submissionId } = await actions.submitFollowUp(
+      { item: 'todo:1', text: '', images: [image] },
+      { host: { harness: () => harness, emit }, conversationId: root.id } as ActionContext,
+    )
+    await (await harness.submission(submissionId, context))!.wait(context)
+    expect(sent).toEqual([[image]])
+  } finally {
+    await harness.close(context)
+  }
+})

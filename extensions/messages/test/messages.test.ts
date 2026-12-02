@@ -1750,6 +1750,30 @@ it('leaves the final answer of a branch its landing concluded as a note, since t
   expect(routed).toMatchObject({ reply: false })
   expect(routed.report).toBeUndefined()
 })
+it('sends a report as a note when work started after routing checked, without waking the starter', async () => {
+  const f = await fixture()
+  const b = await branched(f)
+  const id = await sendMessage(
+    f.host,
+    b.id,
+    { to: '#1', text: 'Stale answer', reply: false },
+    context,
+    {
+      report: true,
+      stillReports: async () => false,
+    },
+  )
+  await b.settled()
+  expect((await b.from()).find((m) => m.id === id)?.report).toBeUndefined()
+  const view = await f.opened.root.context(context)
+  const note = view.entries.find(
+    (e) => e.kind === 'board.message' && (e.data as { id?: number })?.id === id,
+  )
+  expect([note?.data, note?.input]).toEqual([
+    expect.objectContaining({ delivery: 'note' }),
+    undefined,
+  ])
+})
 it('reports once to the starter when someone else concludes its branches, never to a concluded starter', async () => {
   const f = await fixture()
   const b = await branched(f)
