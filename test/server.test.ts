@@ -492,11 +492,19 @@ export default host => { host.resource('cleanup.process',()=>{
   it('logs a failed request with its method and path, without its query, and still answers 500', async () => {
     const { server } = await fixture()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const response = await fetch(`${server.url}/%E0%A4%A?token=secret`)
+    const failure = new Error('page failed')
+    vi.spyOn(server.web, 'handle').mockRejectedValueOnce(failure)
+    const response = await fetch(`${server.url}/some/page?token=secret`)
     expect(response.status).toBe(500)
     expect(await response.text()).toBe('Internal server error')
-    expect(error).toHaveBeenCalledWith('Request failed: GET /%E0%A4%A:', expect.any(URIError))
+    expect(error).toHaveBeenCalledWith('Request failed: GET /some/page:', failure)
     expect(JSON.stringify(error.mock.calls)).not.toContain('secret')
+  })
+  it('answers 400 to a malformed percent-encoded path', async () => {
+    const { server } = await fixture()
+    const response = await fetch(`${server.url}/%E0%A4%A`)
+    expect(response.status).toBe(400)
+    expect(await response.text()).toBe('Bad request path')
   })
   it('does not inherit the supervisor public URL in an embedded server', async () => {
     vi.stubEnv('ULTIMATE_PUBLIC_URL', 'http://127.0.0.1:1')
