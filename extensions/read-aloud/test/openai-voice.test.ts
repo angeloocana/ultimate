@@ -14,6 +14,8 @@ function fakeRealtime({ closeLate = false } = {}) {
     sent: Sent[]
     listeners: Map<string, ((event: { data?: string }) => void)[]>
     closed: boolean
+    readyState: number
+    failNextSend?: Error
     finishClose: () => void
   }[] = []
   const voice = createRealtimeVoice(() => {
@@ -21,17 +23,36 @@ function fakeRealtime({ closeLate = false } = {}) {
       sent: [] as Sent[],
       listeners: new Map<string, ((event: { data?: string }) => void)[]>(),
       closed: false,
-      finishClose: () => emit('close'),
+      readyState: WebSocket.CONNECTING as number,
+      failNextSend: undefined as Error | undefined,
+      finishClose: () => {
+        own.readyState = WebSocket.CLOSED
+        emit('close')
+      },
     }
     sockets.push(own)
     const emit = (type: string, event: { data?: string } = {}) => {
       for (const listener of own.listeners.get(type) ?? []) listener(event)
     }
-    queueMicrotask(() => emit('open'))
+    queueMicrotask(() => {
+      own.readyState = WebSocket.OPEN
+      emit('open')
+    })
     return {
-      send: (data: string) => own.sent.push(JSON.parse(data)),
+      get readyState() {
+        return own.readyState
+      },
+      send: (data: string) => {
+        if (own.failNextSend) {
+          const error = own.failNextSend
+          own.failNextSend = undefined
+          throw error
+        }
+        own.sent.push(JSON.parse(data))
+      },
       close: () => {
         own.closed = true
+        own.readyState = closeLate ? WebSocket.CLOSING : WebSocket.CLOSED
         if (!closeLate) emit('close')
       },
       addEventListener: (type: string, listener: (event: { data?: string }) => void) =>
@@ -182,5 +203,53 @@ it('a settled request leaves no abort listener on its signal', async () => {
   const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
   const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
   expect(listeners.length).toBeGreaterThan(0)
+  expect(gone).toEqual(expect.arrayContaining(listeners))
+})
+
+it('a failed send cleans up waiting state and its abort listener', async () => {
+  const { voice, sockets, event } = fakeRealtime()
+  await voice.connect('sk', new AbortController().signal)
+  const signal = new AbortController().signal
+  const added = vi.spyOn(signal, 'addEventListener')
+  const removed = vi.spyOn(signal, 'removeEventListener')
+  sockets[0].failNextSend = new Error('send failed')
+  await expect(voice.speak('sk', 'Hi.', 'cedar', signal)).rejects.toThrow('send failed')
+  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
+  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
+  expect(listeners.length).toBeGreaterThan(0)
+  expect(gone).toEqual(expect.arrayContaining(listeners))
+  // The failed tag was removed from waiting, so a matching response.created is cancelled as unknown.
+  event({ type: 'response.created', response: { id: 'r1', metadata: { tag: '1' } } })
+  expect(sockets[0].sent.at(-1)).toEqual({ type: 'response.cancel', response_id: 'r1' })
+})
+
+it('aborting a running request on a non-open socket skips cancel send and still rejects', async () => {
+  const { voice, sockets, event, creates } = fakeRealtime()
+  const aborting = new AbortController()
+  const speaking = voice.speak('sk', 'Hi.', 'cedar', aborting.signal)
+  await until(() => creates().length === 1)
+  event({
+    type: 'response.created',
+    response: { id: 'r1', metadata: creates()[0].response!.metadata },
+  })
+  sockets[0].readyState = WebSocket.CLOSING
+  aborting.abort(new Error('cut in'))
+  await expect(speaking).rejects.toThrow('cut in')
+  expect(sockets[0].sent.filter((item) => item.type === 'response.cancel')).toEqual([])
+})
+
+it('speaking on a non-open socket rejects without sending or leaking an abort listener', async () => {
+  const { voice, sockets, creates } = fakeRealtime()
+  await voice.connect('sk', new AbortController().signal)
+  sockets[0].readyState = WebSocket.CLOSING
+  const signal = new AbortController().signal
+  const added = vi.spyOn(signal, 'addEventListener')
+  const removed = vi.spyOn(signal, 'removeEventListener')
+  await expect(voice.speak('sk', 'Hi.', 'cedar', signal)).rejects.toThrow(
+    'The OpenAI voice disconnected',
+  )
+  expect(creates()).toEqual([])
+  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
+  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
   expect(gone).toEqual(expect.arrayContaining(listeners))
 })
