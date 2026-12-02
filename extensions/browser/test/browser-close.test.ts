@@ -72,6 +72,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('rejects a malformed URL without starting Chromium', async () => {
+  const launch = vi.spyOn(chromium, 'launch').mockRejectedValue(new Error('Unexpected launch'))
+  const { host } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+  const result = await tool.execute({ ...call, url: 'http://[' }, api, context)
+
+  expect(launch).not.toHaveBeenCalled()
+  expect(result.isError).toBe(true)
+  expect(result.output?.[0]).toMatchObject({
+    text: expect.stringContaining('Invalid URL "http://["'),
+  })
+})
+
 it('SIGKILLs the browser process group when browser.close() times out on relaunch or host close', async () => {
   const pid = 42424
   const start = 'boot-id:12345'

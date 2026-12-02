@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { configure } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, inject, it, vi } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 import { AntigravityResultEntry } from '../../refs.ts'
@@ -34,7 +34,7 @@ afterEach(async () => {
 
 async function boot() {
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: inject('prebuiltWeb').root,
     projectRoot: project,
     home: join(directory, 'home'),
     userHome: directory,

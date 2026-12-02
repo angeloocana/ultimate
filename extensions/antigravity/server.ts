@@ -112,12 +112,27 @@ export default function antigravity(
           })
         }
         await runtime.memo('spawned', true, context)
-        await mkdir(directory, { recursive: true })
-        const out = createWriteStream(log)
+        const logError = (error: unknown) =>
+          `Writing the log ${log} failed: ${error instanceof Error ? error.message : String(error)}`
+        let out: ReturnType<typeof createWriteStream>
+        try {
+          await mkdir(directory, { recursive: true })
+          out = createWriteStream(log)
+        } catch (error) {
+          runtime.signal.throwIfAborted()
+          return deliver({
+            ...base,
+            status: 'failed',
+            ...(input.conversation ? { conversation: input.conversation } : {}),
+            response: '',
+            error: logError(error),
+            ms: Date.now() - startedAt,
+          })
+        }
         const closed = new Promise<void>((done) => out.once('close', done))
         let logFailed: string | undefined
         out.on('error', (error) => {
-          logFailed ??= `Writing the log ${log} failed: ${error.message}`
+          logFailed ??= logError(error)
         })
         const write = (text: string) => {
           if (!logFailed) out.write(text)

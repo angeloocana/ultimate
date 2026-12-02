@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, inject, it } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 import { TestResultEntry } from '../../refs.ts'
@@ -41,7 +41,7 @@ afterEach(async () => {
 
 async function boot() {
   const server = await fauxServer({
-    ultimateRoot: process.cwd(),
+    ultimateRoot: inject('prebuiltWeb').root,
     projectRoot: project,
     home: join(directory, 'home'),
     userHome: directory,

@@ -537,6 +537,12 @@ export default function browserExtension(host: ExtensionHost) {
     try {
       const png = screenshotFile(host.home, api.env?.cwd ?? host.projectRoot, args.path)
       context.abortSignal?.throwIfAborted()
+      const hostUrl = host.system().process.url
+      const url = URL.parse(args.url ?? '', hostUrl)
+      if (!url)
+        throw new Error(
+          `Invalid URL ${JSON.stringify(args.url)}. Use an absolute URL or a path relative to this UI (for example, "/").`,
+        )
       if (!state.launched) {
         const launched: Promise<Browser> = browserBinary()
           .then(async (executablePath) => {
@@ -591,13 +597,12 @@ export default function browserExtension(host: ExtensionHost) {
         if (message.type() === 'error') outcomes.push(`Console error: ${message.text()}`)
       })
       page.on('pageerror', (error) => outcomes.push(`Page error: ${error.message}`))
-      const url = new URL(args.url ?? '', host.system().process.url).href
       await guard(
         page.addInitScript(() => {
           if (origin !== 'null') sessionStorage.setItem('ultimate.driven', '1')
         }),
       )
-      if (new URL(url).origin === new URL(host.system().process.url).origin) {
+      if (url.origin === new URL(hostUrl).origin) {
         await guard(
           page.addInitScript((theme: string | undefined) => {
             sessionStorage.setItem('ultimate.detached', '1')
@@ -605,22 +610,20 @@ export default function browserExtension(host: ExtensionHost) {
           }, args.theme),
         )
       }
-      api.output(`Loading ${url}\n`)
-      await guard(page.goto(url, { waitUntil: 'domcontentloaded' }))
+      api.output(`Loading ${url.href}\n`)
+      await guard(page.goto(url.href, { waitUntil: 'domcontentloaded' }))
       const result = await action(page, outcomes, png, guard)
       outcomes.push(...(await sendUnsavedUiState(page)))
       const title = await guard(page.title())
-      const maps = new Map()
-      const readFromRedirectedOrigin = fetchAssets(new URL(page.url()).origin)
-      outcomes.splice(
-        0,
-        outcomes.length,
-        ...(await guard(
-          Promise.all(
-            outcomes.map((outcome) => sourceFrames(outcome, readFromRedirectedOrigin, maps)),
-          ),
-        )),
-      )
+      const origin = new URL(page.url()).origin
+      if (origin.startsWith('https://') || origin.startsWith('http://')) {
+        const read = fetchAssets(origin)
+        const maps = new Map()
+        const resolved = await guard(
+          Promise.all(outcomes.map((outcome) => sourceFrames(outcome, read, maps))),
+        )
+        outcomes.splice(0, outcomes.length, ...resolved)
+      }
       context.abortSignal?.throwIfAborted()
       return {
         structuredOutput: {
