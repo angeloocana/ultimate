@@ -5,16 +5,15 @@ import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
 import { context } from '../../server/harness.ts'
 import { Metadata } from '../../server/metadata.ts'
-import { prebuiltServer, post, removeTemp, temp } from '../helpers.ts'
+import { prebuiltServer, post, temp } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 const range = '6b64a4b8943f86cdfdad81b79ce43348bc77f9d1..78d60efe6b64a4b8943f86cdfdad81b79ce4'
@@ -22,9 +21,8 @@ const failure = `400: {"message":"invalid_request_body_for_this_model_see_https:
 
 it('keeps the page and the transcript within a 375 px phone', async () => {
   const home = await temp('ultimate-phone-width-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -45,13 +43,8 @@ it('keeps the page and the transcript within a 375 px phone', async () => {
   for (const content of ['land it', 'fail'])
     await (await conversation.submit({ type: 'input', content }, context)).wait(context)
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   // isMobile widens the layout viewport to fit a too-wide page, as Safari does, so innerWidth shows it.
   const page = await browser.newPage({
     viewport: { width: 375, height: 812 },

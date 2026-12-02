@@ -1,30 +1,27 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { join } from 'node:path'
-import { chromium } from 'playwright-core'
-import { expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
+import { afterEach, expect, it } from 'vitest'
 import { Started } from '../../extensions/messages/addresses.ts'
 import { context } from '../../server/harness.ts'
-import { prebuiltServer, post, removeTemp, temp, until } from '../helpers.ts'
+import { prebuiltServer, post, temp, until } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
-it('triages questions and to-dos together on a phone, with agent and completed tasks in the menu', async ({
-  onTestFinished,
-}) => {
+const cleanup: (() => Promise<void>)[] = []
+afterEach(async () => {
+  await Promise.all(cleanup.splice(0).map((close) => close()))
+})
+
+it('triages questions and to-dos together on a phone, with agent and completed tasks in the menu', async () => {
   const home = await temp('ultimate-todos-inbox-')
-  onTestFinished(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
-  onTestFinished(() => server.close())
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  onTestFinished(() => browser.close())
+  cleanup.push(() => server.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   server.host.faux!.setResponses([
     fauxAssistantMessage(
       [

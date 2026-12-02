@@ -174,3 +174,36 @@ it('names the picker, composer, config and permission controls distinctly and ga
   expect(page.textContent).toContain('agy acp')
   expect(page.textContent).toContain('worktree')
 })
+
+it('renders streaming text inside an assistant Message with the Antigravity SpeakerBadge and model role', async ({
+  onTestFinished,
+}) => {
+  store.start()
+  onTestFinished(() => store.stop())
+  harness.sources.at(-1)!.open()
+  await settle()
+  server.of()!.send('view', {
+    conversation: { id: 1, label: 'acp' },
+    entries: [],
+    docs: {},
+  } as unknown as StreamedView)
+  const page = renderSolid(() => <LiveTail />)
+  await settle()
+  server.of()!.send('doc', {
+    kind: 'acp.session',
+    value: { status: 'running', config: [{ ...model, category: 'model' }] },
+  })
+  server.of()!.send('doc', {
+    kind: 'acp.turn',
+    value: { open: { type: 'text', text: 'Streaming reply' }, tools: {}, order: [] },
+  })
+  flush()
+  await settle()
+  const message = page.querySelector('[data-from="assistant"]')
+  expect(message).not.toBeNull()
+  const speaker = message!.querySelector('[data-speaker="antigravity"]')
+  expect(speaker).not.toBeNull()
+  expect(speaker!.textContent).toContain('Antigravity')
+  expect(speaker!.textContent).toContain('· Gemini Pro')
+  expect(message!.textContent).toContain('Streaming reply')
+})

@@ -6,14 +6,13 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
-import { prebuiltServer, post, removeTemp, temp, until } from '../helpers.ts'
+import { prebuiltServer, post, temp, until } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 // A 1×1 PNG.
@@ -24,9 +23,8 @@ const png = Buffer.from(
 
 it('attaches an image picked with the paperclip and sends it', async () => {
   const home = await temp('ultimate-image-attach-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -40,12 +38,8 @@ it('attaches an image picked with the paperclip and sends it', async () => {
       return fauxAssistantMessage('Got it.')
     },
   ])
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   const { data } = await post(server, '/api/extensions/subagents/actions/standing', {
     args: { name: 'ultimate' },
@@ -69,9 +63,8 @@ it('attaches an image picked with the paperclip and sends it', async () => {
 
 it('uploads a PDF picked with the paperclip and sends its path, not its bytes', async () => {
   const home = await temp('ultimate-file-attach-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -83,12 +76,8 @@ it('uploads a PDF picked with the paperclip and sends its path, not its bytes', 
       return fauxAssistantMessage('Read it.')
     },
   ])
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   const { data } = await post(server, '/api/extensions/subagents/actions/standing', {
     args: { name: 'ultimate' },

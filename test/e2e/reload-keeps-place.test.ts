@@ -1,22 +1,21 @@
-import { chromium } from 'playwright-core'
+import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { context } from '../../server/harness.ts'
-import { post, prebuiltServer, removeTemp, temp, until } from '../helpers.ts'
+import { post, prebuiltServer, temp, until } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 it('keeps the reading position, the caret and keys typed during the reload', async () => {
   const home = await temp('ultimate-reload-place-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
-    home: `${home}/state`,
+    userHome: join(home, 'user'),
+    home: join(home, 'state'),
     port: 0,
   })
   cleanup.push(() => server.close())
@@ -32,12 +31,8 @@ it('keeps the reading position, the caret and keys typed during the reload', asy
       await conversation.submit({ type: 'input', content: `question ${n}` }, context)
     ).wait(context)
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   await page.goto(`${server.url}/?conversation=${id}`)
   const transcript = page.locator('#app [data-ui="transcript"]')
