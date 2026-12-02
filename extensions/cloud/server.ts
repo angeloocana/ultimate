@@ -158,9 +158,18 @@ async function upload(
 
 export const actions = {
   state: implementAction(StateAction, async (_args, { host }): Promise<CloudState> => {
-    const ready = await setup(host)
-    const running = reloadSharedBackupState(host)
     const name = basename(host.projectRoot)
+    let ready: Awaited<ReturnType<typeof setup>>
+    try {
+      ready = await setup(host)
+    } catch (error) {
+      return {
+        status: 'local',
+        name,
+        lastError: `Cannot read the project's git origin: ${errorMessage(error)}`,
+      }
+    }
+    const running = reloadSharedBackupState(host)
     if (ready.status === 'satellite')
       return { status: 'satellite', name, machine: ready.config.machine }
     if (ready.status !== 'on') return { status: ready.status, name }

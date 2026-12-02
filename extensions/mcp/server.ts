@@ -214,11 +214,11 @@ const oauthUrl = (server: Server) => {
 
 function redirectUrlFor(host: ExtensionHost, name: string, origin: unknown) {
   if (typeof origin !== 'string') throw new Error('signIn: origin is required')
-  const page = new URL(origin)
+  const page = URL.parse(origin)
   const own = new URL(host.system().process.url)
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(page.hostname)
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(page?.hostname ?? '')
   const known =
-    page.origin === origin &&
+    page?.origin === origin &&
     ((loopback && page.port === own.port && page.protocol === own.protocol) ||
       host.system().access.origins.includes(origin))
   if (!known) throw new Error(`signIn: ${origin} is not an address of this Ultimate`)

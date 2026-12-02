@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { projectIdentity, projectKey } from '../lib/project-identity.ts'
@@ -75,6 +75,14 @@ it('fails when git cannot read the identity, instead of calling the project loca
   await writeFile(join(brokenGitfile, '.git'), 'gitdir: /nowhere\n')
   await expect(projectIdentity(brokenGitfile)).rejects.toThrow(/not a git repository: /)
   await expect(projectIdentity(join(checkout, 'gone'))).rejects.toThrow(/ENOENT/)
+  for (const part of ['HEAD', 'objects']) {
+    const damaged = await temp(`ultimate-identity-no-${part}-`)
+    await git(damaged, 'init', '-b', 'main')
+    await rm(join(damaged, '.git', part), { recursive: true })
+    await expect(projectIdentity(damaged)).rejects.toThrow(
+      `${join(damaged, '.git')} is not a valid repository`,
+    )
+  }
 })
 
 it('counts both of git discovery messages as no repository, and a broken gitfile as an error', () => {
