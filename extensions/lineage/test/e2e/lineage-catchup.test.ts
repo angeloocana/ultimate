@@ -58,11 +58,11 @@ const repoGit = (cwd: string, ...args: string[]) =>
     .toString()
     .trim()
 
-async function scriptedProject() {
+async function scriptedProject(branch = 'main') {
   const home = await temp('ultimate-lineage-main-')
   const projectRoot = join(home, 'project')
   await mkdir(projectRoot)
-  repoGit(projectRoot, 'init', '-b', 'main')
+  repoGit(projectRoot, 'init', '-b', branch)
   repoGit(projectRoot, 'config', 'user.email', 'test@example.com')
   repoGit(projectRoot, 'config', 'user.name', 'Test')
   await writeFile(join(projectRoot, 'schema.ts'), 'base\n')
@@ -113,8 +113,8 @@ function script(projectRoot: string) {
 }
 
 /** A test that reopens the server gets its own project and server. */
-async function catchupFixture() {
-  const { config, projectRoot } = await scriptedProject()
+async function catchupFixture(branch = 'main') {
+  const { config, projectRoot } = await scriptedProject(branch)
   const scripted = script(projectRoot)
   const open = async () => {
     const server = await fauxServer(config)
@@ -226,6 +226,26 @@ it('catches up once on an idle resume, puts overlap first, and reads it before t
     (await reopened.root.context(context)).entries.filter((entry) => entry.kind === 'lineage.note'),
   ).toHaveLength(1)
   expect(f.requests.at(-1)!.filter((message) => message === text)).toHaveLength(1)
+})
+
+it('catches up from the checkout branch when a project is not on main', async () => {
+  const f = await catchupFixture('trunk')
+  const base = repoGit(f.projectRoot, 'rev-parse', 'trunk')
+  expect((await f.server.harness.snapshot(Seen, ROOT_CONVERSATION_ID, context))?.main).toBe(base)
+  await writeFile(join(f.projectRoot, 'trunk.ts'), 'trunk\n')
+  repoGit(f.projectRoot, 'add', '.')
+  repoGit(f.projectRoot, 'commit', '-m', 'Land on trunk')
+  const tip = repoGit(f.projectRoot, 'rev-parse', 'trunk')
+  await ask(f.server, ROOT_CONVERSATION_ID, 'continue on trunk')
+  const notes = (await f.server.root.context(context)).entries.filter(
+    (entry) =>
+      entry.kind === 'lineage.note' && (entry.data as { source?: string }).source === 'main',
+  )
+  expect(notes).toHaveLength(1)
+  const text = (notes[0].data as { text: string }).text
+  expect(text).toContain('1 commits landed on trunk')
+  expect(text).toContain('Land on trunk')
+  expect((await f.server.harness.snapshot(Seen, ROOT_CONVERSATION_ID, context))?.main).toBe(tip)
 })
 
 it('does not catch up when a note and new commits arrive in the middle of a run', async () => {
