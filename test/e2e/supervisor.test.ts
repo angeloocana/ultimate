@@ -167,8 +167,16 @@ describe('supervisor restart', () => {
     expect(stream.connections()).toBeGreaterThan(1)
     expect(await readFile(join(running.ultimateRoot, 'scratch.txt'), 'utf8')).toBe('after\n')
   }, 60000)
-  it('accepts an API swap and rejects a type error without releasing the active owner', async () => {
-    const running = await fixture()
+  it('accepts an API swap with non-core type errors but rejects a core type error', async () => {
+    const running = await fixture({
+      prepare: async (root) => {
+        for (const folder of ['test', 'extensions'])
+          await writeFile(
+            join(root, folder, 'ultimate-swap-test.ts'),
+            'export const invalid: string = 7\n',
+          )
+      },
+    })
     const stream = await attach(running.url)
     const file = join(running.ultimateRoot, 'server/ultimate-typecheck-test.ts')
     try {

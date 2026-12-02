@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { request } from 'node:http'
@@ -240,27 +240,16 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
     const owner = JSON.parse(await readFile(join(home, 'storage.lock'), 'utf8'))
     expect(owner.pid).not.toBe(core.pid)
   }, 60000)
-  it('takes over a dead lock and recovers despite a test type error', async () => {
+  it('takes over a dead lock and recovers after the core is killed', async () => {
     const home = await temp('ultimate-supervisor-')
     await writeFile(join(home, 'ultimate.lock'), JSON.stringify({ pid: 2147483647, port: 4747 }))
     const running = await launch(home)
     await until(() => running.output().includes('Ultimate: http://'))
     const url = /Ultimate: (http:\/\/[^\s]+)/.exec(running.output())![1]
     const stream = await attach(url)
-    const file = join(running.ultimateRoot, 'test/ultimate-recovery-test.ts')
-    const extensionFile = join(running.ultimateRoot, 'extensions/ultimate-swap-test.ts')
-    try {
-      await writeFile(file, 'export const invalid: string = 7\n')
-      await writeFile(extensionFile, 'export const invalid: string = 7\n')
-      process.kill(stream.system().process.pid, 'SIGKILL')
-      await until(() => stream.system().process.generation === 2)
-      expect((await fetch(url + '/api/models')).status).toBe(200)
-      expect((await post(url, '/api/restart')).status).toBe(202)
-      await until(() => stream.system().process.generation === 3)
-    } finally {
-      await rm(file, { force: true })
-      await rm(extensionFile, { force: true })
-    }
+    process.kill(stream.system().process.pid, 'SIGKILL')
+    await until(() => stream.system().process.generation === 2)
+    expect((await fetch(url + '/api/models')).status).toBe(200)
   }, 60000)
 
   it('ignores the late release of a timed-out swap, so the next swap waits for its own release', async () => {
