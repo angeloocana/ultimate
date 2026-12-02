@@ -5,7 +5,7 @@ import { context } from '../../../server/harness.ts'
 import { createTestExtensionHost } from '../../../test/helpers.ts'
 import browserExtension from '../server.ts'
 
-function makeMockBrowser() {
+function makeMockBrowser(overrides: Partial<Page>) {
   const page = {
     setDefaultTimeout() {},
     setDefaultNavigationTimeout() {},
@@ -17,6 +17,7 @@ function makeMockBrowser() {
       arg === undefined ? undefined : fn(arg),
     title: async () => 'Mock',
     url: () => 'data:text/html,ok',
+    ...overrides,
   } as unknown as Page
   const browserRef: { current?: Browser } = {}
   const mockContext = {
@@ -53,6 +54,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function browserTool(page: Partial<Page> = {}) {
+  vi.spyOn(chromium, 'launch').mockResolvedValue(makeMockBrowser(page))
+  const host = createTestExtensionHost({
+    home: '/tmp/ultimate-browser-steps-test',
+    projectRoot: '/tmp/ultimate-browser-steps-test',
+    resource: <T>(_name: string, create: () => T) => create(),
+    onClose() {},
+    notice() {},
+    system: () => ({ process: { url: 'http://127.0.0.1:1/' } }),
+  })
+  return browserExtension(host).tools!.find((item) => item.name === 'browser')!
+}
+
 // An until on an event that never came held a browser call for 3 minutes; without timeoutMs it defaults to 10 s.
 it('applies the 10 s default timeoutMs to until steps and forwards explicit timeoutMs', async () => {
   const until = vi
@@ -64,17 +78,7 @@ it('applies the 10 s default timeoutMs to until steps and forwards explicit time
     >()
     .mockResolvedValue({ ok: true })
   vi.stubGlobal('window', { ultimate: { until } })
-  vi.spyOn(chromium, 'launch').mockResolvedValue(makeMockBrowser())
-
-  const host = createTestExtensionHost({
-    home: '/tmp/ultimate-browser-until-test',
-    projectRoot: '/tmp/ultimate-browser-until-test',
-    resource: <T>(_name: string, create: () => T) => create(),
-    onClose() {},
-    notice() {},
-    system: () => ({ process: { url: 'http://127.0.0.1:1/' } }),
-  })
-  const tool = browserExtension(host).tools!.find((item) => item.name === 'browser')!
+  const tool = browserTool()
 
   const result = await tool.execute(
     {
@@ -99,4 +103,26 @@ it('applies the 10 s default timeoutMs to until steps and forwards explicit time
     { event: 'workspaces.landed' },
     { conversation: undefined, timeoutMs: 250 },
   )
+})
+
+it('gives the selector range for ambiguous matches beyond the fifth', async () => {
+  const matches = {
+    waitFor: async () => {
+      throw new Error('strict mode violation')
+    },
+    count: async () => 7,
+    nth: (index: number) => ({ ariaSnapshot: async () => `- button "Save ${index + 1}"` }),
+  }
+  const tool = browserTool({ locator: () => matches as unknown as ReturnType<Page['locator']> })
+
+  const result = await tool.execute(
+    { url: 'data:text/html,ok', screenshot: false, steps: [{ wait: 'button' }] },
+    api,
+    context,
+  )
+
+  expect(result.isError).toBe(true)
+  expect(result.output?.[0]).toMatchObject({
+    text: expect.stringContaining('… and 2 more: "button >> nth=5" to nth=6'),
+  })
 })

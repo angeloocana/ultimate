@@ -54,6 +54,26 @@ it('delivers agy’s answer with a log error when the log stream cannot open', a
   })
 })
 
+it.each([
+  ['cannot execute: No such file or directory', 'was not found'],
+  [
+    'cannot execute: Permission denied',
+    'agy exited 126: /bin/sh: agy: cannot execute: Permission denied',
+  ],
+])('diagnoses exit 126 with stderr containing %s', async (stderr, diagnostic) => {
+  const home = await temp('ultimate-antigravity-')
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onStderr }) => {
+    onStderr?.(`/bin/sh: agy: ${stderr}\n`)
+    return { code: 126, outOfMemory: false }
+  })
+
+  expect(await runResult(home)).toMatchObject({
+    status: 'failed',
+    exitCode: 126,
+    error: expect.stringContaining(diagnostic),
+  })
+})
+
 it('reports a failed run when it cannot create the log directory', async () => {
   const home = await temp('ultimate-antigravity-')
   await writeFile(join(home, 'antigravity'), '')
