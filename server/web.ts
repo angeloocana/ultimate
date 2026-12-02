@@ -395,6 +395,19 @@ export async function createWeb(options: {
       if (options.pages() > 0 || building) await buildUntilFreshSerially()
     },
     async handle(request: IncomingMessage, response: ServerResponse) {
+      const url = URL.parse(request.url ?? '/', 'http://localhost')
+      let path: string | null
+      try {
+        path = url && decodeURIComponent(url.pathname)
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error
+        path = null
+      }
+      if (path === null) {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        response.end('Bad request path')
+        return
+      }
       if (!manifest && !building) stale = true
       if (!manifest || !servableWhileStale) await buildUntilFreshSerially()
       else if (stale)
@@ -411,15 +424,6 @@ export async function createWeb(options: {
       if (!bundleForEntireRequest) {
         response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
         response.end('The web UI did not build; the notices name the error.')
-        return
-      }
-      let path: string
-      try {
-        path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
-      } catch (error) {
-        if (!(error instanceof URIError)) throw error
-        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
-        response.end('Bad request path')
         return
       }
       const { name, icon } = identity

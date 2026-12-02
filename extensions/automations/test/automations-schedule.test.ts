@@ -39,6 +39,7 @@ describe('automation schedules', () => {
     )
   })
   it('parses relative, at and interval schedules and describes them', () => {
+    expect(parseSchedule('in 1s', time)).toEqual({ kind: 'at', time: '2026-01-05T08:00:01.000Z' })
     expect(parseSchedule('in 30m', time)).toEqual({ kind: 'at', time: '2026-01-05T08:30:00.000Z' })
     expect(parseSchedule('in 2h', time)).toEqual({ kind: 'at', time: '2026-01-05T10:00:00.000Z' })
     expect(parseSchedule('in 1d', time)).toEqual({ kind: 'at', time: '2026-01-06T08:00:00.000Z' })
@@ -50,6 +51,12 @@ describe('automation schedules', () => {
       'Europe/Vienna',
     )
     expect(parseSchedule('cron "* * * * *"').kind).toBe('cron')
+  })
+  it.each([
+    ['in 0s', 'Delay must be at least 1s'],
+    ['in 9999999999d', 'Use a shorter delay'],
+  ])('rejects relative delays outside the supported range: %s', (input, error) => {
+    expect(() => parseSchedule(input, time)).toThrow(error)
   })
   it('rejects invalid input and impossible cron dates', () => {
     for (const input of [

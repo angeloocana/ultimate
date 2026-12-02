@@ -626,9 +626,13 @@ export async function createApi(
     },
     reads: () => reads.size(),
     async handle(request: IncomingMessage, response: ServerResponse) {
-      const url = new URL(request.url ?? '/', 'http://localhost')
-      if (!url.pathname.startsWith('/api/')) return false
+      const url = URL.parse(request.url ?? '/', 'http://localhost')
       const json = (status: number, data: unknown) => reply(response, status, data)
+      if (!url) {
+        json(400, { error: 'Bad request URL' })
+        return true
+      }
+      if (!url.pathname.startsWith('/api/')) return false
       try {
         if (
           !(await admit(request, new URL(system.current().process.url).port || '80', access.rules))
