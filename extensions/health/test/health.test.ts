@@ -1,5 +1,5 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { afterEach, expect, it } from 'vitest'
 import healthExtension, { announce, responseEntry } from '../server.ts'
@@ -57,6 +57,15 @@ it('reports a 402 streak as a billing failure, not a broken login', async () => 
   expect(await readHealth(home, NOW + 4)).toMatchObject([
     { provider: 'p', state: 'failing', cause: 'billing', error: '402' },
   ])
+})
+
+it('refuses to overwrite a malformed health file', async () => {
+  const home = await temp()
+  await record(home, 'p', { lastOk: NOW })
+  const broken = (await readFile(healthPath(home), 'utf8')).slice(0, -2)
+  await writeFile(healthPath(home), broken)
+  await expect(record(home, 'q', { lastOk: NOW })).rejects.toThrow(healthPath(home))
+  expect(await readFile(healthPath(home), 'utf8')).toBe(broken)
 })
 
 it('keeps a 402 billing outage as billing when followed by a 429 or transient error', async () => {

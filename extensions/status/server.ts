@@ -90,7 +90,10 @@ export async function status(
   const [clone, failures, providers, open, progress, counts] = await Promise.all([
     updateState,
     watchdog?.failures(since),
-    health?.providers(),
+    health?.providers().catch((error: unknown) => {
+      console.error('status: reading provider health failed:', error)
+      return undefined
+    }),
     host.need(MessagesApi).openQuestions(context),
     projectProgress(host, signal),
     host

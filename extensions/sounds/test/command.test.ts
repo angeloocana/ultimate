@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { JsonObject } from '@earendil-works/pi-durable'
@@ -7,6 +8,24 @@ import type { ActionContext } from '../../../server/actions.ts'
 import { apis, createTestExtensionHost, temp } from '../../../test/helpers.ts'
 import { ReadAloudApi } from '../../read-aloud/api.ts'
 import type { ReadAloudService } from '../../read-aloud/api.ts'
+
+const children = vi.hoisted(() => [] as { kill: () => void }[])
+vi.mock('../../../lib/spawn.ts', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  return {
+    spawn: () => {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn<() => void>(),
+      })
+      children.push(child)
+      return child
+    },
+  }
+})
 
 const pcm = Buffer.from([0, 0, 255, 127])
 function wav({ sampleRate = 24000, channels = 1 } = {}) {
@@ -148,4 +167,14 @@ it('speaks through read-aloud only with a selected voice and an available servic
   provided.delete(ReadAloudApi.name)
   expect(await actions.say(cedar, ctx)).toEqual({ audio: null })
   expect(speak).toHaveBeenCalledTimes(2)
+})
+
+it('a failed narrator command leaves no abort listener: a later abort does not kill it again', async () => {
+  const controller = new AbortController()
+  const speaking = command.speakCommand(['missing-narrator'], 'Hi.', controller.signal)
+  const child = children.at(-1) as unknown as EventEmitter & { kill: ReturnType<typeof vi.fn> }
+  child.emit('error', new Error('spawn missing-narrator ENOENT'))
+  await expect(speaking).rejects.toThrow('ENOENT')
+  controller.abort(new Error('later'))
+  expect(child.kill).toHaveBeenCalledTimes(1)
 })

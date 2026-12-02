@@ -17,6 +17,9 @@ describe('automation schedules', () => {
     expect(next('0 9 */2 * *')).toBe('2026-01-05T09:00:00.000Z')
     expect(next('0 9 */3 * *')).toBe('2026-01-07T09:00:00.000Z')
   })
+  it('ORs a stepped day of month with a restricted weekday, as cron does', () => {
+    expect(next('0 9 */2 * 2')).toBe('2026-01-05T09:00:00.000Z')
+  })
   it('jumps sparse dates, rejects impossible ones and finds leap days', () => {
     const yearly = parseSchedule('cron "0 0 1 1 *" Europe/Vienna')
     const impossible = parseSchedule('cron "0 0 31 4 *" Europe/Vienna')
