@@ -5,16 +5,15 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import type { Page } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
 import { context } from '../../server/harness.ts'
-import { prebuiltServer, post, removeTemp, temp, until } from '../helpers.ts'
+import { prebuiltServer, post, temp, until } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 const paragraph = (n: number) =>
@@ -68,9 +67,8 @@ const settled = (page: Page) =>
 
 it('follows, escapes, returns and keeps the read row in place while history pages in', async () => {
   const home = await temp('ultimate-transcript-scroll-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -102,12 +100,8 @@ it('follows, escapes, returns and keeps the read row in place while history page
     context,
   )
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   await page.goto(`${server.url}/?conversation=${id}`)
   await page.locator('[data-ui="transcript"] [data-ui="tool"]').last().waitFor()
@@ -226,9 +220,8 @@ it('follows, escapes, returns and keeps the read row in place while history page
 // short of the end on real data.
 it('opens every conversation at its end, cold and warm, until the reader scrolls', async () => {
   const home = await temp('ultimate-transcript-open-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -258,12 +251,8 @@ it('opens every conversation at its end, cold and warm, until the reader scrolls
     ids.push(id)
   }
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   await page.goto(`${server.url}/?conversation=${ids[0]}`)
   const distance = () =>

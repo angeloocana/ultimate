@@ -1,12 +1,12 @@
-import { chromium } from 'playwright-core'
+import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../../browser/server.ts'
-import { prebuiltServer, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
+import { prebuiltServer, temp, until } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 async function openSkillPicker(page: Page) {
@@ -20,19 +20,14 @@ const focusedId = (page: Page) => page.evaluate(() => document.activeElement?.id
 
 it('fills and focuses the composer in front, whose page the open modal made inert, and leaves it alone when a reopened picker is dismissed', async () => {
   const home = await temp('ultimate-skill-picker-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
-    home: `${home}/state`,
+    userHome: join(home, 'user'),
+    home: join(home, 'state'),
     port: 0,
   })
   cleanup.push(() => server.close())
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   await page.goto(server.url)
   const main = page.locator('#composer-input[data-conversation]')

@@ -4,23 +4,22 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../../browser/server.ts'
 import { context } from '../../../../server/harness.ts'
-import { prebuiltServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
+import { prebuiltServer, post, temp, until } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 const long = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(40)
 
 it('opens a side chat at the top with its first row clear of the pinned prompt', async () => {
   const home = await temp('ultimate-fork-start-')
-  cleanup.push(() => removeTemp(home))
-  const server = await prebuiltServer({ userHome: home, home: join(home, 'state'), port: 0 })
+  const userHome = join(home, 'user')
+  const server = await prebuiltServer({ userHome, home: join(home, 'state'), port: 0 })
   cleanup.push(() => server.close())
   server.host.faux!.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage(long)))
   const { data } = await post(server, '/api/extensions/subagents/actions/standing', {
@@ -35,9 +34,9 @@ it('opens a side chat at the top with its first row clear of the pinned prompt',
       )
     ).wait(context)
   await say(main, 'hello')
-  await mkdir(join(home, '.ultimate/agents'), { recursive: true })
+  await mkdir(join(userHome, '.ultimate/agents'), { recursive: true })
   await writeFile(
-    join(home, '.ultimate/agents/side-chat.md'),
+    join(userHome, '.ultimate/agents/side-chat.md'),
     '---\nname: side-chat\naddTools: []\nmodel: faux/faux-1\n---\n',
   )
   const turn = (key: string, text: string) =>
@@ -51,12 +50,8 @@ it('opens a side chat at the top with its first row clear of the pinned prompt',
   await (await server.harness.conversation(side, context))!.waitForIdle(context)
   expect((await turn('second', 'second side question')).status).toBe(200)
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   await page.goto(`${server.url}/?conversation=${side}`)
   const transcript = page.locator('[data-ui="transcript"]')

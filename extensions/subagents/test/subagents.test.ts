@@ -1337,6 +1337,98 @@ describe('turns without an answer', () => {
     await resumed.harness.waitForIdle(context)
     expect(await reports(resumed)).toHaveLength(2)
   })
+  it('claims every input of a failed run in one commit so a later reopen does not duplicate the failure', async () => {
+    const childGate = gate()
+    const holding = new Set<number>()
+    const f = await fixture(
+      defineExtension({
+        name: 'hold',
+        tools: [
+          defineTool({
+            name: 'hold',
+            description: 'Deterministic completion gate',
+            parameters: obj({}),
+            replay: 'safe',
+            execute: async (_args, api, toolContext) => {
+              holding.add(api.conversationId)
+              await awaitWithContext(childGate.promise, toolContext)
+              return { output: [{ type: 'text', text: 'released' }] }
+            },
+          }),
+        ],
+      }),
+      undefined,
+      undefined,
+      (transcript) =>
+        transcript.messages.at(-1)?.role === 'user' &&
+        transcript.messages.at(-1)?.content === 'fail'
+          ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid model' })
+          : undefined,
+    )
+    await call(f.opened, { action: 'start', agent: 'scout', task: 'Ready', background: true })
+    await until(async () => (await reports(f.opened)).length === 1)
+    await f.opened.harness.waitForIdle(context)
+    const [child] = await children(f.opened)
+    const handle = (await f.opened.harness.conversation(child.conversationId, context))!
+    const first = await handle.submit(
+      {
+        type: 'input',
+        content: 'HOLD',
+        entry: {
+          kind: 'board.message',
+          data: { id: 1, from: f.opened.root.id, text: 'HOLD', reply: false },
+        },
+      },
+      context,
+    )
+    await until(() => holding.has(child.conversationId))
+    const second = await handle.submit(
+      {
+        type: 'input',
+        content: 'fail',
+        whenBusy: 'steer',
+        entry: {
+          kind: 'board.message',
+          data: { id: 2, from: f.opened.root.id, text: 'fail', reply: false },
+        },
+      },
+      context,
+    )
+    childGate.release()
+    const [firstRecord, secondRecord] = await Promise.all([
+      first.wait(context),
+      second.wait(context),
+    ])
+    expect(firstRecord.status).toBe('unanswered')
+    expect(secondRecord.status).toBe('unanswered')
+    await until(async () => (await reports(f.opened)).length === 2)
+    await f.opened.harness.waitForIdle(context)
+    const receipts = await f.opened.harness.commit(
+      (tx) =>
+        Promise.all(
+          [firstRecord.entry!, secondRecord.entry!].map((entry) =>
+            tx.submissionByRequest(f.opened.root.id, `subagent-failed:${entry}`),
+          ),
+        ),
+      context,
+    )
+    expect(receipts.every(Boolean)).toBe(true)
+    await (await handle.submit({ type: 'input', content: 'next' }, context)).wait(context)
+    expect(
+      (await f.opened.harness.snapshot(LiveDoc, child.conversationId, context))?.runFailure,
+    ).toBeUndefined()
+    await f.opened.harness.waitForIdle(context)
+    await f.opened.close()
+    hosts.splice(hosts.indexOf(f.opened), 1)
+    const resumed = await f.reopen()
+    await until(async () => (await resumed.harness.inspect(context)).tasks.length === 0)
+    await resumed.harness.waitForIdle(context)
+    expect(
+      (await reports(resumed)).filter(
+        (entry) => (entry.data as { failed?: boolean } | undefined)?.failed === true,
+      ),
+    ).toHaveLength(1)
+  })
   it('reports a person’s Stop with what the child said so far, once, and nothing for the parent’s stop', async () => {
     const f = await gatedFixture()
     await call(f.opened, { action: 'start', agent: 'scout', task: 'WORK', background: true })

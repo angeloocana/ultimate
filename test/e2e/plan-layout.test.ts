@@ -5,24 +5,22 @@ import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../extensions/browser/server.ts'
 import { Plan } from '../../extensions/plan/server.ts'
 import { Standing } from '../../extensions/subagents/api.ts'
 import { context } from '../../server/harness.ts'
-import { post, prebuiltServer, removeTemp, temp } from '../helpers.ts'
+import { post, prebuiltServer, temp } from '../helpers.ts'
+import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 it('yields plan pill width to the side-chat switch and keeps the open plan within its composer row', async () => {
   const home = await temp('ultimate-plan-layout-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -69,12 +67,8 @@ it('yields plan pill width to the side-chat switch and keeps the open plan withi
     }
   }, context)
 
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close: closeBrowser } = await launchTestBrowser()
+  cleanup.push(closeBrowser)
 
   // Tablet width (720 px) docks the sidebar beside the conversation so the composer row is narrower than 420 px.
   const page = await browser.newPage({ viewport: { width: 720, height: 800 } })
