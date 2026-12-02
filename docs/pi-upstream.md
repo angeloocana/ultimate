@@ -28,7 +28,7 @@
 - `extensions/prompt/server.ts` — uses the same hook to place a "Build changed" note before the input that starts a run, keeping the build out of the cached system prompt.
 - `server/api.ts` — submits a typed input with a Tailscale login as a `pi.user` entry with `data: {login}`, which the patched checkInputEntry allows (unpatched, an input entry's kind must not start with `pi.`). Drop when Pi lets a default user input carry data.
 - `extensions/conversations/server.ts` — uses the same hook to resume a concluded conversation in the commit that places its input.
-- `extensions/plan/server.ts` — uses the same hook to empty a new branch's inherited plan in the commit that places its first input.
+- `extensions/plan/server.ts` — uses the same hook to empty a new branch's inherited plan in the commit that places its first input, and places the open plan note before the input that starts a run so the system prompt stays cached.
 - `extensions/setup/server.ts` — uses the same hook to place changed setup warnings before the primary agent's input, recording the note and its deduplication state in one commit.
 - `extensions/todos/server.ts` — uses the same hook to place a changed to-do list before @ultimate's input, recording the note and its deduplication state in one commit. Drop the coupling when Pi ships input-placement hooks.
 - `extensions/subagents/server.ts` — uses the same hook to place the list of running and pending children before a parent's input, so the system prompt stays cached, and to rebuild a standing agent's tools from its definition and the root agent it resolves through the hook's `agent(id)`.
@@ -55,32 +55,6 @@
 
 On a Pi upgrade, run `rg "Pi upstream:"` and recheck each marked item against the new version; `scripts/pi-upstream.ts` (part of `pnpm check`) checks that every tracked marker matches the installed package version and its path appears in this list, and the backticked path each entry starts with exists in the working tree and contains a marker; backticks later in an entry are prose.
 Delete copies and patches that Pi now exports or fixes, then update the remaining markers and this list after verification.
-
-## Searching Pi's code
-
-The Pi packages live under `node_modules/@earendil-works/<pkg>` (pnpm symlinks). Only pi-claude-code ships its TypeScript
-source; the others ship type declarations and compiled JS, so start in the `.d.ts` files, whose doc comments carry the
-contracts.
-
-| Package           | Types and compiled JS          | Also                                 |
-| ----------------- | ------------------------------ | ------------------------------------ |
-| `pi-durable`      | `dist/*.d.ts`, `dist/*.js`     | `README.md`, `CHANGELOG.md`          |
-| `pi-ai`           | `dist/*.d.ts`, `dist/*.js`     | `README.md`                          |
-| `pi-coding-agent` | `dist/*.d.ts`, `dist/*.js`     | `README.md`, `docs/`, `examples/`    |
-| `pi-claude-code`  | none: `src/*.ts` is the source | `README.md`, `ARCHITECTURE.md`       |
-| `chord`           | `dist/*.d.ts`, `dist/*.js`     | `README.md`, `docs/`, `CHANGELOG.md` |
-| `pi-schema`       | `dist/*.d.ts`, `dist/*.js`     | `README.md`, `CHANGELOG.md`          |
-| `pi-codemode`     | `dist/*.d.ts`, `dist/*.js`     | `README.md`                          |
-| `pi-mcp`          | `dist/*.d.ts`, `dist/*.js`     | `README.md`, `CHANGELOG.md`          |
-
-A search from the repository root skips them, because `node_modules` is gitignored and its entries are symlinks. Follow
-symlinks, override the ignore files, and skip nested dependencies and source maps:
-
-```bash
-rg -L --no-ignore -g '!node_modules' -g '!*.map' -n '<term>' node_modules/@earendil-works
-```
-
-Narrow it to one package with `node_modules/@earendil-works/<pkg>`.
 
 ## Reference
 

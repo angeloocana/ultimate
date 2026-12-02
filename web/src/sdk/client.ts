@@ -135,6 +135,8 @@ function resetRevisionsBeforeUiSnapshot(process: string | undefined, shared: unk
   }
 }
 
+let appliedTheme: string | undefined
+
 store.subscribe(() => {
   const { shared, ui, system, viewer } = store.getState()
   uiState.view(viewer)
@@ -177,12 +179,14 @@ store.subscribe(() => {
     replaceSelection = false
   }
 
-  writeStored('localStorage', 'ultimate.theme', ui.theme)
-  document.documentElement.classList.toggle('dark', ui.theme === 'dark')
-
-  document
-    .querySelector('meta[name=theme-color]')
-    ?.setAttribute('content', ui.theme === 'dark' ? '#0e0e10' : '#f2f3f5')
+  if (ui.theme !== appliedTheme) {
+    appliedTheme = ui.theme
+    writeStored('localStorage', 'ultimate.theme', ui.theme)
+    document.documentElement.classList.toggle('dark', ui.theme === 'dark')
+    document
+      .querySelector('meta[name=theme-color]')
+      ?.setAttribute('content', ui.theme === 'dark' ? '#0e0e10' : '#f2f3f5')
+  }
 })
 
 const compactFailures = new Set<string>()

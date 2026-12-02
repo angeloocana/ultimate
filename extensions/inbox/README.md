@@ -61,6 +61,11 @@ the box accounts for the space the keyboard takes so the Send button can stay in
 
 ## Elsewhere
 
+- **Card links**: "card 125", "card #125" or "message 125" in any transcript, an agent's or the user's, links to that message
+  when it went to the user (`card-link.solid.tsx`, a `link` renderer). A card still waiting opens here; an answered or
+  dismissed one opens in the branch that asked it, at the card with its answer. The words stay as written, with an amber
+  dot while it waits or a check once settled, and the tooltip names the branch, the state and the card's title.
+  Message numbers restart in each chapter, so a number quoted from an earlier chapter links to this chapter's card.
 - **Sidebar**: a row under @ultimate's (`sidebar.under-ultimate`), amber `Inbox · N · oldest 2h` while items wait,
   a quiet `Inbox` at zero; a click opens the surface. @ultimate's own row then says only `waits on you`.
 - **To-dos**: open user-owned to-dos appear in Inbox with a follow-up box to @ultimate. The to-do extension adds

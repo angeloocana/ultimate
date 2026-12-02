@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { describe, expect, it } from 'vitest'
-import { prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
+import { notices, prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
 import { context } from '../server/harness.ts'
 import type { ServerEvents } from '../shared/protocol.ts'
 import { fixture, orderedSource } from './server-fixture.ts'
@@ -299,21 +299,16 @@ export const actions = {
 }
 `,
     })
-    const stream = await attach(server)
     const loaded = server.host.build().extensions.counter
-    await writeFile(join(options.ultimateRoot, 'shared/landed.ts'), 'export const landed = 1\n')
+    const landed = join(options.ultimateRoot, 'shared/landed.ts')
+    await writeFile(landed, 'export const landed = 1\n')
     await writeFile(
       join(options.ultimateRoot, 'extensions/counter/value.ts'),
       "export const value = 'new'",
     )
-    await until(() =>
-      stream.events.some(
-        (event) =>
-          event.name === 'notice' &&
-          (event.data as { message: string }).message.includes('reloads wait'),
-      ),
+    await until(async () =>
+      (await notices(server)).some((notice) => notice.message.includes('reloads wait')),
     )
-    await stream.close()
     await expect(
       server.extensions.invoke('reload-probe', 'reload', null, new AbortController().signal),
     ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
@@ -325,7 +320,11 @@ export const actions = {
       server.extensions.invoke('reload-probe', 'trust', null, new AbortController().signal),
     ).rejects.toThrow('The core changed on disk: decide on project trust after the restart')
     expect(await trust()).toBe(trustBefore)
-    await rm(join(options.ultimateRoot, 'shared/landed.ts'))
+    // Removing the file before the watcher tracks it raises no unlink event, leaving the held reload stuck.
+    await until(() =>
+      server.vite.watcher.getWatched()[join(options.ultimateRoot, 'shared')]?.includes('landed.ts'),
+    )
+    await rm(landed)
     await until(() => server.host.build().extensions.counter !== loaded)
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
