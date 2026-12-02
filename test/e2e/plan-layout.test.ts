@@ -115,6 +115,11 @@ it('yields plan pill width to the side-chat switch and keeps the open plan withi
   // Shrink the viewport so the plan pill and side-chat controls compete for width in composer-top.
   await page.setViewportSize({ width: 260, height: 800 })
   await page.getByLabel('Resize sidebar').waitFor({ state: 'detached' })
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-ui="composer-top"]')!.getBoundingClientRect().right <=
+      innerWidth,
+  )
   const rowGeometry = await page.evaluate(() => {
     const row = document.querySelector('[data-ui="composer-top"]')!.getBoundingClientRect()
     const pillRect = document.querySelector('[data-plan-pill]')!.getBoundingClientRect()
