@@ -261,13 +261,8 @@ export function scheduler(
         runtime.commit(async (tx) => {
           const a = (await tx.doc(Automations)).automations[task.input.id]
           if (!a?.enabled || a.scheduler !== task.id) return retiredSchedulerOnly
-          const planFromNow = () =>
-            nextAt(
-              a.schedule!,
-              Math.max(runtime.now(), a.lastFireAt ?? a.createdAt),
-              a.lastFireAt ?? a.createdAt,
-            )
-          const until = a.nextAt ?? planFromNow()
+          const until =
+            a.nextAt ?? nextAt(a.schedule!, Math.max(runtime.now(), a.lastFireAt ?? a.createdAt))
           a.nextAt = until
           return { status: 'running', checkpoint: { phase: 'sleep', until } }
         }, context),

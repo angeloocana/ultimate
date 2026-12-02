@@ -694,7 +694,7 @@ function backend(host: ExtensionHost) {
       })
     if (!isDeepStrictEqual(a.schedule, oldSchedule)) delete a.nextAt
     if (a.enabled && a.schedule) {
-      a.nextAt ??= nextAt(a.schedule, Date.now(), a.lastFireAt ?? Date.now())
+      a.nextAt ??= nextAt(a.schedule, Date.now())
       a.scheduler = await tx.createTask(
         schedule.Scheduler,
         { id },

@@ -61,9 +61,9 @@ plain words (the Inbox row shows that first line as is), the link after it, then
 
 The first decision card is the only one: it always carries, next to the verdict question, a **post/skip question
 for the comment** whose "post" option has the drafted comment, in full, as its `preview`; a "merge with changes"
-option has the changes as a diff in its `preview`. Never leave the comment for a later card. Store the draft on the PR's record with codemode `tools.action({extension: 'pr-triage', action: 'set', args: {number,
-draft}})`, so the post or close the user picks sends exactly that text. When the user picks a different verdict than
-the draft assumed, rewrite the draft to fit it and store it again, without asking a second card.
+option has the changes as a diff in its `preview`. Never leave the comment for a later card. Draft it without
+assuming which verdict the user will pick. After the answer, use `message` to relay the PR number and the user's
+choices to `@ultimate`, including the exact text from the preview if the user chose to post.
 
 ## 5. Merge, if it merges
 
@@ -78,16 +78,15 @@ top. Verify its findings and fix them as separate commits after the merge, never
 commits; for a re-review, `message` that same reviewer with the fix range. A review that approves with no findings adds
 no card. When you committed anything beyond the merge, ask the user a card with the diff from the merge commit to
 `HEAD` as its `preview`, naming which commits answer review findings, and wait for their yes. A finding you cannot fix
-within the verdict (it needs a redesign, or the author's intent is unclear) stops the merge: record it on the PR with
-`tools.action({extension: 'pr-triage', action: 'set', args: {number, status: 'assessed', note: 'Review: …'}})` and
-report it, in this same branch.
+within the verdict (it needs a redesign, or the author's intent is unclear) stops the merge: report the PR number and
+the blocking finding to `@ultimate` from this branch.
 
 Then `workspace submit`: the lander runs every check on the merged result and pushes.
 
 ## GitHub actions are not yours
 
-Never comment, close, retitle, label or approve the pull request. @ultimate does it when the user picked it on the
-decision card, with `approved: true` on `post` or `close`. Read the PR's record (`list`) first: a set `commentUrl`
-means the comment is already up, so never post it twice. A close or reference comment goes up right away, a merge's comment only once GitHub shows the PR
-merged (`gh pr view <n> --json state`), never while the merge is still held or landing. In the comment draft, write agent names in backticks (`` `@ultimate` ``) or without the @: on GitHub
-`@name` notifies the real user of that name.
+Never comment, close, retitle, label or approve the pull request from this branch. `@ultimate` acts only on the user's
+choices. Before posting, it checks existing comments with `gh pr view <n> --json comments` so it never posts the
+same comment twice. A close or reference comment goes up right away, a merge's comment only once GitHub shows the PR
+merged (`gh pr view <n> --json state`), never while the merge is still held or landing. In the comment draft, write
+agent names in backticks (`` `@ultimate` ``) or without the @: on GitHub `@name` notifies the real user of that name.

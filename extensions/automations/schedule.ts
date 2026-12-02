@@ -1,3 +1,4 @@
+import { isCalendarDay } from '../../lib/calendar-day.shared.ts'
 import { formatDuration, plural } from '../../lib/format.shared.ts'
 import type { Schedule } from './types.shared.ts'
 
@@ -26,44 +27,23 @@ function field(text: string, min: number, max: number) {
   return values
 }
 
-function cron(expr: string, tz: string) {
+function cron(expr: string) {
   const parts = expr.trim().split(/\s+/)
   if (parts.length !== 5) throw new Error('Cron requires five fields')
-  const fields = parts.map((part, i) => field(part, [0, 0, 1, 1, 0][i], [59, 23, 31, 12, 7][i]))
-  if (fields[4].has(7)) fields[4].add(0)
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    minute: 'numeric',
-    hour: 'numeric',
-    day: 'numeric',
-    month: 'numeric',
-    weekday: 'short',
-    year: 'numeric',
-    hourCycle: 'h23',
-  })
-  const existingLocalMinute = (time: number) => {
-    const p = Object.fromEntries(
-      formatter.formatToParts(time).map((part) => [part.type, part.value]),
-    )
-    const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)
-    const day = fields[2].has(Number(p.day))
-    const week = fields[4].has(dow)
-    const unrestrictedDayField = () => parts[2] === '*' || parts[4] === '*'
-    return {
-      wall: Date.UTC(
-        Number(p.year),
-        Number(p.month) - 1,
-        Number(p.day),
-        Number(p.hour),
-        Number(p.minute),
-      ),
-      minute: Number(p.minute),
-      hour: Number(p.hour),
-      dateMatches:
-        fields[3].has(Number(p.month)) && (unrestrictedDayField() ? day && week : day || week),
-    }
+  const [minutes, hours, days, months, weekdays] = parts.map((part, i) =>
+    field(part, [0, 0, 1, 1, 0][i], [59, 23, 31, 12, 7][i]),
+  )
+  if (weekdays.has(7)) weekdays.add(0)
+  const eitherDay = parts[2] !== '*' && parts[4] !== '*'
+  return {
+    minutes: [...minutes].toSorted((a, b) => a - b),
+    hours: [...hours].toSorted((a, b) => a - b),
+    matchesDate: (date: Temporal.PlainDate) => {
+      const day = days.has(date.day)
+      const weekday = weekdays.has(date.dayOfWeek % 7)
+      return months.has(date.month) && (eitherDay ? day || weekday : day && weekday)
+    },
   }
-  return { existingLocalMinute, fields }
 }
 
 export function parseSchedule(input: string | Schedule, now = Date.now()): Schedule {
@@ -90,40 +70,44 @@ export function parseSchedule(input: string | Schedule, now = Date.now()): Sched
     if (!Number.isFinite(schedule.ms) || schedule.ms < 1000)
       throw new Error('Intervals must be at least 1s')
   } else if (schedule.kind === 'at') {
-    if (!/^\d{4}-\d\d-\d\dT/.test(schedule.time) || !Number.isFinite(Date.parse(schedule.time)))
-      throw new Error('Use an ISO time')
-    schedule.time = new Date(schedule.time).toISOString()
+    const text = schedule.time
+    const time =
+      typeof text === 'string' && text[10] === 'T' && isCalendarDay(text.slice(0, 10))
+        ? Date.parse(text)
+        : NaN
+    if (!Number.isFinite(time)) throw new Error(`Use an ISO time (got ${text})`)
+    schedule.time = new Date(time).toISOString()
   } else {
     schedule.tz ||= Intl.DateTimeFormat().resolvedOptions().timeZone
-    cron(schedule.expr, schedule.tz)
+    cron(schedule.expr)
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(schedule.tz)
   }
   return schedule
 }
 
 const LEAP_DAY_SEARCH_YEARS = 8
-export function nextAt(schedule: Schedule, after: number, previous = after): number {
+export function nextAt(schedule: Schedule, after: number): number {
   if (schedule.kind === 'at') return Date.parse(schedule.time)
   if (schedule.kind === 'every') return after + schedule.ms
-  const { existingLocalMinute, fields } = cron(schedule.expr, schedule.tz)
-  const previousWall = existingLocalMinute(previous).wall
-  const unrepeatedWallMinute = (wall: number) => wall !== previousWall
-  const start = Math.floor(after / 60000) * 60000 + 60000
-  let time = start
-  while (time <= start + LEAP_DAY_SEARCH_YEARS * 366 * 86400000) {
-    const p = existingLocalMinute(time)
-    if (!p.dateMatches) {
-      const minutes = 1440 - p.hour * 60 - p.minute
-      const nextMidnightWall = p.wall + minutes * 60000
-      const elapsedMidnightCandidate = time + minutes * 60000
-      const offsetCorrectedMidnight =
-        elapsedMidnightCandidate +
-        nextMidnightWall -
-        existingLocalMinute(elapsedMidnightCandidate).wall
-      time = Math.max(time + 60000, offsetCorrectedMidnight)
-    } else if (!fields[1].has(p.hour)) {
-      time += (60 - p.minute) * 60000
-    } else if (fields[0].has(p.minute) && unrepeatedWallMinute(p.wall)) return time
-    else time += 60000
+  const { minutes, hours, matchesDate } = cron(schedule.expr)
+  const start = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(schedule.tz)
+  const firstDay = start.toPlainDate()
+  const startMinute = start.hour * 60 + start.minute
+  const end = firstDay.add({ days: LEAP_DAY_SEARCH_YEARS * 366 })
+  for (let day = firstDay; Temporal.PlainDate.compare(day, end) <= 0; day = day.add({ days: 1 })) {
+    if (!matchesDate(day)) continue
+    for (const hour of hours) {
+      for (const minute of minutes) {
+        if (day === firstDay && hour * 60 + minute <= startMinute) continue
+        const wall = day.toPlainDateTime({ hour, minute })
+        const firstOccurrence = wall.toZonedDateTime(schedule.tz, { disambiguation: 'earlier' })
+        if (
+          firstOccurrence.epochMilliseconds > after &&
+          firstOccurrence.toPlainDateTime().equals(wall)
+        )
+          return firstOccurrence.epochMilliseconds
+      }
+    }
   }
   throw new Error('Cron has no fire within 8 years')
 }

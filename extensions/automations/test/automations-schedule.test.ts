@@ -38,6 +38,43 @@ describe('automation schedules', () => {
       Date.parse('2026-03-30T00:30:00Z'),
     )
   })
+  it('finds the first minute after a partial-hour gap and never repeats any minute in a fold', () => {
+    const spring = parseSchedule('cron "30 2 * * *" Australia/Lord_Howe')
+    expect
+      .soft(nextAt(spring, Date.parse('2026-10-03T15:20:00Z')))
+      .toBe(Date.parse('2026-10-03T15:30:00Z'))
+    for (const [cron, start, ...fires] of [
+      [
+        'cron "30,45 1 * * *" Australia/Lord_Howe',
+        '2026-04-04T14:25:00Z',
+        '2026-04-04T14:30:00Z',
+        '2026-04-04T14:45:00Z',
+        '2026-04-05T15:00:00Z',
+      ],
+      [
+        'cron "0,30 1 * * *" America/Toronto',
+        '2026-11-01T04:55:00Z',
+        '2026-11-01T05:00:00Z',
+        '2026-11-01T05:30:00Z',
+        '2026-11-02T06:00:00Z',
+      ],
+    ]) {
+      const schedule = parseSchedule(cron)
+      let after = Date.parse(start)
+      for (const fire of fires) {
+        after = nextAt(schedule, after)
+        expect.soft(new Date(after).toISOString(), cron).toBe(new Date(fire).toISOString())
+      }
+    }
+  })
+  it('rejects impossible calendar dates before applying the ISO offset', () => {
+    const impossible = '2026-02-30T09:00:00Z'
+    expect(() => parseSchedule(`at ${impossible}`)).toThrow(impossible)
+    expect(parseSchedule('at 2028-02-29T23:30:00-03:00')).toEqual({
+      kind: 'at',
+      time: '2028-03-01T02:30:00.000Z',
+    })
+  })
   it('parses relative, at and interval schedules and describes them', () => {
     expect(parseSchedule('in 1s', time)).toEqual({ kind: 'at', time: '2026-01-05T08:00:01.000Z' })
     expect(parseSchedule('in 30m', time)).toEqual({ kind: 'at', time: '2026-01-05T08:30:00.000Z' })
