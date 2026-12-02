@@ -1985,14 +1985,16 @@ it('reaches Paused · safe while a delivery waits for its held recipient to answ
   )
 })
 /** Another Ultimate on this machine, as an HTTP server that records the actions posted to it and answers `answer`. */
-async function otherUltimate(answer: (path: string, body: JsonValue) => [number, unknown]) {
+async function otherUltimate(
+  answer: (path: string, body: JsonValue) => [number, unknown] | Promise<[number, unknown]>,
+) {
   const posted: { path: string; body: JsonValue }[] = []
   const server = createServer(async (request, response) => {
     let raw = ''
     for await (const chunk of request) raw += String(chunk)
     const body = (JSON.parse(raw) as { args: JsonValue }).args
     posted.push({ path: request.url ?? '', body })
-    const [status, json] = answer(request.url ?? '', body)
+    const [status, json] = await answer(request.url ?? '', body)
     response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(json))
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -2004,7 +2006,7 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.close()
 })
 /** A fixture whose @ultimate is conversation 1 and whose machine also runs `poe2-rust` at `url`. */
-async function remoteFixture(url?: string) {
+async function remoteFixture(url?: string, self = 'ultimate', peer = 'poe2-rust') {
   const f = await fixture()
   f.provided.set('subagents', {
     residents: async () => [{ name: 'ultimate', description: 'Ultimate' }],
@@ -2012,8 +2014,8 @@ async function remoteFixture(url?: string) {
   })
   Object.assign(f.host, {
     projects: async () => [
-      { name: 'ultimate', current: true },
-      { name: 'poe2-rust', current: false, ...(url ? { running: { url } } : {}) },
+      { name: self, current: true },
+      { name: peer, current: false, ...(url ? { running: { url } } : {}) },
     ],
   })
   return f
@@ -2044,6 +2046,51 @@ it("delivers another Ultimate's one-way message to @ultimate only, labelled as i
   expect(other.posted).toEqual([
     { path: '/api/extensions/messages/actions/remoteStatus', body: { key: 'k1', delivered: true } },
   ])
+})
+it('confirms delivery to the sender even when the target’s log trims a queued tell', async () => {
+  let sender!: Awaited<ReturnType<typeof remoteFixture>>
+  let target!: Awaited<ReturnType<typeof remoteFixture>>
+  const senderHttp = await otherUltimate(async (_path, body) => [
+    200,
+    { result: await actions.remoteStatus(body, sender.action()) },
+  ])
+  const targetHttp = await otherUltimate(async (_path, body) => [
+    200,
+    { result: await actions.remote(body, target.action()) },
+  ])
+  sender = await remoteFixture(targetHttp.url)
+  target = await remoteFixture(senderHttp.url, 'poe2-rust', 'ultimate')
+  const harness = target.opened.harness
+  harness.hold()
+  const text = 'Keep this tell through log trimming'
+  let outgoing!: number
+  try {
+    const { message, queued } = await sender
+      .service()
+      .tell(ROOT_CONVERSATION_ID, { project: 'poe2-rust', text }, context)
+    outgoing = message
+    expect((await sender.log())!.messages.find((m) => m.id === outgoing)?.state).toBe('sent')
+    await harness.commit(async (tx) => {
+      for (let i = 0; i < 300; i++)
+        await append(tx, {
+          from: ROOT_CONVERSATION_ID,
+          to: target.recipient.id,
+          text: `Unrelated note ${i}`,
+          reply: false,
+          state: 'delivered',
+        })
+    }, context)
+    expect((await target.log())!.messages.some((m) => m.id === queued)).toBe(false)
+  } finally {
+    harness.release()
+  }
+  await until(async () =>
+    (await harness.inspect(context)).tasks.every(
+      ({ record }) => !['board.delivery', 'messages.remoteStatus'].includes(record.kind),
+    ),
+  )
+  expect(target.observed.some((message) => message.includes(text))).toBe(true)
+  expect((await sender.log())!.messages.find((m) => m.id === outgoing)?.state).toBe('delivered')
 })
 it('confirms a tell that reached the transcript even when the recipient’s run fails', async () => {
   const sender = await otherUltimate(() => [200, { result: 1 }])
