@@ -140,7 +140,8 @@ export function Pusher() {
     launch()
     const opened = (event: MessageEvent<{ type?: string; url?: string }>) => {
       if (event.data?.type !== 'ultimate:open' || !event.data.url) return
-      const url = new URL(event.data.url, location.href)
+      const url = URL.parse(event.data.url, location.href)
+      if (!url) return
       const key = url.searchParams.get('inbox')
       if (key) {
         events.emit('inbox:open', { key })

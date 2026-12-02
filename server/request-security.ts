@@ -20,8 +20,8 @@ export function createAccess(changed: () => void = () => {}) {
     rules,
     origins: () => [...new Set([...rules].map((rule) => rule.origin))],
     allow(rule: AccessRule) {
-      const url = new URL(rule.origin)
-      if (!['https:', 'http:'].includes(url.protocol) || url.origin !== rule.origin)
+      const url = URL.parse(rule.origin)
+      if (!url || !['https:', 'http:'].includes(url.protocol) || url.origin !== rule.origin)
         throw new Error('Access requires a full HTTP origin')
       rules.add(rule)
       changed()
