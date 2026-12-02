@@ -45,7 +45,7 @@ import { inExtensionTests } from '../shared/extension-api.ts'
 import { secretMetadata } from '../lib/secrets.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import type { Device, UiSource } from '../shared/events.ts'
-import { inProcess, isMissing, meansNone } from '../lib/errors.shared.ts'
+import { inProcess, isMissing } from '../lib/errors.shared.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
 import { acquireLock } from '../lib/lock.ts'
 
@@ -506,6 +506,7 @@ export async function loadExtensions(
       }),
     )
   }
+  const reportedProjectProblems = new Set<string>()
   const extensionHost: Omit<ExtensionHost, 'onOpen' | 'onClose' | 'resource'> = {
     invoke: (name, action, args, signal, conversationId) =>
       invoke(name, action, args, signal, conversationId, 'agent'),
@@ -551,7 +552,16 @@ export async function loadExtensions(
     harness: runtime.harness,
     system: runtime.system,
     conversations: runtime.conversations,
-    projects: () => projects(host.userHome, host.home),
+    projects: async () => {
+      const current = new Set<string>()
+      const result = await projects(host.userHome, host.home, (message) => {
+        current.add(message)
+        if (!reportedProjectProblems.has(message)) notice(message)
+      })
+      reportedProjectProblems.clear()
+      for (const message of current) reportedProjectProblems.add(message)
+      return result
+    },
     extensions: () => info(),
     projectSetup: () => projectSetup(host.projectRoot, host.userHome),
     projectSettings: () => projectSettings(host.projectRoot, host.userHome, notice),
@@ -1029,16 +1039,24 @@ export async function loadExtensions(
   return {
     info: Object.assign(info, {
       diagnostics: async () => {
+        let secretError: string | undefined
         const storedSecrets = new Set(
-          (await secretMetadata(host.userHome).catch(meansNone))?.map((secret) => secret.name),
+          (
+            await secretMetadata(host.userHome).catch((error: unknown) => {
+              secretError = errorMessage(error)
+              return undefined
+            })
+          )?.map((secret) => secret.name),
         )
         return [
           ...new Set([
             ...diagnostics,
+            ...(secretError ? [secretError] : []),
             ...[...facetNotices.values()].flatMap((messages) =>
               [...messages]
                 .filter(
-                  ([, { untilSecretSet }]) => !untilSecretSet || !storedSecrets.has(untilSecretSet),
+                  ([, { untilSecretSet }]) =>
+                    !untilSecretSet || (!secretError && !storedSecrets.has(untilSecretSet)),
                 )
                 .map(([message]) => message),
             ),

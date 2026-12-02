@@ -18,6 +18,7 @@ import type { ActionContext } from '../../../server/actions.ts'
 import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import { actions } from '../server.ts'
+import { summaryModelStatus } from '../summary-model.ts'
 import { parseSummaryModel } from '../summary-model-ref.shared.ts'
 import { requestSummary, Summaries, summaryBehavior } from '../summary.ts'
 import {
@@ -278,7 +279,7 @@ it('writes only the user summary model, and refuses while project settings decid
   )
   const project: JsonObject = { summaryModel: 'acme/large' }
   const ctx = {
-    host: { userHome, projectRoot, projectSettings: async () => project },
+    host: { userHome, projectRoot, projectSettings: async () => project, notice: () => {} },
   } as unknown as ActionContext
   const projectFile = join(projectRoot, '.ultimate/settings.json')
   expect(await actions.summaryModel(null, ctx)).toEqual({
@@ -382,4 +383,30 @@ it('settles quietly when the summary model becomes unavailable before a resumed 
   expect(state?.assessmentStatus).toBeUndefined()
   expect(state?.status).toBeUndefined()
   expect((await f.entries()).filter((entry) => SummaryDiscarded.is(entry))).toEqual([])
+})
+
+it('notices a malformed user settings.json instead of silently reverting summaryModel to default', async () => {
+  const userHome = await temp('ultimate-summary-bad-settings-')
+  const file = join(userHome, '.ultimate/settings.json')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await writeFile(file, '{not json')
+  const notices: string[] = []
+  const host = {
+    userHome,
+    projectSettings: async () => ({}),
+    notice: (message: string) => notices.push(message),
+    modelRuntime: {
+      getAvailableSnapshot: () => [
+        {
+          provider: 'openai-codex',
+          id: 'gpt-6-luna',
+          reasoning: true,
+          cost: { input: 0, output: 0 },
+        },
+      ],
+    },
+  }
+  await summaryModelStatus(host as never)
+  await summaryModelStatus(host as never)
+  expect(notices).toEqual([expect.stringContaining(file)])
 })

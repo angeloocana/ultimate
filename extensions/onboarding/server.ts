@@ -19,7 +19,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { obj } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
-import { meansNone, settled } from '../../lib/errors.shared.ts'
+import { errorMessage, meansNone, settled } from '../../lib/errors.shared.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { isolatable } from '../../lib/git.ts'
@@ -88,7 +88,7 @@ async function missingSecrets(host: ExtensionHost, chosen: Record<string, boolea
     .filter((name) => !stored.has(name))
     .toSorted()
 }
-async function inspectResourceNames(projectRoot: string) {
+async function inspectResourceNames(projectRoot: string, host: Pick<ExtensionHost, 'notice'>) {
   const directory = join(projectRoot, '.ultimate/agents')
   const files = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
@@ -115,20 +115,43 @@ async function inspectResourceNames(projectRoot: string) {
   return {
     agents,
     skills,
-    ...(await declaredExtensionChoices(join(projectRoot, '.ultimate/settings.json'))),
+    ...(await declaredExtensionChoices(join(projectRoot, '.ultimate/settings.json'), host)),
   }
 }
 
-const names = (value: unknown) =>
-  Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : []
+const reportedSettings = new Map<string, string>()
 
-async function declaredExtensionChoices(path: string) {
+function reportSettingsError(host: Pick<ExtensionHost, 'notice'>, path: string, error: unknown) {
+  const detail = errorMessage(error)
+  const message = detail.startsWith(`${path}: `) ? detail : `${path}: ${detail}`
+  if (reportedSettings.get(path) === message) return
+  reportedSettings.set(path, message)
+  host.notice(message)
+}
+
+function extensionChoicesFrom(
+  settings: JsonObject,
+  path: string,
+  host: Pick<ExtensionHost, 'notice'>,
+) {
   try {
-    const { extensions } = JSON.parse(await readFile(path, 'utf8')) as {
-      extensions?: { enable?: unknown; disable?: unknown }
+    const extensions = extensionLists(settings)
+    reportedSettings.delete(path)
+    return {
+      enable: (extensions.enable as string[] | undefined) ?? [],
+      disable: (extensions.disable as string[] | undefined) ?? [],
     }
-    return { enable: names(extensions?.enable), disable: names(extensions?.disable) }
-  } catch {
+  } catch (error) {
+    reportSettingsError(host, path, error)
+    return { enable: [], disable: [] }
+  }
+}
+
+async function declaredExtensionChoices(path: string, host: Pick<ExtensionHost, 'notice'>) {
+  try {
+    return extensionChoicesFrom(await readSettings(path), path, host)
+  } catch (error) {
+    reportSettingsError(host, path, error)
     return { enable: [], disable: [] }
   }
 }
@@ -389,14 +412,23 @@ export const actions: Record<string, ExtensionAction> = {
   }),
   status: implementAction(StatusAction, async (_args, { host }) => {
     const folders = await host.projectExtensions()
-    const off = (await readSettings(userSettingsPath(host.userHome))).onboarding === false
+    const userPath = userSettingsPath(host.userHome)
+    let userSettings: JsonObject | undefined
+    try {
+      userSettings = await readSettings(userPath)
+    } catch (error) {
+      reportSettingsError(host, userPath, error)
+    }
+    const off = userSettings?.onboarding === false
     return {
       firstRun: !off && !existsSync(marker(host.userHome)),
       off,
       project: await host.projectSetup(),
-      user: await declaredExtensionChoices(userSettingsPath(host.userHome)),
+      user: userSettings
+        ? extensionChoicesFrom(userSettings, userPath, host)
+        : { enable: [], disable: [] },
       adds: {
-        ...(await inspectResourceNames(host.projectRoot)),
+        ...(await inspectResourceNames(host.projectRoot, host)),
         extensions: folders.filter((entry) => !entry.replaces).map((entry) => entry.name),
         replaces: folders.filter((entry) => entry.replaces).map((entry) => entry.name),
       },
@@ -466,7 +498,7 @@ export default function onboarding(host: ExtensionHost) {
             card === 'git' && checkout && 'reason' in checkout
               ? checkout.reason
               : card === 'project'
-                ? `Project has a .ultimate/ setup; undecided. ${JSON.stringify(await inspectResourceNames(host.projectRoot))}`
+                ? `Project has a .ultimate/ setup; undecided. ${JSON.stringify(await inspectResourceNames(host.projectRoot, host))}`
                 : 'Choose recommended extensions. Settings apply only when the user continues.'
           return { output: [{ type: 'text', text }] }
         },

@@ -29,6 +29,7 @@ async function readStored(path: string): Promise<Stored> {
 
 type FamilyLayers = {
   user: Layer
+  userSettings: JsonObject
   base: Layer
   from: 'project' | 'recent' | 'builtin'
   project: Layer
@@ -55,7 +56,7 @@ export async function readFamilyLayers(
   })
   const user = await readSettings(userSettingsPath(userHome)).catch(
     (error: unknown): JsonObject => {
-      errors.push(`${userSettingsPath(userHome)}: ${String(error)}`)
+      errors.push(errorMessage(error))
       return {}
     },
   )
@@ -63,6 +64,7 @@ export async function readFamilyLayers(
   const from = own !== undefined ? 'project' : stored.recent !== undefined ? 'recent' : 'builtin'
   return {
     user: parseLayerOrReportEmpty(user.modelFamilies, 'user settings: modelFamilies'),
+    userSettings: user,
     base: parseLayerOrReportEmpty(own ?? stored.recent, `${familiesPath(userHome)} (${from})`),
     from,
     project: parseLayerOrReportEmpty(

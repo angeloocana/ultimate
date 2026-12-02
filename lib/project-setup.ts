@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import type { JsonObject } from '@earendil-works/pi-durable'
-import { errnoCode, isMissing } from './errors.shared.ts'
+import { errnoCode, errorMessage, isMissing } from './errors.shared.ts'
 import { readSettings } from './settings.ts'
 
 export function projectDiagnostics(projectRoot: string, userHome = homedir()) {
@@ -21,7 +21,7 @@ export async function projectSettings(
   try {
     return await readSettings(join(projectRoot, '.ultimate/settings.json'))
   } catch (error) {
-    report(String(error))
+    report(errorMessage(error))
     return {}
   }
 }

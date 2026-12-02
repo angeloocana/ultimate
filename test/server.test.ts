@@ -1,5 +1,5 @@
 import { request } from 'node:http'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve as resolvePath } from 'node:path'
 import { applyImmutable } from '@earendil-works/chord/delta'
 import type { Op } from '@earendil-works/chord/delta'
@@ -356,6 +356,23 @@ export default host => {
     server.vite.watcher.emit('all', 'change', join(options.userHome, '.ultimate/secrets.json'))
     await until(() => !server.system.current().extensionDiagnostics.includes('Missing MY_KEY'))
     expect(await server.extensions.info.diagnostics()).not.toContain('Missing MY_KEY')
+  })
+
+  it('reports a malformed secrets.json in diagnostics instead of listing every secret as unset', async () => {
+    const { server, options } = await fixture(false, {
+      'needs-key': `import { defineExtension } from '@earendil-works/pi-durable'
+export default host => {
+  host.notice('Missing MY_KEY', { untilSecretSet: 'MY_KEY' })
+  return defineExtension({ name: 'needs-key' })
+}`,
+    })
+    await writeSecret(options.userHome, 'MY_KEY', 'value')
+    const secretsFile = join(options.userHome, '.ultimate/secrets.json')
+    await writeFile(secretsFile, '{broken')
+    await chmod(secretsFile, 0o600)
+    const messages = await server.extensions.info.diagnostics()
+    expect(messages).toContainEqual(expect.stringContaining('~/.ultimate/secrets.json'))
+    expect(messages).not.toContain('Missing MY_KEY')
   })
 
   it('runs late facet openers immediately and continues after throwing cleanups', async () => {

@@ -1,13 +1,19 @@
 import { join } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
+import { errorMessage } from './errors.shared.ts'
 import { readJson, updateJson } from './json-file.ts'
 import { isObject } from './object.shared.ts'
 
 export const userSettingsPath = (userHome: string) => join(userHome, '.ultimate/settings.json')
 
 export async function readSettings(path: string): Promise<JsonObject> {
-  const value = await readJson<unknown>(path, {})
-  if (!isObject(value)) throw new Error('Settings must be a JSON object')
+  let value: unknown
+  try {
+    value = await readJson<unknown>(path, {})
+  } catch (error) {
+    throw new Error(`${path}: ${errorMessage(error)}`, { cause: error })
+  }
+  if (!isObject(value)) throw new Error(`${path}: Settings must be a JSON object`)
   return value as JsonObject
 }
 

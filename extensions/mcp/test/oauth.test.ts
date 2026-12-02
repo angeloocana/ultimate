@@ -1,8 +1,9 @@
 import { createServer } from 'node:http'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import mcp, { actions } from '../server.ts'
+import { oauthStore } from '../oauth.ts'
 import type { McpServerStatus } from '../refs.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { removeTemp, temp, until } from '../../../test/helpers.ts'
@@ -195,4 +196,18 @@ it('signs in to an OAuth MCP server through its redirect to this page, keeps and
   await until(() => restarted.status()[0].state === 'connected')
   expect(await restarted.run()).toMatchObject({ output: [{ text: 'lesson for at-2' }] })
   expect(course.seen.registrations).toHaveLength(1)
+})
+
+it('reports a corrupt mcp-oauth.json with the remove-file message instead of a raw SyntaxError', async () => {
+  const root = await temp()
+  cleanup.push(() => removeTemp(root))
+  expect(await oauthStore(root, 'https://course.example/mcp').load()).toBeUndefined()
+
+  const file = join(root, '.ultimate/mcp-oauth.json')
+  await mkdir(join(root, '.ultimate'), { recursive: true })
+  await writeFile(file, '{"servers":')
+  await chmod(file, 0o600)
+  await expect(oauthStore(root, 'https://course.example/mcp').load()).rejects.toThrow(
+    'Invalid MCP sign-in store; remove ~/.ultimate/mcp-oauth.json to sign in again',
+  )
 })

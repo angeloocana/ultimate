@@ -2,7 +2,7 @@
 // temporary user home.
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join as path, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -250,4 +250,18 @@ it.concurrent('runs cloud.join for the UI and refuses it to agents', async () =>
   } finally {
     await server.close()
   }
+})
+
+it('surfaces malformed settings.json and secrets.json from joinState instead of treating them as empty', async () => {
+  const userHome = await temp('ultimate-join-corrupt-')
+  await mkdir(path(userHome, '.ultimate'), { recursive: true })
+  const settingsFile = path(userHome, '.ultimate/settings.json')
+  await writeFile(settingsFile, '{bad json')
+  await expect(joinState(userHome)).rejects.toThrow(settingsFile)
+
+  await writeJson(settingsFile, { cloud: { url: 'wss://cloud.example' } })
+  const secretsFile = path(userHome, '.ultimate/secrets.json')
+  await writeFile(secretsFile, '{bad secrets')
+  await chmod(secretsFile, 0o600)
+  await expect(joinState(userHome)).rejects.toThrow('~/.ultimate/secrets.json')
 })

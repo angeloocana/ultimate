@@ -11,6 +11,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { agentDefinitions, previewModel } from '../../lib/agents.ts'
+import { errorMessage } from '../../lib/errors.shared.ts'
 import { Profile } from '../subagents/api.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -22,6 +23,7 @@ type Stream = NonNullable<Overlay['streamSimple']>
 type FastHost = Pick<ExtensionHost, 'userHome' | 'projectSettings' | 'notice'>
 
 const reported = new Set<string>()
+const reportedSettings = new Map<string, string>()
 
 const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
 
@@ -30,8 +32,19 @@ const fastProvider = (model: string) =>
 
 const userFile = (host: Pick<ExtensionHost, 'userHome'>) => userSettingsPath(host.userHome)
 
-async function fastSetting(host: Pick<FastHost, 'userHome' | 'projectSettings'>) {
-  const user: JsonObject = await readSettings(userFile(host)).catch(() => ({}))
+async function fastSetting(host: FastHost) {
+  const path = userFile(host)
+  let user: JsonObject = {}
+  try {
+    user = await readSettings(path)
+    reportedSettings.delete(path)
+  } catch (error) {
+    const message = errorMessage(error)
+    if (reportedSettings.get(path) !== message) {
+      reportedSettings.set(path, message)
+      host.notice(message)
+    }
+  }
   const project = await host.projectSettings()
   return Object.hasOwn(project, 'fastModels')
     ? { value: project.fastModels, project: true }

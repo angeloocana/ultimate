@@ -7,6 +7,8 @@ import { fauxServer, post, sourceCopy, temp, removeTemp } from '../../../test/he
 import { context } from '../../../server/harness.ts'
 import { git } from '../../../lib/git.ts'
 import { updateSettings } from '../../../lib/settings.ts'
+import { actions as onboardingActions } from '../server.ts'
+import type { ActionContext } from '../../../server/actions.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
@@ -281,4 +283,37 @@ it('offers setup only to named definitions, refuses inapplicable cards, and dedu
     await server.close()
     await removeTemp(home)
   }
+})
+
+it('reports malformed user and project settings.json in onboarding status without erroring on missing files', async () => {
+  const userHome = await temp('ultimate-onboarding-bad-settings-')
+  const projectRoot = join(userHome, 'project')
+  await mkdir(projectRoot, { recursive: true })
+  const notices: string[] = []
+  const ctx = {
+    host: {
+      userHome,
+      projectRoot,
+      projectExtensions: async () => [],
+      projectSetup: async () => ({ config: true, decision: null }),
+      notice: (message: string) => notices.push(message),
+    },
+  } as unknown as ActionContext
+
+  expect(await onboardingActions.status(null, ctx)).toMatchObject({
+    user: { enable: [], disable: [] },
+    adds: { enable: [], disable: [] },
+  })
+  expect(notices).toEqual([])
+
+  const userFile = join(userHome, '.ultimate/settings.json')
+  const projectFile = join(projectRoot, '.ultimate/settings.json')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
+  await writeFile(userFile, JSON.stringify({ extensions: { enable: [123] } }))
+  await writeFile(projectFile, '{broken')
+
+  await onboardingActions.status(null, ctx)
+  await onboardingActions.status(null, ctx)
+  expect(notices).toEqual([expect.stringContaining(userFile), expect.stringContaining(projectFile)])
 })

@@ -172,3 +172,52 @@ it('leaves the project registration of a running owner alone when a second proce
     root: aRoot,
   })
 })
+
+it('reports malformed project.json and conversations.json through notices while leaving missing files quiet', async () => {
+  const userHome = await temp('ultimate-project-corrupt-notice-')
+  const root = join(userHome, 'app')
+  const home = projectHome(root, userHome)
+  await mkdir(join(root, '.ultimate/extensions/inventory'), { recursive: true })
+  await writeFile(
+    join(root, '.ultimate/extensions/inventory/server.ts'),
+    `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
+  )
+  const missing = join(userHome, '.ultimate/projects/empty')
+  const corrupt = join(userHome, '.ultimate/projects/corrupt')
+  await mkdir(missing, { recursive: true })
+  await mkdir(corrupt, { recursive: true })
+  const badProject = join(corrupt, 'project.json')
+  const badConversations = join(corrupt, 'conversations.json')
+  await writeFile(badProject, '{not json')
+  await writeFile(badConversations, '[]!')
+
+  const server = await fauxServer({ ultimateRoot, projectRoot: root, userHome, home })
+  servers.push(server)
+  await until(() =>
+    server.extensions
+      .info()
+      .some((item) => item.name === 'inventory' && item.server?.loadedAt !== undefined),
+  )
+  const stream = await attach(server)
+  try {
+    expect(
+      (await post(server, '/api/extensions/inventory/actions/list', { args: {} })).status,
+    ).toBe(200)
+    await until(() => {
+      const notices = stream.events
+        .filter((event) => event.name === 'notice')
+        .map((event) => (event.data as { message?: string }).message ?? '')
+      return (
+        notices.some((message) => message.includes(badProject)) &&
+        notices.some((message) => message.includes(badConversations))
+      )
+    })
+    const before = stream.events.filter((event) => event.name === 'notice').length
+    expect(
+      (await post(server, '/api/extensions/inventory/actions/list', { args: {} })).status,
+    ).toBe(200)
+    expect(stream.events.filter((event) => event.name === 'notice')).toHaveLength(before)
+  } finally {
+    await stream.close()
+  }
+})

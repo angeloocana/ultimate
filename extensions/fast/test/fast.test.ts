@@ -185,3 +185,20 @@ it('runs a definition with fast: true on the priority tier, and only on OpenAI m
   await request(1)
   expect(sessions.has('s1')).toBe(false)
 })
+
+it('notices a malformed user settings.json instead of silently turning fast mode off', async () => {
+  const userHome = await temp('ultimate-fast-bad-settings-')
+  const notices: string[] = []
+  const host = {
+    userHome,
+    projectSettings: async () => ({}),
+    notice: (message: string) => notices.push(message),
+  }
+  const file = join(userHome, '.ultimate/settings.json')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await writeFile(file, '{not json')
+
+  expect(await fastModels(host)).toEqual(new Set())
+  expect(await fastModels(host)).toEqual(new Set())
+  expect(notices).toEqual([expect.stringContaining(file)])
+})

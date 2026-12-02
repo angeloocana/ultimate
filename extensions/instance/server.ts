@@ -6,7 +6,6 @@ import {
   mkdtemp,
   mkdir,
   readdir,
-  readFile,
   realpath,
   rename,
   rm,
@@ -36,6 +35,7 @@ import { readJson, updateJson } from '../../lib/json-file.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import {
+  errorMessage,
   ignoring,
   isMissing,
   rebuiltOnOpen,
@@ -322,13 +322,25 @@ async function stopInstance(instances: Map<string, Instance>, instance: Instance
   instances.delete(instance.id)
 }
 
-async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome'>) {
+const reportedTailscale = new Map<string, string>()
+
+async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome' | 'notice'>) {
   const published = host.want(TailscaleApi)?.status().url
   if (!published) return new Map<number, string>()
+  const path = join(host.userHome, '.ultimate/tailscale.json')
   let registry: { ports?: Record<string, { port: number; owner: string }> }
   try {
-    registry = JSON.parse(await readFile(join(host.userHome, '.ultimate/tailscale.json'), 'utf8'))
-  } catch {
+    const raw = await readJson<unknown>(path, {})
+    if (!isObject(raw) || (raw.ports !== undefined && !isObject(raw.ports)))
+      throw new Error('Expected a JSON object')
+    registry = raw
+    reportedTailscale.delete(path)
+  } catch (error) {
+    const message = `${path}: ${errorMessage(error)}`
+    if (reportedTailscale.get(path) !== message) {
+      reportedTailscale.set(path, message)
+      host.notice(message)
+    }
     return new Map<number, string>()
   }
   const { hostname } = new URL(published)

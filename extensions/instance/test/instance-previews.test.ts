@@ -9,6 +9,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import instance, {
+  actions,
   linkHome,
   previewEnv,
   previewWorkspace,
@@ -16,6 +17,7 @@ import instance, {
   remember,
   seedUserHome,
 } from '../server.ts'
+import { TailscaleApi } from '../../tailscale/api.ts'
 import { saveDefinition } from '../../../lib/agents.ts'
 import { writeFamilies } from '../../../lib/families-settings.ts'
 import { writeJson } from '../../../lib/json-file.ts'
@@ -320,4 +322,26 @@ it('labels a preview chip with the URL it opens when its text is that link', () 
     ),
   ).toBe('https://rog.tail3a3a66.ts.net:46335/?conversation=3')
   expect(label('the preview', 'http://127.0.0.1:46335/', tailnet)).toBe('the preview')
+})
+
+it('notices a malformed tailscale.json when listing previews and keeps a missing file quiet', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ultimate-tailscale-notice-'))
+  homes.push(home)
+  const host = {
+    ...hostOver(home),
+    userHome: home,
+    onClose: () => {},
+    want: (api: unknown) =>
+      api === TailscaleApi ? { status: () => ({ url: 'https://mac.tailnet.example' }) } : undefined,
+  }
+  await actions.list(null, { host } as never)
+  expect(host.notice).not.toHaveBeenCalled()
+
+  const file = join(home, '.ultimate/tailscale.json')
+  await mkdir(join(home, '.ultimate'), { recursive: true })
+  await writeFile(file, '{broken')
+  await actions.list(null, { host } as never)
+  await actions.list(null, { host } as never)
+  expect(host.notice).toHaveBeenCalledTimes(1)
+  expect(host.notice).toHaveBeenCalledWith(expect.stringContaining(file))
 })

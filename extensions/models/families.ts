@@ -17,7 +17,7 @@ import {
 import type { Families, Feature, FamilySpec } from '../../lib/families.shared.ts'
 import { mergeLayers, readFamilyLayers, writeFamilies } from '../../lib/families-settings.ts'
 import { isObject } from '../../lib/object.shared.ts'
-import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
+import { updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { FamiliesView, FamilyUser, SaveFamilies } from './refs.ts'
 
 const featurePinsInSettings: Record<
@@ -59,9 +59,16 @@ async function read(host: ExtensionHost) {
   return { project, layers, config, definitions }
 }
 
+const reportedFamilyErrors = new Map<string, Set<string>>()
+
 export async function familiesView(host: ExtensionHost): Promise<FamiliesView> {
   const { project, layers, config, definitions } = await read(host)
-  const user: JsonObject = await readSettings(userSettingsPath(host.userHome)).catch(() => ({}))
+  const previous = reportedFamilyErrors.get(host.userHome) ?? new Set<string>()
+  const current = new Set(layers.errors)
+  for (const message of current) if (!previous.has(message)) host.notice(message)
+  if (current.size) reportedFamilyErrors.set(host.userHome, current)
+  else reportedFamilyErrors.delete(host.userHome)
+  const user = layers.userSettings
   const pi = piDefault(host)
   const own = layers.from === 'project' ? layers.base.families : {}
   const teamFieldNotOverridden = (name: string) =>

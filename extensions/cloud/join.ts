@@ -95,8 +95,8 @@ export const saveCloud = (userHome: string) => (cloud: { url: string; machine: s
   })
 
 export async function joinState(userHome: string): Promise<JoinState> {
-  const settings = await readSettings(userSettingsPath(userHome)).catch((): JsonObject => ({}))
-  const stored = await secretMetadata(userHome).catch(() => [])
+  const settings = await readSettings(userSettingsPath(userHome))
+  const stored = await secretMetadata(userHome)
   const cloud = isObject(settings.cloud) ? settings.cloud : {}
   const url = typeof cloud.url === 'string' ? cloud.url : undefined
   const machine = typeof cloud.machine === 'string' ? cloud.machine : machineHostname()

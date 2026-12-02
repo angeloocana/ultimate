@@ -7,6 +7,7 @@ import type { McpOAuthServerStore, McpOAuthState } from '@earendil-works/pi-mcp/
 import { isMissing, sqliteCode } from '../../lib/errors.shared.ts'
 import { writeJson } from '../../lib/json-file.ts'
 import { acquireLock } from '../../lib/lock.ts'
+import { isObject, parseJson } from '../../lib/object.shared.ts'
 
 type Store = { servers: Record<string, McpOAuthState> }
 
@@ -29,12 +30,12 @@ async function readStore(userHome: string): Promise<Store> {
       throw new Error(
         'MCP sign-in store permissions are unsafe. Run chmod 600 ~/.ultimate/mcp-oauth.json',
       )
-    const data = JSON.parse(await file.readFile('utf8')) as Store
-    if (!data?.servers || typeof data.servers !== 'object' || Array.isArray(data.servers))
+    const data = parseJson(await file.readFile('utf8'))
+    if (!isObject(data) || !isObject(data.servers))
       throw new Error(
         'Invalid MCP sign-in store; remove ~/.ultimate/mcp-oauth.json to sign in again',
       )
-    return data
+    return data as Store
   } finally {
     await file.close()
   }
