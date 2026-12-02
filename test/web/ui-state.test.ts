@@ -376,6 +376,34 @@ describe('durable UI state', () => {
     expect(requests).toHaveLength(3)
   })
 
+  it('treats objects with reordered keys as equal for no-op writes and app refusals', async () => {
+    const { state, requests, start, other } = setup()
+    start({ view: { b: 2, a: 1 } })
+    const listener = vi.fn<() => void>()
+    state.subscribe(listener)
+
+    state.set('view', { a: 1, b: 2 })
+    await wait()
+    expect(requests).toHaveLength(0)
+    expect(listener).not.toHaveBeenCalled()
+
+    writingAs('app', () => state.set('view', { x: 1, y: 2 }))
+    await wait()
+    expect(requests).toHaveLength(1)
+    state.receive(other({ view: { a: 1, b: 2 } }))
+    requests[0].fail(new Error('Invalid UI value'))
+    await wait()
+
+    writingAs('app', () => state.set('view', { y: 2, x: 1 }))
+    await wait()
+    expect(requests).toHaveLength(1)
+
+    state.receive(other({ view: { b: 2, a: 1 } }))
+    writingAs('app', () => state.set('view', { x: 1, y: 2 }))
+    await wait()
+    expect(requests).toHaveLength(1)
+  })
+
   it('keeps a detached page’s writes to itself: applied, kept, never sent', async () => {
     // A page an agent drives: its `?conversation=1` must not move the user's tabs.
     const state = createUiState(undefined, { delayMs: 5 })

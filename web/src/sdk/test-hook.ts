@@ -1,5 +1,5 @@
 import { isPositiveSafeInteger, parseConversationId } from '../../../lib/ids.shared.ts'
-import { isObject, parseJson } from '../../../lib/object.shared.ts'
+import { isObject, parseJson, sameJson } from '../../../lib/object.shared.ts'
 import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 
@@ -151,24 +151,6 @@ export function createTestHook(
       () => 'the page never received its first snapshot',
     )
 
-  const same = (a: unknown, b: unknown): boolean => {
-    if (Array.isArray(a) || Array.isArray(b))
-      return (
-        Array.isArray(a) &&
-        Array.isArray(b) &&
-        a.length === b.length &&
-        a.every((item, index) => same(item, b[index]))
-      )
-    if (a && b && typeof a === 'object' && typeof b === 'object') {
-      const keys = Object.keys(a)
-      return (
-        keys.length === Object.keys(b).length &&
-        keys.every((key) => same((a as never)[key], (b as never)[key]))
-      )
-    }
-    return Object.is(a, b)
-  }
-
   function untilUi(name: string, is: Record<string, unknown>, timeoutMs: number) {
     return new Promise<UiComponent>((resolve, reject) => {
       let ready = false
@@ -208,7 +190,7 @@ export function createTestHook(
           if (
             !stopped &&
             last &&
-            Object.entries(is).every(([key, value]) => same(last![key], value))
+            Object.entries(is).every(([key, value]) => sameJson(last![key], value))
           ) {
             stop()
             resolve(last)
