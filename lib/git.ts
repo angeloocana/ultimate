@@ -1,7 +1,7 @@
 import { readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exec } from './exec.ts'
-import { meansNone } from './errors.shared.ts'
+import { errorMessage, meansNone } from './errors.shared.ts'
 
 export type Git = (...args: string[]) => Promise<string>
 
@@ -27,6 +27,12 @@ export async function refFiles(cwd: string, branch?: string) {
     : await git(cwd, 'symbolic-ref', '--quiet', 'HEAD').catch(meansNone)
   return [join(gitDir, 'HEAD'), join(common, 'packed-refs'), ...(ref ? [join(common, ref)] : [])]
 }
+
+export const isNoRepository = (error: unknown) => /not a git repository/.test(errorMessage(error))
+export const isNoCommit = (error: unknown) =>
+  /does not have any commits yet|ambiguous argument 'HEAD': unknown revision/.test(
+    errorMessage(error),
+  )
 
 export const noRepository = 'Isolation needs a Git repository'
 export const noCommit = 'Isolation needs a first commit'

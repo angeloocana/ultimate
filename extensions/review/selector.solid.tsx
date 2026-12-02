@@ -10,7 +10,7 @@ import {
   CommandList,
 } from '@/components/ui/command.solid.tsx'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.solid.tsx'
-import { ROOT, cn, useAction } from '@/sdk/solid'
+import { ROOT, cn, keepLast, useAction } from '@/sdk/solid'
 import { shortSpec } from './comments.shared.ts'
 import { RangesAction } from './refs.ts'
 import type { ReviewRange } from './refs.ts'
@@ -64,6 +64,7 @@ function Ranges(
 ) {
   const ranges = useAction(RangesAction, () => ({ conversation: props.conversation }), {
     conversation: ROOT,
+    onError: keepLast,
   })
   const [highlight, setHighlight] = createSignal<string>()
   const custom = () => props.query.trim()
@@ -111,6 +112,11 @@ function Ranges(
         )}
         {ranges.loading() && !ranges.data() && (
           <p class="px-3 py-3 font-mono text-[11.5px] text-muted-foreground">loading…</p>
+        )}
+        {ranges.error() && (
+          <p class="px-3 py-2 font-mono text-[11.5px] break-words text-error" role="alert">
+            {ranges.error()!.message}
+          </p>
         )}
         {!custom() && ranges.data() && !shown().length && (
           <CommandEmpty class="py-6 text-center text-[12px] text-muted-foreground">

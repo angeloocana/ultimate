@@ -1,6 +1,6 @@
 import { exec } from './exec.ts'
-import { meansNone } from './errors.shared.ts'
-import { git } from './git.ts'
+import { errorMessage, ignoring, isMissing, meansNone } from './errors.shared.ts'
+import { git, isNoCommit, isNoRepository } from './git.ts'
 
 export type GithubRepo = {
   key: string
@@ -45,16 +45,18 @@ export function projectKey(remote: string): string | undefined {
 export const githubRepo = (projectRoot: string) =>
   git(projectRoot, 'remote', 'get-url', 'origin').then(projectKey).catch(meansNone)
 
+const isNoOrigin = (error: unknown) => /No such remote 'origin'/.test(errorMessage(error))
+
 export async function projectIdentity(
   root: string,
 ): Promise<{ key: string; rootCommit: string } | undefined> {
-  try {
-    const key = projectKey(await git(root, 'remote', 'get-url', 'origin'))
-    if (!key) return undefined
-    const rootsNewestFirst = (await git(root, 'rev-list', '--max-parents=0', 'HEAD')).split('\n')
-    const rootCommit = rootsNewestFirst.at(-1)!
-    return { key, rootCommit }
-  } catch {
-    return undefined
-  }
+  const remote = await git(root, 'remote', 'get-url', 'origin').catch(
+    ignoring(isMissing, isNoRepository, isNoOrigin),
+  )
+  const key = remote && projectKey(remote)
+  if (!key) return undefined
+  const roots = await git(root, 'rev-list', '--max-parents=0', 'HEAD').catch(ignoring(isNoCommit))
+  if (!roots) return undefined
+  const rootsNewestFirst = roots.split('\n')
+  return { key, rootCommit: rootsNewestFirst.at(-1)! }
 }

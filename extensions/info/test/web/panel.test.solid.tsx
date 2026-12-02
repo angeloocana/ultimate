@@ -59,6 +59,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
           landed: 0,
           fresh: 0,
           dirty: 0,
+          unreadable: 0,
         } satisfies WorkspaceStats,
       })
     if (path === '/api/extensions/workspaces/actions/disk')

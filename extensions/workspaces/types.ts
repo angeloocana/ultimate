@@ -120,6 +120,7 @@ export type WorkspaceInfo = Workspace & {
   sourceTip: string | null
   currentBranch: string | null
   sourceBranch: string | null
+  gitError?: string
 }
 export type WorkspaceStats = Record<Workspace['state'], number> & {
   total: number
@@ -127,6 +128,7 @@ export type WorkspaceStats = Record<Workspace['state'], number> & {
   ahead: number
   fresh: number
   dirty: number
+  unreadable: number
 }
 type AllocatedBytes = number
 type BtrfsBytesCountingSharedOnce = number

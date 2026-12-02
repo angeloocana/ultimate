@@ -1049,16 +1049,25 @@ export function workspaces(host: Host) {
     async info(id: ConversationId, context: Context): Promise<WorkspaceInfo | null> {
       const workspace = await get(id, context)
       if (!workspace) return null
+      const errors: string[] = []
+      const read = <T>(value: Promise<T>) =>
+        value.catch((error: unknown) => {
+          errors.push(errorMessage(error))
+          return null
+        })
+      const ahead = await read(
+        git(workspace.source, 'rev-list', '--count', `HEAD..${workspace.branch}`).then(Number),
+      )
+      const tip = await read(git(workspace.path, 'rev-parse', 'HEAD'))
+      const sourceTip = await read(git(workspace.source, 'rev-parse', 'HEAD'))
       return {
         ...workspace,
-        ahead: await git(workspace.source, 'rev-list', '--count', `HEAD..${workspace.branch}`).then(
-          Number,
-          () => null,
-        ),
-        tip: await git(workspace.path, 'rev-parse', 'HEAD').catch(() => null),
-        sourceTip: await git(workspace.source, 'rev-parse', 'HEAD').catch(() => null),
+        ahead,
+        tip,
+        sourceTip,
         currentBranch: (await currentBranch(workspace.path)) || null,
         sourceBranch: (await currentBranch(workspace.source)) || null,
+        ...(workspace.state === 'ready' && errors.length ? { gitError: errors.join('\n') } : {}),
       }
     },
     async discard(id: ConversationId, context: Context) {
@@ -1099,6 +1108,7 @@ export function workspaces(host: Host) {
         ahead: 0,
         fresh: 0,
         dirty: 0,
+        unreadable: 0,
       }
       for (const workspace of items) stats[workspace.state]++
       const gitProcessesAtOnce = 8
@@ -1106,9 +1116,17 @@ export function workspaces(host: Host) {
       await Promise.all(
         Array.from({ length: gitProcessesAtOnce }, async () => {
           for (const workspace of queue) {
-            const tip = await git(workspace.path, 'rev-parse', 'HEAD').catch(() => '')
-            if (await git(workspace.path, 'status', '--porcelain').catch(() => '')) stats.dirty++
-            if (!tip || tip === workspace.base) stats.fresh++
+            const read = await Promise.all([
+              git(workspace.path, 'rev-parse', 'HEAD'),
+              git(workspace.path, 'status', '--porcelain'),
+            ]).catch(meansNone)
+            if (!read) {
+              stats.unreadable++
+              continue
+            }
+            const [tip, status] = read
+            if (status) stats.dirty++
+            if (tip === workspace.base) stats.fresh++
             else if (
               await git(
                 workspace.source,

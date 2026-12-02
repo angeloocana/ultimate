@@ -6,8 +6,8 @@ import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { formatAgo, plural } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
-import { currentBranch, git, isolatable } from '../../lib/git.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { currentBranch, git, isNoCommit, isNoRepository, isolatable } from '../../lib/git.ts'
+import { ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { SubmissionLanded, WorkspacesApi } from '../workspaces/api.ts'
@@ -91,14 +91,16 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       '--count=20',
       '--format=%(refname:short)%09%(committerdate:unix)',
       'refs/heads/ultimate/',
-    ).catch(() => ''),
-    git(cwd, 'log', '-n', '15', '--format=%H%x09%ct%x09%s').catch(() => ''),
+    ).catch(ignoring(isMissing, isNoRepository)),
+    git(cwd, 'log', '-n', '15', '--format=%H%x09%ct%x09%s').catch(
+      ignoring(isMissing, isNoRepository, isNoCommit),
+    ),
     host.eventLog.recent({ events: [SubmissionLanded], limit: 10 }),
   ])
   const list: ReviewRange[] = [
     { spec: 'uncommitted', group: 'Working tree', label: 'Uncommitted changes' },
   ]
-  for (const line of branches.split('\n').filter(Boolean)) {
+  for (const line of (branches ?? '').split('\n').filter(Boolean)) {
     const [branch, at] = line.split('\t') as [string, string]
     const id = liveWorktreeOwners.get(branch)
 
@@ -119,7 +121,7 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       detail: `${data.sha.slice(0, 7)} · ${plural(data.commitCount, 'commit')} · ${agoFromEpochSeconds(Date.parse(at) / 1000)}`,
       conversation: data.conversationId,
     })
-  for (const line of commits.split('\n').filter(Boolean)) {
+  for (const line of (commits ?? '').split('\n').filter(Boolean)) {
     const [sha, at, subject] = line.split('\t') as [string, string, string]
     list.push({
       spec: sha,

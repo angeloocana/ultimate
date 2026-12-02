@@ -107,7 +107,10 @@ function Checkout(props: {
         : 'queued'
       : stateLabels[props.recorded.state]
   }
-  const error = () => (workspace().state === 'failed' ? workspace().error : info.error()?.message)
+  const error = () =>
+    workspace().state === 'failed'
+      ? workspace().error
+      : (info.error()?.message ?? info.data()?.gitError)
   return (
     <div data-workspace={props.id}>
       <div class={cn(heading, 'flex items-center gap-1.5')}>
@@ -245,6 +248,13 @@ function Stats(props: { records?: WorkspaceIndex['items'] }) {
                   ])}
                 </span>
               </Row>
+              <Show when={data().unreadable}>
+                <Row label="unreadable">
+                  <span class="text-error" title="Git failed to read these checkouts">
+                    {plural(data().unreadable, 'checkout')}
+                  </span>
+                </Row>
+              </Show>
               <Row label="uncommitted">{data().dirty}</Row>
               <Row label="disk">
                 <span

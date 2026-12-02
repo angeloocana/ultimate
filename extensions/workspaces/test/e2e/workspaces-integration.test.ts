@@ -1659,13 +1659,16 @@ it.concurrent('fast-forwards the worktree that has the target checked out, past 
   expect(reports.at(-1)).toContain('overlap.txt')
   expect(await git(elsewhere, 'rev-parse', 'HEAD')).toBe(tip)
 })
-it.concurrent('counts checkouts by state, commits and uncommitted changes, and measures their disk once a minute', async () => {
+it.concurrent('counts checkouts by state, commits, uncommitted changes and unreadable ones, names the git error, and measures their disk once a minute', async () => {
   const f = await fixture()
   const landed = await f.create()
   const ahead = await f.create()
   const dirty = await f.create()
   const removed = await f.create()
-  for (const id of [landed, ahead, dirty, removed]) await f.service.ready(id, context)
+  const broken = await f.create()
+  for (const id of [landed, ahead, dirty, removed, broken]) await f.service.ready(id, context)
+  const brokenPath = (await f.service.get(broken, context))!.path
+  await writeFile(join(brokenPath, '.git'), 'not a gitfile')
   await commit((await f.service.get(landed, context))!.path)
   await f.service.land(landed, context)
   await commit((await f.service.get(ahead, context))!.path, 'ahead.txt')
@@ -1673,8 +1676,8 @@ it.concurrent('counts checkouts by state, commits and uncommitted changes, and m
   await f.service.discard(removed, context)
   const stats = await actions.stats({}, { host: f.host } as ActionContext)
   expect(stats).toEqual({
-    total: 4,
-    ready: 3,
+    total: 5,
+    ready: 4,
     preparing: 0,
     failed: 0,
     removed: 1,
@@ -1682,7 +1685,17 @@ it.concurrent('counts checkouts by state, commits and uncommitted changes, and m
     ahead: 1,
     fresh: 1,
     dirty: 1,
+    unreadable: 1,
   })
+  const info = await actions.info({ id: broken }, { host: f.host } as ActionContext)
+  expect(info).toMatchObject({
+    state: 'ready',
+    tip: null,
+    gitError: expect.stringMatching(/gitfile/),
+  })
+  expect(await actions.info({ id: ahead }, { host: f.host } as ActionContext)).not.toHaveProperty(
+    'gitError',
+  )
   const disk = await actions.disk({}, { host: f.host } as ActionContext)
   expect(disk.bytes).toBeGreaterThan(0)
   expect(await actions.disk({}, { host: f.host } as ActionContext)).toBe(disk)

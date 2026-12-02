@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { projectIdentity, projectKey } from '../lib/project-identity.ts'
@@ -61,4 +62,13 @@ it('reads the origin and oldest root commit, from a worktree too, and nothing wi
       rootCommit: root,
     })
   expect(await projectIdentity(await temp('ultimate-identity-none-'))).toBeUndefined()
+})
+
+it('fails when git cannot read the identity, instead of calling the project local', async () => {
+  const checkout = await temp('ultimate-identity-broken-')
+  await git(checkout, 'init', '-b', 'main')
+  await git(checkout, 'remote', 'add', 'origin', 'git@github.com:o/r.git')
+  expect(await projectIdentity(checkout)).toBeUndefined()
+  await writeFile(join(checkout, '.git/config'), '[broken\n')
+  await expect(projectIdentity(checkout)).rejects.toThrow(/bad config/)
 })

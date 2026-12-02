@@ -88,6 +88,12 @@ it('reviews the subfolder repository a conversation works in, the project root b
       })
     ).data.result
     expect(recipient).toEqual({ conversation })
+    // A repository Git cannot read is an error, not an empty list that looks like a fresh one.
+    await writeFile(join(app, '.git/config'), '[broken\n')
+    const unreadable = await post(server, '/api/extensions/review/actions/ranges', {
+      args: { conversation },
+    })
+    expect(unreadable.data.error).toMatch(/bad config/)
   } finally {
     await server.close()
     await removeTemp(home)

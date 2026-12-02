@@ -22,7 +22,14 @@ import { watchRoots } from './watch-roots.ts'
 import { exec as run } from '../lib/exec.ts'
 import { deadline } from '../lib/timers.shared.ts'
 import { corePath } from '../lib/layers.ts'
-import { ignoring, isMissing, meansNone, rebuiltOnOpen } from '../lib/errors.shared.ts'
+import {
+  errorMessage,
+  ignoring,
+  isMissing,
+  meansNone,
+  rebuiltOnOpen,
+} from '../lib/errors.shared.ts'
+import { isNoRepository } from '../lib/git.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
@@ -92,6 +99,7 @@ export async function createSystem(
   let previous = ''
   let cancelRefresh: Cancel | undefined
   let lastGit = 0
+  let gitError = ''
   let closed = false
   let chain = Promise.resolve()
   const reportError = (error: unknown) => notice(`System refresh failed: ${String(error)}`)
@@ -99,12 +107,20 @@ export async function createSystem(
     if (git) {
       const status = await run('git', ['status', '--porcelain=v2', '--branch'], {
         cwd: host.ultimateRoot,
-      }).catch(meansNone)
-      code = {
-        ultimateRoot: host.ultimateRoot,
-        ...parseGitStatus(status?.stdout ?? ''),
-        coreStale,
-      }
+      }).then(
+        ({ stdout }) => {
+          gitError = ''
+          return stdout
+        },
+        (error: unknown) => {
+          if (isNoRepository(error)) return ''
+          if (errorMessage(error) !== gitError) reportError(error)
+          gitError = errorMessage(error)
+          return undefined
+        },
+      )
+      if (status !== undefined)
+        code = { ultimateRoot: host.ultimateRoot, ...parseGitStatus(status), coreStale }
       lastGit = Date.now()
     }
     const cpu = cpus()
