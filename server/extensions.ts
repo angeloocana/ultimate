@@ -554,10 +554,8 @@ export async function loadExtensions(
     conversations: runtime.conversations,
     projects: async () => {
       const current = new Set<string>()
-      const result = await projects(host.userHome, host.home, (message) => {
-        current.add(message)
-        if (!reportedProjectProblems.has(message)) notice(message)
-      })
+      const result = await projects(host.userHome, host.home, (message) => current.add(message))
+      for (const message of current) if (!reportedProjectProblems.has(message)) notice(message)
       reportedProjectProblems.clear()
       for (const message of current) reportedProjectProblems.add(message)
       return result

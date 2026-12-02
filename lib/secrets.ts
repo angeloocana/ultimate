@@ -3,7 +3,7 @@ import { defaultProviderAuthContext } from '@earendil-works/pi-ai'
 import type { AuthContext } from '@earendil-works/pi-ai'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
-import { isMissing, meansNone } from './errors.shared.ts'
+import { errnoCode, isMissing, meansNone } from './errors.shared.ts'
 
 type Store = { secrets: Record<string, { value: string; updatedAt: string }> }
 export function validateName(name: unknown): asserts name is string {
@@ -26,7 +26,11 @@ export async function readStore(userHome: string): Promise<Store> {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   } catch (error) {
     if (isMissing(error)) return { secrets: {} }
-    throw new Error('Cannot open secret store', { cause: error })
+    const code = errnoCode(error)
+    throw new Error(
+      `Cannot open secret store ~/.ultimate/secrets.json${code ? ` (${code})` : ''}`,
+      { cause: error },
+    )
   }
   try {
     if ((await file.stat()).mode & 0o077)

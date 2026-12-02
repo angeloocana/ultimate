@@ -4,7 +4,7 @@ import { constants } from 'node:fs'
 import { join } from 'node:path'
 import { McpRefreshLockBusyError } from '@earendil-works/pi-mcp/oauth'
 import type { McpOAuthServerStore, McpOAuthState } from '@earendil-works/pi-mcp/oauth'
-import { isMissing, sqliteCode } from '../../lib/errors.shared.ts'
+import { errnoCode, isMissing, sqliteCode } from '../../lib/errors.shared.ts'
 import { writeJson } from '../../lib/json-file.ts'
 import { acquireLock } from '../../lib/lock.ts'
 import { isObject, parseJson } from '../../lib/object.shared.ts'
@@ -23,7 +23,11 @@ async function readStore(userHome: string): Promise<Store> {
     file = await open(storePath(userHome), constants.O_RDONLY | constants.O_NOFOLLOW)
   } catch (error) {
     if (isMissing(error)) return { servers: {} }
-    throw new Error('Cannot open the MCP sign-in store', { cause: error })
+    const code = errnoCode(error)
+    throw new Error(
+      `Cannot open the MCP sign-in store ~/.ultimate/mcp-oauth.json${code ? ` (${code})` : ''}`,
+      { cause: error },
+    )
   }
   try {
     if ((await file.stat()).mode & 0o077)

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { chmod, mkdir, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import mcp, { actions } from '../server.ts'
@@ -209,5 +209,11 @@ it('reports a corrupt mcp-oauth.json with the remove-file message instead of a r
   await chmod(file, 0o600)
   await expect(oauthStore(root, 'https://course.example/mcp').load()).rejects.toThrow(
     'Invalid MCP sign-in store; remove ~/.ultimate/mcp-oauth.json to sign in again',
+  )
+
+  await rm(file)
+  await symlink(join(root, '.ultimate'), file)
+  await expect(oauthStore(root, 'https://course.example/mcp').load()).rejects.toThrow(
+    '~/.ultimate/mcp-oauth.json (ELOOP)',
   )
 })

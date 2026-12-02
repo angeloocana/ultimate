@@ -68,7 +68,7 @@ it('survives invalid settings at boot and mid-run and clears errors after repair
   })
   servers.push(server)
   expect(server.system.current().project.settings).toEqual({})
-  expect(server.system.current().project.settingsError).toContain('SyntaxError')
+  expect(server.system.current().project.settingsError).toContain(file)
   await writeFile(file, '{"custom":1}')
   await server.system.changed()
   await until(() => server.system.current().project.settings.custom === 1)

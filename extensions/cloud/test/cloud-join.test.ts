@@ -2,7 +2,7 @@
 // temporary user home.
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { join as path, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
@@ -264,4 +264,8 @@ it('surfaces malformed settings.json and secrets.json from joinState instead of 
   await writeFile(secretsFile, '{bad secrets')
   await chmod(secretsFile, 0o600)
   await expect(joinState(userHome)).rejects.toThrow('~/.ultimate/secrets.json')
+
+  await rm(secretsFile)
+  await symlink(settingsFile, secretsFile)
+  await expect(joinState(userHome)).rejects.toThrow('~/.ultimate/secrets.json (ELOOP)')
 })
