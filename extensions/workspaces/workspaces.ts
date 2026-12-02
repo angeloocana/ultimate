@@ -192,10 +192,13 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
 }
 async function registeredCheckout(workspace: WorkspaceIndex['items'][string]) {
   if (!(await onDisk(workspace.path))) return false
-  const listed = await git(workspace.path, 'worktree', 'list', '--porcelain').catch(() => '')
-  return listed
-    .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
+  return git(workspace.path, 'worktree', 'list', '--porcelain').then(
+    (listed) =>
+      listed
+        .split('\n\n')
+        .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`)),
+    () => onDisk(join(workspace.path, '.git')),
+  )
 }
 export function workspaces(host: Host) {
   const sourceWriteQueues = host.resource(
