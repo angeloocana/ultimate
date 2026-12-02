@@ -224,7 +224,7 @@ export const actions = {
   },
 }
 
-export const userActions = ['remote']
+export const userActions = ['remote', 'remoteStatus']
 export default function messages(host: ExtensionHost) {
   host.need(LineageApi)
   host.need(SubagentsApi)

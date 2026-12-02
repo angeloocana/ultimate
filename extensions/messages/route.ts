@@ -123,23 +123,37 @@ async function outputsPlaced(
   }
 }
 
+type RouteInput = {
+  generation: TaskId<GenerationResult>
+  inputs: SubmissionId[]
+  by: ConversationId
+  after?: TaskId<null>
+}
+type RouteCheckpoint =
+  | { phase: 'observe' }
+  | { phase: 'answered' }
+  | { phase: 'forward'; routes: Route[] }
+  | { phase: 'landed' }
+
 export function route(host: ExtensionHost) {
-  return defineTask<
-    {
-      generation: TaskId<GenerationResult>
-      inputs: SubmissionId[]
-      by: ConversationId
-      after?: TaskId<null>
-    },
-    | { phase: 'observe' }
-    | { phase: 'answered' }
-    | { phase: 'forward'; routes: Route[] }
-    | { phase: 'landed' },
-    null
-  >({
+  return defineTask<RouteInput, RouteCheckpoint, null>({
     name: 'board.route',
-    version: 1,
+    version: 2,
     initial: () => ({ phase: 'observe' }),
+    migrate(inputValue, checkpointValue) {
+      const { down, ...input } = inputValue as unknown as RouteInput & { down?: true }
+      const checkpoint = checkpointValue as unknown as
+        | RouteCheckpoint
+        | { phase: 'judge'; toStarter: Route }
+      return {
+        input,
+        checkpoint: down
+          ? { phase: 'forward', routes: [] }
+          : checkpoint.phase === 'judge'
+            ? { phase: 'forward', routes: [checkpoint.toStarter] }
+            : checkpoint,
+      }
+    },
     phases: {
       observe: (task, runtime, ctx) =>
         runtime.commit(

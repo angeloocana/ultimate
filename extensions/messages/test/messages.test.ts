@@ -2045,6 +2045,33 @@ it("delivers another Ultimate's one-way message to @ultimate only, labelled as i
     { path: '/api/extensions/messages/actions/remoteStatus', body: { key: 'k1', delivered: true } },
   ])
 })
+it('confirms a tell that reached the transcript even when the recipient’s run fails', async () => {
+  const sender = await otherUltimate(() => [200, { result: 1 }])
+  const target = await remoteFixture(sender.url)
+  const harness = target.opened.harness
+  const conversation = harness.conversation.bind(harness)
+  let placement: unknown
+  harness.conversation = async (...args) => {
+    const handle = await conversation(...args)
+    return (
+      handle &&
+      Object.assign(Object.create(handle), {
+        submit: async (...parameters: Parameters<typeof handle.submit>) => {
+          const receipt = await handle.submit(...parameters)
+          placement = await receipt.wait(context)
+          return receipt
+        },
+      })
+    )
+  }
+  await actions.remote(
+    { key: 'placed', text: 'PROVIDERERROR', reply: false, from },
+    target.action(),
+  )
+  await until(() => sender.posted.length === 1)
+  expect(placement).toMatchObject({ status: 'unanswered', entry: expect.any(Number) })
+  expect(sender.posted[0].body).toEqual({ key: 'placed', delivered: true })
+})
 // Review of e8cf5ec3: an inbound reply-expected tell from before the upgrade was settled "answered" with nothing sent.
 it('tells @ultimate its answer to a tell from before tells were one-way was not sent back', async () => {
   const other = await otherUltimate(() => [200, { result: 1 }])

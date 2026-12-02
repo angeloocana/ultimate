@@ -205,8 +205,9 @@ export function delivery(host: ExtensionHost) {
             (item) => item.id === m.id,
           )
 
+          const placedEntry = 'entry' in placement ? placement.entry : undefined
           const error =
-            placement.status === 'unanswered'
+            placement.status === 'unanswered' && placedEntry === undefined
               ? `Not delivered to ${task.input.toLabel}: ${placement.reason}`
               : undefined
           const notAlreadyAnswered = stored?.state === 'sent'
@@ -217,11 +218,10 @@ export function delivery(host: ExtensionHost) {
                 : placement.reason === 'aborted'
                   ? 'stopped'
                   : 'failed'
-            if ('entry' in placement && placement.entry !== undefined)
-              stored.entry = placement.entry
+            if (placedEntry !== undefined) stored.entry = placedEntry
             if (error !== undefined) stored.error = error
+            await reportToRemoteSender(host, tx, m, error === undefined, error)
           }
-          await reportToRemoteSender(host, tx, m, error === undefined, error)
           if (task.input.note) return terminal
           return notified ? asleepUntilSettled({ phase: 'settled' as const }) : undefined
         }, ctx)
