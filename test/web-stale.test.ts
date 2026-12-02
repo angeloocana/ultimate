@@ -27,7 +27,7 @@ function page(web: Awaited<ReturnType<typeof createWeb>>) {
   })
 }
 
-test('a page load after a source change gets the last bundle this process built while the next one builds', async () => {
+test('repeated stale page loads get the last bundle and start a rebuild without waiting for the debounce', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-stale-')))
   const userHome = join(root, 'home')
   const source = join(root, 'source.ts')
@@ -35,11 +35,12 @@ test('a page load after a source change gets the last bundle this process built 
   await mkdir(join(root, 'project'))
   await writeFile(source, '')
   const ultimateRoot = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1)
-  const releases: (() => void)[] = []
+  const releaseRebuild = Promise.withResolvers<void>()
+  let builds = 0
   build.mockImplementation(async (_command, args = []) => {
     const request = JSON.parse(args[1]) as WebBuildRequest
-    const number = releases.length + 1
-    await new Promise<void>((resolve) => releases.push(resolve))
+    const number = ++builds
+    if (number === 2) await releaseRebuild.promise
     await mkdir(request.outDir, { recursive: true })
     await writeFile(join(request.outDir, 'index.html'), `<head></head>build ${number}`)
     await writeFile(request.resultFile, JSON.stringify({ inputs: [source] }))
@@ -59,20 +60,21 @@ test('a page load after a source change gets the last bundle this process built 
     notice: (message) => expect.fail(message),
   })
   try {
-    const first = page(web)
-    await until(() => releases.length === 1)
-    releases[0]()
-    expect(await first).toContain('build 1')
+    expect(await page(web)).toContain('build 1')
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await watcher.change(source)
-    const second = await page(web)
-    expect(second).toContain('build 1')
-    await until(() => releases.length === 2)
-    releases[1]()
-    await until(() => !web.info().building)
+    expect(await page(web)).toContain('build 1')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await page(web)).toContain('build 1')
+    expect(web.info().building).toBe(true)
+
+    releaseRebuild.resolve()
+    await web.settled()
     expect(await page(web)).toContain('build 2')
   } finally {
-    for (const release of releases) release()
+    vi.useRealTimers()
+    releaseRebuild.resolve()
     await web.close()
   }
 })
