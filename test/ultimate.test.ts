@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import {
@@ -17,13 +17,19 @@ import { rootOf } from '../extensions/lineage/server.ts'
 import { Standing } from '../extensions/subagents/api.ts'
 import { parseDefinition } from '../lib/agents.ts'
 import { fauxServer, seedTally, sourceCopy, temp, removeTemp, until, post } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
 const homes: string[] = []
 let sharedSource: string
 beforeAll(async () => {
-  sharedSource = await sourceCopy(await temp())
+  sharedSource = await linkServerSource(
+    await temp(),
+    (await readdir('extensions', { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name),
+  )
 })
 
 // Keep fixture boots sequential and close each test's servers before the next test.

@@ -1,5 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { plural } from '../../lib/format.shared.ts'
+import { plural, utf8ByteLength } from '../../lib/format.shared.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 
 import { sha256 } from './sha256.shared.ts'
@@ -19,11 +20,10 @@ export const limits = {
   drafts: DRAFTS_BUDGET_BYTES,
 } as const
 
-const bytes = (text: string) => new TextEncoder().encode(text).length
-
 export function fitsDraftBudget(next: unknown, before: unknown) {
-  const size = bytes(JSON.stringify(next))
-  const withinBudgetOrNotGrowing = size <= limits.drafts || size <= bytes(JSON.stringify(before))
+  const size = utf8ByteLength(JSON.stringify(next))
+  const withinBudgetOrNotGrowing =
+    size <= limits.drafts || size <= utf8ByteLength(JSON.stringify(before))
   return withinBudgetOrNotGrowing
 }
 
@@ -31,13 +31,13 @@ export function excerptOf(lines: readonly string[]) {
   const kept: string[] = []
   let size = 0
   for (const line of lines.slice(0, limits.excerptLines)) {
-    const next = size + (kept.length ? 1 : 0) + bytes(line)
+    const next = size + (kept.length ? 1 : 0) + utf8ByteLength(line)
     if (next > limits.excerptBytes) {
       if (kept.length) break
       let cut = ''
       let used = 0
       for (const char of line) {
-        used += bytes(char)
+        used += utf8ByteLength(char)
         if (used > limits.excerptBytes) break
         cut += char
       }
@@ -61,9 +61,6 @@ export function draftsKey(spec: string, conversation?: ConversationId) {
   return `drafts:${conversation ?? 'project'}:${name}`
 }
 
-const line = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-
 export function checkReview(input: unknown): ReviewComments {
   if (!isObject(input)) throw new Error('Expected { spec, comments, note? }')
   const { spec, comments, note } = input
@@ -80,7 +77,7 @@ export function checkReview(input: unknown): ReviewComments {
     const { file, side, start, end, excerpt, text } = comment
     if (typeof file !== 'string' || !file) throw new Error(`${at}.file must be a path`)
     if (side !== 'old' && side !== 'new') throw new Error(`${at}.side must be old or new`)
-    if (!line(start) || !line(end) || end < start)
+    if (!isPositiveSafeInteger(start) || !isPositiveSafeInteger(end) || end < start)
       throw new Error(`${at} needs line numbers with start ≤ end`)
     if (typeof text !== 'string' || !text.trim()) throw new Error(`${at}.text must not be empty`)
     if (text.length > limits.text)
@@ -88,7 +85,7 @@ export function checkReview(input: unknown): ReviewComments {
     if (typeof excerpt !== 'string') throw new Error(`${at}.excerpt must be text`)
     if (excerpt.split('\n').length > limits.excerptLines)
       throw new Error(`${at}.excerpt is longer than ${limits.excerptLines} lines`)
-    if (new TextEncoder().encode(excerpt).length > limits.excerptBytes)
+    if (utf8ByteLength(excerpt) > limits.excerptBytes)
       throw new Error(`${at}.excerpt is larger than ${limits.excerptBytes / 1024} KB`)
     return { file, side, start, end, excerpt, text }
   })

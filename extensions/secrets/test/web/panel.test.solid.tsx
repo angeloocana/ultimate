@@ -3,6 +3,7 @@ import { settle } from '@ui-sdk/core/testing'
 import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
+import type { SystemInfo } from '../../../../shared/protocol.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
@@ -123,4 +124,57 @@ it('lets an agent add a named secret without reading it back, but not replace on
   expect(
     harness.request.mock.calls.filter(([path]) => path === '/api/extensions/secrets/actions/set'),
   ).toHaveLength(1)
+})
+
+it('re-reads the list only when extensions or their declared secrets change, not on hot reload', async ({
+  onTestFinished,
+}) => {
+  harness.secrets = []
+  harness.request.mockClear()
+  store.start()
+  onTestFinished(() => store.stop())
+  harness.stream!.open()
+  const sendSystem = (
+    enabled: boolean,
+    loadedAt: string,
+    secrets: { name: string; optional?: boolean }[],
+  ) => {
+    harness.stream!.send('system', {
+      process: { pid: 1, generation: 1, booted: 0 },
+      extensions: [
+        {
+          name: 'demo',
+          enabled,
+          server: { loadedAt, secrets },
+        },
+      ],
+    } as unknown as SystemInfo)
+  }
+  const listCalls = () =>
+    harness.request.mock.calls.filter(([path]) => path === '/api/extensions/secrets/actions/list')
+      .length
+
+  sendSystem(true, '2026-10-20T00:00:00.000Z', [{ name: 'TOKEN' }])
+  renderSolid(() => <SecretsPanel />)
+  await reads.settledInUse()
+  flush()
+  expect(listCalls()).toBe(1)
+
+  sendSystem(true, '2026-10-20T00:00:05.000Z', [{ name: 'TOKEN' }])
+  flush()
+  await settle()
+  await reads.settledInUse()
+  expect(listCalls()).toBe(1)
+
+  sendSystem(true, '2026-10-20T00:00:05.000Z', [{ name: 'TOKEN' }, { name: 'OTHER' }])
+  flush()
+  await settle()
+  await reads.settledInUse()
+  expect(listCalls()).toBe(2)
+
+  sendSystem(false, '2026-10-20T00:00:05.000Z', [{ name: 'TOKEN' }, { name: 'OTHER' }])
+  flush()
+  await settle()
+  await reads.settledInUse()
+  expect(listCalls()).toBe(3)
 })

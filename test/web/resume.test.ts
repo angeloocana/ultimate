@@ -2,10 +2,8 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-/** The inline script `index.html` runs before any module: it paints the stored view. */
-const paint = /<script>\s*(\/\/ A reload paints[\s\S]*?)<\/script>/.exec(
-  readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8'),
-)![1]
+const index = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
+const [theme, paint] = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
 
 /** A text node: no box of its own, copied whole. */
 class Text {
@@ -183,6 +181,24 @@ describe('resuming a reload', () => {
     const [scrolled] = view.querySelectorAll('[data-resume-scroll]')
     expect(style.textContent).toContain('body { color: red; }')
     expect(Number(scrolled.scrollTop)).toBe(420)
+  })
+
+  it('leaves the default paint when browser storage is blocked', () => {
+    const blocked = {
+      getItem(): never {
+        throw new DOMException('Storage is blocked', 'SecurityError')
+      },
+    }
+    runInNewContext(theme, { localStorage: blocked })
+    const reloaded = page()
+    runInNewContext(paint, { ...reloaded, sessionStorage: blocked })
+    expect(reloaded.body.children).toEqual([])
+  })
+
+  it('does not paint a truncated saved view', () => {
+    const broken = page('{"at":')
+    runInNewContext(paint, broken)
+    expect(broken.body.children).toEqual([])
   })
 
   it('does not cover an ordinary return to a project with its old view', () => {

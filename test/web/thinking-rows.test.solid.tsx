@@ -42,3 +42,39 @@ it('folds adjacent thinking blocks into one row with the summed duration', () =>
   flush()
   expect(rows[0].textContent).toContain('Then check the tests.')
 })
+
+it('shows the opening preview on a collapsed thought starting at 5,000 ms', () => {
+  const thought = (thinking: string, durationMs: number) =>
+    ({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking, startedAt: 0, durationMs },
+        { type: 'text', text: 'Done.' },
+      ],
+      stopReason: 'stop',
+      timestamp: 0,
+    }) as unknown as AssistantMessage
+
+  const container = renderSolid(() => (
+    <>
+      <AssistantView
+        busy={false}
+        message={thought('Too short for a collapsed preview.', 4999)}
+        results={new Map()}
+        slots={new Map()}
+      />
+      <AssistantView
+        busy={false}
+        message={thought('Long enough for a collapsed preview.', 5000)}
+        results={new Map()}
+        slots={new Map()}
+      />
+    </>
+  ))
+  flush()
+
+  const rows = [...container.querySelectorAll('.group\\/reasoning')]
+  expect(rows).toHaveLength(2)
+  expect(rows[0].textContent).not.toContain('Too short for a collapsed preview.')
+  expect(rows[1].textContent).toContain('Long enough for a collapsed preview.')
+})

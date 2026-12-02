@@ -11,7 +11,7 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { imagesOf, latestImagesEntry } from '../../lib/entries.shared.ts'
 import { detachJson } from '../../lib/object.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -245,22 +245,20 @@ async function goalNotice(
   )
 }
 
-const field = (args: unknown, name: string) =>
-  args && typeof args === 'object' ? (args as Record<string, unknown>)[name] : undefined
-
 const enqueueReminderSync = (host: ExtensionHost, tx: Tx, goal: number) =>
   enqueue(tx, reminderTask(host, Goals), goal)
 
 export const userActions = ['start', 'end']
 export const actions = {
-  start: implementAction(StartAction, (args, { host }) =>
-    host.harness().commit(async (tx) => {
-      const goal = await start(tx, field(args, 'text'), Date.now(), field(args, 'proposal'))
+  start: implementAction(StartAction, (args, { host }) => {
+    const input = unwrap(args)
+    return host.harness().commit(async (tx) => {
+      const goal = await start(tx, input.text, Date.now(), input.proposal)
       await goalNotice(host, tx, 'goal.started', goal)
       await enqueueReminderSync(host, tx, goal.id)
       return detachJson(goal)
-    }, context),
-  ),
+    }, context)
+  }),
   end: implementAction(EndAction, (_args, { host }) =>
     host.harness().commit(async (tx) => {
       const goal = await end(tx, { at: Date.now(), by: 'user', outcome: 'ended' })
@@ -269,20 +267,20 @@ export const actions = {
       return goal
     }, context),
   ),
-  images: implementAction(ImagesAction, async (args, { host }) =>
-    host.harness().commit(async (tx) => {
+  images: implementAction(ImagesAction, async (args, { host }) => {
+    const { goal: goalId, entry } = unwrap(args)
+    return host.harness().commit(async (tx) => {
       const goal = (await tx.doc(Goals, ROOT_CONVERSATION_ID)).goals.find(
-        (item) => item.id === field(args, 'goal'),
+        (item) => item.id === goalId,
       )
-      const entry = field(args, 'entry')
       const decisionOwnsImages = goal?.decisions.some((decision) => decision.images === entry)
       if (!decisionOwnsImages) throw new Error('No decision of that goal has these images')
       return imagesOf(await tx.entry(parseEntryId(Number(entry)))).map(({ data, mimeType }) => ({
         data,
         mimeType,
       }))
-    }, context),
-  ),
+    }, context)
+  }),
 }
 
 export default function goalExtension(host: ExtensionHost) {

@@ -9,7 +9,7 @@ import { compactionEvents } from '../compactions.ts'
 import { openers, until } from '../../../test/helpers.ts'
 import { parseConversationId } from '../../../lib/ids.shared.ts'
 
-async function watched(storage = new MemoryStorage()) {
+async function watched(storage = new MemoryStorage(), missing = new Set<number>()) {
   const models = createModels()
   const faux = fauxProvider()
   models.setProvider(faux.provider)
@@ -22,6 +22,8 @@ async function watched(storage = new MemoryStorage()) {
   const emitted: unknown[] = []
   const resources = new Map<string, unknown>()
   const { onOpen, open, close } = openers()
+  const lookup = harness.conversation.bind(harness)
+  harness.conversation = async (id, ...rest) => (missing.has(id) ? undefined : lookup(id, ...rest))
   compactionEvents({
     harness: () => harness,
     emit: async (tx: Tx, _event: unknown, data: JsonValue) => {
@@ -139,5 +141,45 @@ it('keeps announcing compactions after one without a payload', async () => {
   } finally {
     await close()
     await harness.close(context)
+  }
+})
+
+// Commit 98b63a4b: a conversation catch-up could not open was skipped and the mark moved past it, so its
+// compaction was never announced.
+it('fails a catch-up that cannot open a scanned conversation and announces its compaction on the next open', async () => {
+  const storage = new MemoryStorage()
+  storage.close = async () => {}
+  const first = await watched(storage)
+  const other = await first.harness.commit(
+    (tx) => tx.createConversation({ ownership: { kind: 'ownerless' } }),
+    context,
+  )
+  await first.close()
+  const missed = (
+    await first.harness.commit(
+      (tx) => tx.appendEntry(other.id, { kind: 'pi.compaction', head: 'self' }),
+      context,
+    )
+  ).id
+  await first.harness.close(context)
+  const vanished = await watched(storage, new Set([other.id]))
+  try {
+    await until(() => vanished.notices.length > 0)
+    expect(vanished.notices).toEqual([
+      `Compaction event, announced again on the next open: Error: Conversation #${other.id} vanished during the compaction catch-up`,
+    ])
+    expect(vanished.emitted).toEqual([])
+  } finally {
+    await vanished.close()
+    await vanished.harness.close(context)
+  }
+  const restored = await watched(storage)
+  try {
+    await until(() => restored.emitted.length > 0)
+    expect(restored.emitted).toEqual([{ conversation: other.id, entry: missed }])
+    expect(restored.notices).toEqual([])
+  } finally {
+    await restored.close()
+    await restored.harness.close(context)
   }
 })

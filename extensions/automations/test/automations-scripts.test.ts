@@ -11,11 +11,23 @@ import type { Automation } from '../types.shared.ts'
 import { Automations } from '../server.ts'
 import { context } from '../../../server/harness.ts'
 import { UiState } from '../../../shared/ui-state.ts'
-import { fauxServer, held, removeTemp, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, held, removeTemp, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp('ultimate-automations-scripts-source-'), [
+    'automations',
+    'conversations',
+    'goal',
+    'lineage',
+    'messages',
+    'models',
+    'subagents',
+    'update',
+    'workspaces',
+  ])
+  homes.push(ultimateRoot)
 })
 
 const homes: string[] = []
@@ -61,20 +73,22 @@ it('stops a paused or deleted automation’s watcher, which cannot resume it', a
   // Regression: an owner deleted a script automation while its watcher was mid-turn; the watcher read "Unknown
   // automation", created it again with a new watcher, and that chain repeated five times. Watchers also resumed
   // automations their owner had just paused.
-  const home = await temp('ultimate-automations-watcher-')
-  homes.push(home)
-  const definitions = join(home, '.ultimate/agents')
+  const dir = await temp('ultimate-automations-watcher-')
+  homes.push(dir)
+  const userHome = join(dir, 'home')
+  const projectRoot = join(dir, 'project')
+  const definitions = join(userHome, '.ultimate/agents')
   await mkdir(definitions, { recursive: true })
-  await mkdir(join(home, 'project'))
+  await mkdir(projectRoot)
   await writeFile(
     join(definitions, 'watcher.md'),
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: [automation]\n---\nShort.\n',
   )
   const server = await fauxServer({
     ultimateRoot,
-    projectRoot: join(home, 'project'),
-    userHome: home,
-    home: join(home, 'state'),
+    projectRoot,
+    userHome,
+    home: join(dir, 'state'),
   })
   servers.push(server)
   const watcherTurn: FauxResponseFactory = (transcript, options, state, model) => {
@@ -119,7 +133,7 @@ it('stops a paused or deleted automation’s watcher, which cannot resume it', a
   await until(() => busy(pausedWatcher))
   await invoke('pause', { id: paused.id })
   expect(await busy(pausedWatcher)).toBe(false)
-  const run = join(home, '.ultimate/automations/state', paused.id, 'run')
+  const run = join(userHome, '.ultimate/automations/state', paused.id, 'run')
   await writeFile(run, '#!/bin/sh\nsleep 60\n', { mode: 0o700 })
   const conversation = (await server.harness.conversation(pausedWatcher, context))!
   await conversation.submit({ type: 'input', content: `Resume ${paused.id}` }, context)
@@ -138,20 +152,22 @@ it('stops a paused or deleted automation’s watcher, which cannot resume it', a
 
 it('aborts the watcher’s turn when an update changes the ask, and briefs it again without escalating', async () => {
   // Regression (PR #327): the watcher kept working on the old ask after an update.
-  const home = await temp('ultimate-automations-reset-watcher-')
-  homes.push(home)
-  const definitions = join(home, '.ultimate/agents')
+  const dir = await temp('ultimate-automations-reset-watcher-')
+  homes.push(dir)
+  const userHome = join(dir, 'home')
+  const projectRoot = join(dir, 'project')
+  const definitions = join(userHome, '.ultimate/agents')
   await mkdir(definitions, { recursive: true })
-  await mkdir(join(home, 'project'))
+  await mkdir(projectRoot)
   await writeFile(
     join(definitions, 'watcher.md'),
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: [automation]\n---\nShort.\n',
   )
   const server = await fauxServer({
     ultimateRoot,
-    projectRoot: join(home, 'project'),
-    userHome: home,
-    home: join(home, 'state'),
+    projectRoot,
+    userHome,
+    home: join(dir, 'state'),
   })
   servers.push(server)
   let firstBriefStarted = false
@@ -211,10 +227,11 @@ export const actions = {
 }`
 
 it('lets a project extension read, pause and resume an automation through the service', async () => {
-  const home = await temp('ultimate-automations-service-')
-  homes.push(home)
-  const projectRoot = join(home, 'project')
-  const definitions = join(home, '.ultimate/agents')
+  const dir = await temp('ultimate-automations-service-')
+  homes.push(dir)
+  const userHome = join(dir, 'home')
+  const projectRoot = join(dir, 'project')
+  const definitions = join(userHome, '.ultimate/agents')
   await mkdir(definitions, { recursive: true })
   await writeFile(
     join(definitions, 'watcher.md'),
@@ -226,8 +243,8 @@ it('lets a project extension read, pause and resume an automation through the se
   const server = await fauxServer({
     ultimateRoot,
     projectRoot,
-    userHome: home,
-    home: join(home, 'state'),
+    userHome,
+    home: join(dir, 'state'),
   })
   servers.push(server)
   const caller = await server.harness.createConversation(
@@ -272,19 +289,22 @@ it('lets a project extension read, pause and resume an automation through the se
 })
 
 it('creates a project automation in the checkout with a committed manifest', async () => {
-  const root = await temp('ultimate-automations-manifest-')
-  homes.push(root)
-  const definitions = join(root, 'user/.ultimate/agents')
+  const dir = await temp('ultimate-automations-manifest-')
+  homes.push(dir)
+  const userHome = join(dir, 'home')
+  const projectRoot = join(dir, 'project')
+  const definitions = join(userHome, '.ultimate/agents')
   await mkdir(definitions, { recursive: true })
+  await mkdir(projectRoot)
   await writeFile(
     join(definitions, 'watcher.md'),
     '---\nname: watcher\ndescription: Test\nmodel: faux/faux-1\ntools: []\n---\nShort.\n',
   )
   const app = await fauxServer({
     ultimateRoot,
-    projectRoot: root,
-    userHome: join(root, 'user'),
-    home: join(root, 'state'),
+    projectRoot,
+    userHome,
+    home: join(dir, 'state'),
   })
   servers.push(app)
   const caller = await app.harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
@@ -293,7 +313,7 @@ it('creates a project automation in the checkout with a committed manifest', asy
   const list = async () =>
     ((await invoke('list', null)) as Automation[]).filter((a) => a.scope === 'project')
   const manifestPath = (slug: string) =>
-    join(root, '.ultimate/automations', slug, 'automation.json')
+    join(projectRoot, '.ultimate/automations', slug, 'automation.json')
   const readManifest = async (slug: string) =>
     JSON.parse(await readFile(manifestPath(slug), 'utf8'))
 

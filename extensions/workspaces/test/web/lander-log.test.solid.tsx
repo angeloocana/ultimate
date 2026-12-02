@@ -3,19 +3,21 @@ import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import type { EntryRecord, ToolCallView } from '@/sdk/solid'
-import { ConversationScope, events, ROOT } from '@/sdk/solid'
+import { ConversationScope, closePanel, events, ROOT } from '@/sdk/solid'
 import { provide } from '@/sdk/types.ts'
 import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
+import { regionOpen } from '../../../../web/src/sdk/actions.ts'
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
 import { writerNow } from '../../../../web/src/sdk/writer.ts'
 import { WorkspaceCall } from '../../call.solid.tsx'
 import { LandingNote } from '../../landing-note.solid.tsx'
 import { Review } from '../../landing-points.web.ts'
 import { LandingCard } from '../../landing.solid.tsx'
-import { WorkspacesDoc } from '../../refs.ts'
+import { LanderReport } from '../../log.solid.tsx'
+import { LanderReportEntry, WorkspacesDoc } from '../../refs.ts'
 import type { LanderStep, WorkspaceIndex } from '../../types.ts'
 
 const harness = vi.hoisted(() => ({
@@ -284,4 +286,151 @@ it('starts a landing folded to one line, and lets an agent expand it, open the r
     }),
   ).toMatchObject({ ok: true })
   expect(uiState.get('shell.conversation')).toBe(branch)
+})
+
+it('promises a self-restart only when restartsItself is true and reads needs restart when false or omitted', async () => {
+  const report = (id: number, restartsItself?: boolean) =>
+    ({
+      id,
+      kind: LanderReportEntry.kind,
+      data: {
+        id: `sub-${id}`,
+        outcome: {
+          outcome: 'landed',
+          sha: 'abcdef0123',
+          base: '1234567890',
+          target: 'main',
+          tip: 'abcdef0123',
+          lander,
+          conversationId: branch,
+          at: parseEntryId(50),
+          divergence: '',
+          commits: ['abcdef0 Update core'],
+          paths: ['server/main.ts'],
+          steps: [{ step: 'landed', at: 1_000 }],
+          needsRestart: true,
+          ...(restartsItself === undefined ? {} : { restartsItself }),
+        },
+      },
+    }) as unknown as EntryRecord
+
+  const container = renderSolid(() => (
+    <ConversationScope value={branch}>
+      <LanderReport entry={report(101, true)} />
+      <LanderReport entry={report(102, false)} />
+      <LanderReport entry={report(103)} />
+    </ConversationScope>
+  ))
+  await settle()
+
+  const summary = (card: number) =>
+    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent ?? ''
+  expect(summary(101)).toContain('restarts the host')
+  expect(summary(101)).not.toContain('needs restart')
+  expect(summary(102)).toContain('needs restart')
+  expect(summary(102)).not.toContain('restarts the host')
+  expect(summary(103)).toContain('needs restart')
+  expect(summary(103)).not.toContain('restarts the host')
+
+  const cards = [...container.querySelectorAll('[data-lander-report]')]
+  for (const card of [101, 102, 103]) {
+    const toggle = agent
+      .snapshot()
+      .find((item) => !item.offPage && item.label === `Toggle landing card #${card}`)!
+    expect(
+      await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
+    ).toMatchObject({ ok: true })
+  }
+
+  expect(cards[0].textContent).toContain('Restarts the host on the landed core.')
+  expect(cards[0].textContent).not.toContain('Needs restart.')
+  expect(cards[0].querySelector('p.text-muted-foreground')?.textContent).toBe(
+    'Restarts the host on the landed core.',
+  )
+  for (const card of [cards[1], cards[2]]) {
+    expect(card.textContent).toContain('Needs restart.')
+    expect(card.textContent).not.toContain('Restarts the host')
+    expect(card.querySelector('p.text-warning')?.textContent).toBe('Needs restart.')
+  }
+})
+
+it('shows the undecided project setup reason and opens Extensions from Decide project setup', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  closePanel()
+  uiState.set('shell.panel', null)
+  expect(regionOpen('panels')).toBe(false)
+
+  const report = (id: number, setupUndecided?: boolean) =>
+    ({
+      id,
+      kind: LanderReportEntry.kind,
+      data: {
+        id: `sub-${id}`,
+        outcome: {
+          outcome: 'landed',
+          sha: 'abcdef0123',
+          base: '1234567890',
+          target: 'main',
+          tip: 'abcdef0123',
+          lander,
+          conversationId: branch,
+          at: parseEntryId(50),
+          divergence: '',
+          commits: ['abcdef0 Ship change'],
+          paths: ['app.ts'],
+          steps: [{ step: 'landed', at: 1_000 }],
+          ...(setupUndecided ? { setupUndecided: true } : {}),
+        },
+      },
+    }) as unknown as EntryRecord
+
+  const container = renderSolid(() => (
+    <ConversationScope value={branch}>
+      <LanderReport entry={report(201, true)} />
+      <LanderReport entry={report(202)} />
+    </ConversationScope>
+  ))
+  await settle()
+
+  const summary = (card: number) =>
+    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent ?? ''
+  expect(summary(201)).toContain('landed on main')
+  expect(summary(201)).not.toContain('pushed')
+  expect(container.textContent).not.toContain('Decide project setup')
+
+  const findControl = (label: string) =>
+    agent.snapshot().find((item) => !item.offPage && item.label === label)
+  for (const card of [201, 202]) {
+    const toggle = findControl(`Toggle landing card #${card}`)!
+    expect(
+      await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
+    ).toMatchObject({ ok: true })
+  }
+
+  const cards = [...container.querySelectorAll('[data-lander-report]')]
+  expect(cards[0].textContent).toContain(
+    'Landed abcdef0 on main · not pushed: project setup undecided',
+  )
+  expect(cards[0].querySelector('p.text-warning')?.textContent).toContain(
+    "Not pushed: this project's .ultimate/ setup is undecided, so lander.push is not read.",
+  )
+  expect(cards[1].textContent).toContain('Landed abcdef0 on main · not pushed')
+  expect(cards[1].textContent).not.toContain('project setup undecided')
+  expect(cards[1].textContent).not.toContain('Decide project setup')
+
+  const decide = findControl('Decide project setup')!
+  expect(await agent.act({ steps: [{ ref: decide.ref, action: 'press' }] })).toMatchObject({
+    ok: true,
+  })
+  expect(regionOpen('panels')).toBe(true)
+  expect(uiState.get('shell.panel')).toBe('extensions')
 })

@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import type { EntryId } from '@earendil-works/pi-durable'
 import { beforeAll, expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
-import { attach, fauxServer, sourceCopy, temp, until } from './helpers.ts'
+import { attach, fauxServer, temp, until } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 import type { HistoryResponse } from '../shared/protocol.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [])
 })
 
 async function fixture() {

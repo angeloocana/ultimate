@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeAll, expect, it } from 'vitest'
-import { fauxServer, post, sourceCopy, temp, removeTemp } from '../../../test/helpers.ts'
+import { fauxServer, post, temp, removeTemp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 import { context } from '../../../server/harness.ts'
 import { git } from '../../../lib/git.ts'
 import { projectDecision } from '../../../lib/project-setup.ts'
@@ -10,7 +11,25 @@ import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [
+    'codemode',
+    'coding-tools',
+    'conversations',
+    'documents',
+    'entries',
+    'info',
+    'lineage',
+    'manager',
+    'messages',
+    'models',
+    'onboarding',
+    'plan',
+    'secrets',
+    'sounds',
+    'splash',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 async function setupFixture(decision?: boolean) {

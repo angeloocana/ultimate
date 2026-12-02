@@ -1,6 +1,7 @@
 import { lstat, readFile, unlink } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { identify } from './process-group.ts'
+import { isPositiveSafeInteger } from './ids.shared.ts'
 import { pace } from './timers.shared.ts'
 import { ignoring, isMissing, isNoProcess, sqliteCode } from './errors.shared.ts'
 import { writeTextAtomically } from './json-file.ts'
@@ -60,7 +61,7 @@ export async function readOwner(
 ): Promise<{ pid: number; port?: number; project?: string; coreStart?: string } | undefined> {
   try {
     const owner = JSON.parse(await readFile(path, 'utf8'))
-    if (!Number.isSafeInteger(owner.pid) || owner.pid < 1) throw new Error('Invalid pid')
+    if (!isPositiveSafeInteger(owner.pid)) throw new Error('Invalid pid')
     return owner
   } catch (error) {
     if (isMissing(error)) return undefined

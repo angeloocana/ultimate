@@ -44,6 +44,7 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     return server
   }
   const a = await launch(aRoot)
+  expect(a.vite.config.cacheDir).toBe(join(a.host.home, 'vite'))
   expect(JSON.parse(await readFile(join(a.host.home, 'project.json'), 'utf8'))).toEqual({
     root: aRoot,
     name: 'a',
@@ -74,6 +75,7 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     JSON.stringify({ pid: process.pid, port: a.port, project: aRoot }),
   )
   const b = await launch(bRoot)
+  expect(b.vite.config.cacheDir).toBe(join(b.host.home, 'vite'))
   // Capture the actual ExtensionHost via an extension action, not a parallel test API.
   await mkdir(join(bRoot, '.ultimate/extensions/inventory'), { recursive: true })
   await writeFile(

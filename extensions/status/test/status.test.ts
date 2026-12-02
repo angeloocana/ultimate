@@ -170,6 +170,20 @@ it('still answers when Update fails, as while origin has no default branch', asy
   expect(result.questions.count).toBe(2)
 })
 
+it('still answers when provider health is unreadable, as with a malformed health.json', async () => {
+  const failing = host()
+  const health = {
+    providers: async () => {
+      throw new Error('/home/user/.ultimate/health.json is not valid JSON')
+    },
+  }
+  failing.want = ((api: { name: string }) =>
+    api.name === 'health' ? health : services[api.name]) as ExtensionHost['want']
+  const result = await status(failing, 940, 1000, signal)
+  expect(result.providers).toBeUndefined()
+  expect(result.questions.count).toBe(2)
+})
+
 it('counts as idle only open branches at rest, not standing agents, subagents or concluded branches', async () => {
   const branches = new Set([2, 3, 4])
   const counted = (conversations: { id: number; busy: boolean; parentConversationId?: number }[]) =>

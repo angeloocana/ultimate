@@ -211,6 +211,12 @@ it('reads, saves and publishes a standing agent mark and title', async () => {
   expect(() => parseDefinition(definition('Instructions', 'title: " "\n'), 'test')).toThrow(
     'title must be a nonempty string',
   )
+  for (const icon of ['notebook-pen', 'Gem'])
+    expect(parseDefinition(definition('Instructions', `icon: ${icon}\n`), 'test').icon).toBe(icon)
+  for (const icon of ['notebook_pen', '1gem', 'Gem-Pen'])
+    expect(() => parseDefinition(definition('Instructions', `icon: ${icon}\n`), 'test')).toThrow(
+      'icon must be a lucide icon name',
+    )
   const saved = await saveDefinition(
     { projectRoot: path, userHome: path },
     prepared.modelRuntime,

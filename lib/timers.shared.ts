@@ -64,14 +64,19 @@ export function within<T>(
   error: () => Error,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (signal?.aborted) return work
   let cancel: Cancel | undefined
+  const drop = () => cancel?.()
   return Promise.race([
     work,
     new Promise<never>((_resolve, reject) => {
       cancel = deadline(timeoutMs, () => reject(error()))
-      signal?.addEventListener('abort', () => cancel?.(), { once: true })
+      signal?.addEventListener('abort', drop, { once: true })
     }),
-  ]).finally(() => cancel?.())
+  ]).finally(() => {
+    cancel?.()
+    signal?.removeEventListener('abort', drop)
+  })
 }
 
 export const retryAfter = (

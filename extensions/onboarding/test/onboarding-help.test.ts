@@ -4,11 +4,23 @@ import { Starts } from '../server.ts'
 import { Standing } from '../../subagents/api.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, sourceCopy, temp } from '../../../test/helpers.ts'
+import { fauxServer, post, temp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
+import { join } from 'node:path'
+import { mkdir } from 'node:fs/promises'
 
 it('opens setup help in the standing conversation without a message', async () => {
   const home = await temp()
-  const server = await fauxServer({ ultimateRoot: await sourceCopy(home), home, userHome: home })
+  const ultimateRoot = join(home, 'source')
+  await mkdir(ultimateRoot)
+  await linkServerSource(ultimateRoot, [
+    'onboarding',
+    'subagents',
+    'lineage',
+    'workspaces',
+    'conversations',
+  ])
+  const server = await fauxServer({ ultimateRoot, home, userHome: home })
   try {
     let id: number | undefined
     for (const card of ['project', 'git']) {

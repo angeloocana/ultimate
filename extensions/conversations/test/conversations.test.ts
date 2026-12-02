@@ -1,6 +1,6 @@
 import type { Conversation, ConversationId } from '@earendil-works/pi-durable'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
@@ -17,11 +17,11 @@ import {
   held,
   post,
   prepareFauxServer,
-  sourceCopy,
   temp,
   until,
   createTestExtensionHost,
 } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 import type { ConversationSummary } from '../../../shared/protocol.ts'
 import { context, prepareHarness } from '../../../server/harness.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
@@ -38,7 +38,16 @@ import { Branch } from '../../lineage/api.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [
+    'coding-tools',
+    'conversations',
+    'entries',
+    'lineage',
+    'messages',
+    'models',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
@@ -48,7 +57,7 @@ afterEach(async () => {
 })
 
 /** A faux server whose project also enables subagents (for an owned child). */
-async function launch() {
+async function launch(root = ultimateRoot) {
   const home = await temp('ultimate-conversations-')
   const projectRoot = join(home, 'project')
   await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
@@ -60,7 +69,7 @@ async function launch() {
     }),
   )
   const server = await fauxServer({
-    ultimateRoot,
+    ultimateRoot: root,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -210,7 +219,10 @@ it('tells each top-level conversation about the others in a fixed text', async (
 })
 
 it('renders identical system prompt sections and tools for a conversation and its fork', async () => {
-  const { server, create } = await launch()
+  const allBuiltins = (await readdir(resolve('extensions'), { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+  const { server, create } = await launch(await linkServerSource(await temp(), allBuiltins))
   const id = await create({ title: 'Parent title' })
   const at = await server.harness.commit(
     (tx) =>

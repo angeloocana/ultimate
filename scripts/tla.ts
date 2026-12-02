@@ -58,7 +58,7 @@ const models = (folder: string): string[] =>
     return entry.name.endsWith('.cfg') && folder.endsWith('/test/model') ? [path] : []
   })
 
-function expectation(config: string) {
+export function expectation(config: string) {
   const expect = /^\\\* expect: (\S+)/m.exec(readFileSync(config, 'utf8'))?.[1]
   if (!expect)
     throw new Error(`${config}: first line must be "\\* expect: pass" or "\\* expect: <Invariant>"`)
@@ -71,7 +71,7 @@ function spec(config: string) {
   return specs[0]
 }
 
-function outcome(output: string) {
+export function outcome(output: string) {
   if (output.includes('Model checking completed. No error has been found.')) return 'pass'
   return /Invariant (\w+) is violated/.exec(output)?.[1] ?? 'error'
 }

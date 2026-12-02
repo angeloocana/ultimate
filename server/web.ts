@@ -238,7 +238,7 @@ export async function createWeb(options: {
     if (identicalBundleExists) await rm(outDir, { recursive: true, force: true })
     else await rename(outDir, bundlePath)
     const publicFiles = (
-      await readdir(join(webRoot, 'public'), { recursive: true }).catch(() => [])
+      (await readdir(join(webRoot, 'public'), { recursive: true }).catch(ignoring(isMissing))) ?? []
     ).map((file) => join(webRoot, 'public', file))
     const next: Manifest = {
       id,
@@ -413,7 +413,15 @@ export async function createWeb(options: {
         response.end('The web UI did not build; the notices name the error.')
         return
       }
-      const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+      let path: string
+      try {
+        path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        response.end('Bad request path')
+        return
+      }
       const { name, icon } = identity
       if (path === '/manifest.webmanifest' && (name || icon)) {
         const stock = JSON.parse(

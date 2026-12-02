@@ -1,4 +1,5 @@
-import { dropStored } from '../../../lib/storage.web.ts'
+import { parseJson } from '../../../lib/object.shared.ts'
+import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import { debounce, deadline } from '../../../lib/timers.shared.ts'
 import { capturePlace, restorePlace } from './resume-place.ts'
 import type { Place } from './resume-place.ts'
@@ -23,17 +24,14 @@ export const resumed = previousPageCover !== null
 export const covered = () => covering
 
 let previousPlace = ((): Place | undefined => {
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(placeKey) ?? 'null') as
-      | (Place & { at: number })
-      | null
-    return stored && typeof stored === 'object' && Date.now() - stored.at < placeFreshMs
-      ? stored
-      : undefined
-  } catch {
-    dropStored('sessionStorage', placeKey)
-    return undefined
-  }
+  const stored = parseJson(readStored('sessionStorage', placeKey, 'null') ?? '') as
+    | (Place & { at: number })
+    | null
+    | undefined
+  if (stored === undefined) dropStored('sessionStorage', placeKey)
+  return stored && typeof stored === 'object' && Date.now() - stored.at < placeFreshMs
+    ? stored
+    : undefined
 })()
 const previousKept = new Map(Object.entries(previousPlace?.kept ?? {}))
 const keepers = new Map<string, () => unknown>()
@@ -58,13 +56,12 @@ function placeForNextPage() {
 }
 
 function keepPlace() {
-  try {
-    const place = placeForNextPage()
-    if (place) sessionStorage.setItem(placeKey, JSON.stringify({ ...place, at: Date.now() }))
-    else dropStored('sessionStorage', placeKey)
-  } catch {
+  const place = placeForNextPage()
+  if (
+    !place ||
+    !writeStored('sessionStorage', placeKey, JSON.stringify({ ...place, at: Date.now() }))
+  )
     dropStored('sessionStorage', placeKey)
-  }
 }
 
 function takeTypedUnderCover() {
@@ -95,13 +92,12 @@ function copyViewportWithPlaceholders(node: Node): Node {
 
 function captureForNextPage() {
   if (covering) {
-    try {
-      const stored = sessionStorage.getItem(key)
-      if (stored)
-        sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(stored), at: Date.now() }))
-    } catch {
+    const stored = readStored('sessionStorage', key)
+    if (!stored) return
+    const cover = parseJson(stored) as object | undefined
+    const refreshed = cover && JSON.stringify({ ...cover, at: Date.now() })
+    if (!refreshed || !writeStored('sessionStorage', key, refreshed))
       dropStored('sessionStorage', key)
-    }
     return
   }
   if (!appHasRendered) {
@@ -126,11 +122,8 @@ function captureForNextPage() {
       }
     })
     .join('\n')
-  try {
-    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), html, css }))
-  } catch {
+  if (!writeStored('sessionStorage', key, JSON.stringify({ at: Date.now(), html, css })))
     dropStored('sessionStorage', key)
-  }
 }
 
 function uncover() {

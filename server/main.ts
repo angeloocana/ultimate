@@ -17,6 +17,7 @@ import type { ChildMessage, SupervisorMessage } from './supervisor-protocol.ts'
 
 import { alive } from '../lib/lock.ts'
 import { inProcess } from '../lib/errors.shared.ts'
+import { isPositiveSafeInteger } from '../lib/ids.shared.ts'
 import { every } from '../lib/timers.shared.ts'
 import { realpath } from 'node:fs/promises'
 import { extensionModules } from './vite-extensions.ts'
@@ -311,7 +312,7 @@ export async function createServer(options: Partial<ServerOptions> = {}) {
 if (process.argv[1] && resolvePath(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.env.ULTIMATE_INSTANCE_OWNER) {
     const owner = Number(process.env.ULTIMATE_INSTANCE_OWNER)
-    if (!Number.isSafeInteger(owner) || owner < 1) throw new Error('Invalid instance owner')
+    if (!isPositiveSafeInteger(owner)) throw new Error('Invalid instance owner')
     every(
       500,
       () => {

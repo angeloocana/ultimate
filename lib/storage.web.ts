@@ -2,9 +2,9 @@ import { meansNone } from './errors.shared.ts'
 
 type Store = 'localStorage' | 'sessionStorage'
 
-export function readStored(store: Store, key: string): string | undefined {
+export function readStored(store: Store, key: string, ifMissing?: string): string | undefined {
   try {
-    return globalThis[store].getItem(key) ?? undefined
+    return globalThis[store].getItem(key) ?? ifMissing
   } catch (error) {
     return meansNone(error)
   }

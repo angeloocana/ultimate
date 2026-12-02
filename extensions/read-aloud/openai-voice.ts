@@ -3,6 +3,7 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import type { ChannelListener } from 'node:diagnostics_channel'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { within } from '../../lib/timers.shared.ts'
+import { isObject, parseJson } from '../../lib/object.shared.ts'
 import type { OpenAiVoice } from './refs.ts'
 
 const MODEL = 'gpt-realtime-2.1-mini'
@@ -142,7 +143,12 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
     )
     socket.addEventListener('close', () => forget(new Error('The OpenAI voice disconnected')))
     socket.addEventListener('message', (message) => {
-      const event = JSON.parse(String(message.data)) as RealtimeEvent
+      const parsed = parseJson(String(message.data))
+      if (!isObject(parsed) || typeof parsed.type !== 'string') {
+        console.warn('Read aloud: skipped an unreadable OpenAI voice message', message.data)
+        return
+      }
+      const event = parsed as RealtimeEvent
       if (event.type === 'response.created' && event.response) {
         const tag = event.response.metadata?.tag
         const pending = tag === undefined ? undefined : waiting.get(tag)
@@ -193,23 +199,21 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
       const ws = await waitFor(ready, signal)
       signal.throwIfAborted()
       const tag = String(++next)
+      let aborted = () => {}
       const pcm = new Promise<Buffer>((resolve, reject) => {
         const pending: Pending = { chunks: [], resolve, reject }
         waiting.set(tag, pending)
-        signal.addEventListener(
-          'abort',
-          () => {
-            waiting.delete(tag)
-            const id = [...running].find(([, item]) => item === pending)?.[0]
-            if (id) {
-              running.delete(id)
-              ws.send(JSON.stringify({ type: 'response.cancel', response_id: id }))
-            }
-            reject(signal.reason as Error)
-          },
-          { once: true },
-        )
-      })
+        aborted = () => {
+          waiting.delete(tag)
+          const id = [...running].find(([, item]) => item === pending)?.[0]
+          if (id) {
+            running.delete(id)
+            ws.send(JSON.stringify({ type: 'response.cancel', response_id: id }))
+          }
+          reject(signal.reason as Error)
+        }
+        signal.addEventListener('abort', aborted, { once: true })
+      }).finally(() => signal.removeEventListener('abort', aborted))
       ws.send(
         JSON.stringify({
           type: 'response.create',

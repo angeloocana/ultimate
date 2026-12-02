@@ -196,7 +196,7 @@ export function PromptBox(props: PromptBoxProps) {
       if (current.get().files === submitted.files) current.set({ files: [] })
     } catch (failure) {
       if (current.key && current.get().revision === submitted.revision)
-        current.set({ text: localStorage.getItem(current.key) ?? '' })
+        current.set({ text: storedText(current) })
       setError(errorMessage(failure))
     } finally {
       current.set({ sending: false })

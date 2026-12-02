@@ -1,4 +1,3 @@
-export const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
+import { isObject } from '../../lib/object.shared.ts'
+
+export const record = (value: unknown): Record<string, unknown> => (isObject(value) ? value : {})

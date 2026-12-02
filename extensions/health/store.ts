@@ -200,7 +200,8 @@ async function readFileHealth(userHome: string): Promise<HealthFile> {
       return '{}'
     },
   )
-  const parsed = parseJson(text) ?? {}
+  const parsed = parseJson(text)
+  if (parsed === undefined) throw new Error(`${healthPath(userHome)} is not valid JSON`)
   const providers: Record<string, HealthEntry> = {}
   const raw =
     parsed && typeof parsed === 'object' && 'providers' in parsed ? parsed.providers : undefined

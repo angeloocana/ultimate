@@ -25,7 +25,6 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
-import type { JsonValue } from '@earendil-works/chord/json'
 import { arr, bool, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
 import type { AssistantMessage, ModelThinkingLevel } from '@earendil-works/pi-ai'
@@ -63,7 +62,7 @@ import type { AgentDefinition, AgentDiscovery, DefinitionFields } from '../../li
 import { createChild, reconfigure, started } from './children.ts'
 import { chapterHolding } from '../../lib/chapters.ts'
 import { appendRecap, chapterRecap, chapterTitle, standingRecap } from './continue.ts'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import { exec } from '../../lib/exec.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import { shortTitle } from '../../lib/title.ts'
@@ -197,7 +196,7 @@ async function lastWordsOfRun(tx: Tx, input: SubmissionRecord & { entry: EntryId
   } while (cursor)
   return said
 }
-const failureText = ({ reason, detail }: { reason: string; detail?: JsonValue }) =>
+const failureText = ({ reason, detail }: { reason: string; detail?: unknown }) =>
   typeof detail === 'string' ? `${reason}: ${detail}` : reason
 async function treeConcluded(
   conversations: Pick<ConversationsService, 'concludedIn'>,
@@ -600,7 +599,7 @@ function discoveryError(name: string, errors: AgentDiscovery['errors']) {
 
 export const actions = {
   continue: implementAction(ContinueAction, async (args, { host }) => {
-    const from = actionId((args as { id?: unknown } | null)?.id)
+    const from = actionId(unwrap(args).id)
     const ctx = BACKGROUND_CONTEXT
     const harness = host.harness()
     if (await harness.conversation(from, ctx))
@@ -641,7 +640,7 @@ export const actions = {
     }, ctx)
   }),
   chapterOf: implementAction(ChapterOfAction, async (args, { host }) => {
-    const id = actionId((args as { id?: unknown } | null)?.id)
+    const id = actionId(unwrap(args).id)
     if (await host.harness().conversation(id, BACKGROUND_CONTEXT)) return null
     const chapter = await chapterHolding(host.home, host.chapter.name, id)
     if (!chapter) return null
@@ -649,7 +648,7 @@ export const actions = {
     return { chapter, ...(title === undefined ? {} : { title }) }
   }),
   standing: implementAction(StandingAction, async (args, { host }) => {
-    const { name } = (args ?? {}) as Record<string, JsonValue>
+    const { name } = unwrap(args)
     if (typeof name !== 'string') throw new Error('name is required')
     return host.need(SubagentsApi).standing(name, BACKGROUND_CONTEXT)
   }),
@@ -679,7 +678,7 @@ export const actions = {
     }
   }),
   definition: implementAction(DefinitionAction, async (args, { host }) => {
-    const name = (args as { name?: JsonValue } | null)?.name
+    const { name } = unwrap(args)
     if (typeof name !== 'string' || !name) throw new Error('name is required')
     const { definitions, errors } = await agentDefinitions(host)
     const definition = definitions.find((candidate) => candidate.name === name)
@@ -699,10 +698,7 @@ export const actions = {
     }
   }),
   saveDefinition: implementAction(SaveDefinitionAction, async (args, { host }) => {
-    const { name, scope, frontmatter, instructions, create, overlay } = (args ?? {}) as Record<
-      string,
-      JsonValue
-    >
+    const { name, scope, frontmatter, instructions, create, overlay } = unwrap(args)
     if (typeof name !== 'string') throw new Error('name is required')
     if (scope !== 'user' && scope !== 'project') throw new Error('scope must be user or project')
     if (!isObject(frontmatter)) throw new Error('frontmatter must be an object')
@@ -779,7 +775,7 @@ export const actions = {
     return saveDefinition(host, host.modelRuntime, scope, name, fields, instructions)
   }),
   deleteDefinition: implementAction(DeleteDefinitionAction, async (args, { host }) => {
-    const { name, scope } = (args ?? {}) as Record<string, JsonValue>
+    const { name, scope } = unwrap(args)
     if (typeof name !== 'string') throw new Error('name is required')
     if (scope !== 'user' && scope !== 'project') throw new Error('scope must be user or project')
     return deleteDefinition(host, scope, name)

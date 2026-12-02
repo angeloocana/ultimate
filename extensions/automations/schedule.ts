@@ -48,7 +48,7 @@ function cron(expr: string, tz: string) {
     const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)
     const day = fields[2].has(Number(p.day))
     const week = fields[4].has(dow)
-    const unrestrictedDayField = () => parts[2].startsWith('*') || parts[4].startsWith('*')
+    const unrestrictedDayField = () => parts[2] === '*' || parts[4] === '*'
     return {
       wall: Date.UTC(
         Number(p.year),

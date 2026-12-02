@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../../lib/ids.shared.ts'
+import { isPositiveSafeInteger, parseConversationId } from '../../../lib/ids.shared.ts'
 import { isObject, parseJson } from '../../../lib/object.shared.ts'
 import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
@@ -23,7 +23,7 @@ let selected: number | undefined
 function urlConversation() {
   const value = new URL(location.href).searchParams.get('conversation')
   const id = value && /^\d+$/.test(value) ? Number(value) : undefined
-  return id !== undefined && Number.isSafeInteger(id) && id > 0 ? id : undefined
+  return isPositiveSafeInteger(id) ? id : undefined
 }
 function writeConversation(id: ConversationId, replace: boolean) {
   const url = new URL(location.href)

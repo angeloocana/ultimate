@@ -652,6 +652,39 @@ it('plays a rate-limit pause by itself once, 30 minutes in, with no setting reco
   expect(notes[0].model?.[0]?.content).toMatch(/continued after Ultimate played by itself\.$/)
 })
 
+it('records pause.autoplay before releasing the pause, so a failed release retries without duplicating it', async () => {
+  const f = await fixture()
+  f.prepared.faux!.setResponses([
+    () => fauxAssistantMessage('', { stopReason: 'error', errorMessage: limit }),
+    () => fauxAssistantMessage([fauxText('done')]),
+  ])
+  const { root, harness } = await f.open()
+  const ultimate = await harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
+  await harness.commit(async (tx) => {
+    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ultimate.id
+  }, context)
+  const submission = await root.submit({ type: 'input', content: 'go' }, context)
+  await until(async () => (await f.action('state')).limit !== undefined)
+  const { since } = await f.action('state')
+  const autoPlayed = async () =>
+    (await ultimate.context(context)).entries.filter((entry) => entry.kind === 'pause.autoplay')
+
+  const commit = vi
+    .spyOn(harness, 'commit')
+    .mockRejectedValueOnce(new Error('release commit failed'))
+  await expect(f.autoPlay(since! + 30 * 60_000)).rejects.toThrow('release commit failed')
+  commit.mockRestore()
+  expect(await autoPlayed()).toHaveLength(1)
+  expect((await f.action('state')).paused).toBe(true)
+  expect(f.paused()).toBe(true)
+
+  expect(await f.autoPlay(since! + 31 * 60_000)).toBe(true)
+  expect(f.paused()).toBe(false)
+  expect((await f.action('state')).paused).toBe(false)
+  expect(await autoPlayed()).toHaveLength(1)
+  expect((await submission.wait(context)).status).toBe('done')
+})
+
 it('holds a rate-limit pause until Play once the user turned playing by itself off', async () => {
   const f = await fixture()
   f.prepared.faux!.setResponses([

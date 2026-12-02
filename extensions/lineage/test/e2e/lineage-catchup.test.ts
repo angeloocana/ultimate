@@ -10,6 +10,7 @@ import { abstract, leaveNote } from '../../server.ts'
 import { Roots } from '../../api.ts'
 import { Seen } from '../../catchup.ts'
 import { Standing } from '../../../subagents/api.ts'
+import { Fork } from '../../../side-chat/server.ts'
 import { context } from '../../../../server/harness.ts'
 import {
   branchProbe,
@@ -57,11 +58,11 @@ const repoGit = (cwd: string, ...args: string[]) =>
     .toString()
     .trim()
 
-async function scriptedProject() {
+async function scriptedProject(branch = 'main') {
   const home = await temp('ultimate-lineage-main-')
   const projectRoot = join(home, 'project')
   await mkdir(projectRoot)
-  repoGit(projectRoot, 'init', '-b', 'main')
+  repoGit(projectRoot, 'init', '-b', branch)
   repoGit(projectRoot, 'config', 'user.email', 'test@example.com')
   repoGit(projectRoot, 'config', 'user.name', 'Test')
   await writeFile(join(projectRoot, 'schema.ts'), 'base\n')
@@ -112,8 +113,8 @@ function script(projectRoot: string) {
 }
 
 /** A test that reopens the server gets its own project and server. */
-async function catchupFixture() {
-  const { config, projectRoot } = await scriptedProject()
+async function catchupFixture(branch = 'main') {
+  const { config, projectRoot } = await scriptedProject(branch)
   const scripted = script(projectRoot)
   const open = async () => {
     const server = await fauxServer(config)
@@ -227,6 +228,26 @@ it('catches up once on an idle resume, puts overlap first, and reads it before t
   expect(f.requests.at(-1)!.filter((message) => message === text)).toHaveLength(1)
 })
 
+it('catches up from the checkout branch when a project is not on main', async () => {
+  const f = await catchupFixture('trunk')
+  const base = repoGit(f.projectRoot, 'rev-parse', 'trunk')
+  expect((await f.server.harness.snapshot(Seen, ROOT_CONVERSATION_ID, context))?.main).toBe(base)
+  await writeFile(join(f.projectRoot, 'trunk.ts'), 'trunk\n')
+  repoGit(f.projectRoot, 'add', '.')
+  repoGit(f.projectRoot, 'commit', '-m', 'Land on trunk')
+  const tip = repoGit(f.projectRoot, 'rev-parse', 'trunk')
+  await ask(f.server, ROOT_CONVERSATION_ID, 'continue on trunk')
+  const notes = (await f.server.root.context(context)).entries.filter(
+    (entry) =>
+      entry.kind === 'lineage.note' && (entry.data as { source?: string }).source === 'main',
+  )
+  expect(notes).toHaveLength(1)
+  const text = (notes[0].data as { text: string }).text
+  expect(text).toContain('1 commits landed on trunk')
+  expect(text).toContain('Land on trunk')
+  expect((await f.server.harness.snapshot(Seen, ROOT_CONVERSATION_ID, context))?.main).toBe(tip)
+})
+
 it('does not catch up when a note and new commits arrive in the middle of a run', async () => {
   const f = await sharedFixture()
   const run = ask(f.server, f.id, 'edit schema')
@@ -288,6 +309,21 @@ it('does not put commit catch-up notes in an ownerless fork of @ultimate', async
   expect(
     (await fork.context(context)).entries.filter((entry) => entry.kind === 'lineage.note'),
   ).toEqual([])
+})
+
+it('gives a side chat fork no commit catch-up, while a plain conversation gets one', async () => {
+  const f = await sharedFixture()
+  const side = await freshConversation()
+  await until(async () => !!(await f.server.harness.snapshot(Seen, side, context))?.main)
+  await f.server.harness.commit(async (tx) => {
+    ;(await tx.doc(Fork, side)).of = f.id
+  }, context)
+  repoGit(f.projectRoot, 'commit', '--allow-empty', '-m', 'Landed before the side chat')
+  const notes = async (id: ConversationId) =>
+    (await ctxOf(f.server, id)).entries.filter((entry) => entry.kind === 'lineage.note')
+  for (const id of [f.id, side]) await ask(f.server, id, 'continue work')
+  expect(await notes(f.id)).toHaveLength(1)
+  expect(await notes(side)).toEqual([])
 })
 
 it('keeps a catch-up exactly once when reopened during the first request', async () => {

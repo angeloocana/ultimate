@@ -8,6 +8,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
+import { isObject, parseJson } from '../../lib/object.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { claudeReading, codexReading } from './readings.ts'
 import { LimitsDoc } from './refs.ts'
@@ -35,15 +36,12 @@ export const codexDue = (state: LimitsState | undefined, now: number) =>
   (state?.codexAskedAt ?? 0) + CODEX_EVERY <= now
 
 const accountOf = (token: string) => {
-  try {
-    const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
-      'https://api.openai.com/auth'?: { chatgpt_account_id?: string }
-    } | null
-    return claims?.['https://api.openai.com/auth']?.chatgpt_account_id
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-    return undefined
-  }
+  const claims = parseJson(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
+  if (!isObject(claims)) return undefined
+  const auth = claims['https://api.openai.com/auth']
+  return isObject(auth) && typeof auth.chatgpt_account_id === 'string'
+    ? auth.chatgpt_account_id
+    : undefined
 }
 
 export async function fetchCodex(

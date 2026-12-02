@@ -1,4 +1,9 @@
-import { parseConversationId, parseEntryId, offsetEntryId } from '../lib/ids.shared.ts'
+import {
+  isPositiveSafeInteger,
+  parseConversationId,
+  parseEntryId,
+  offsetEntryId,
+} from '../lib/ids.shared.ts'
 import type {
   ConversationId,
   ConversationDocToken,
@@ -160,8 +165,7 @@ function eventStream(response: ServerResponse) {
 }
 const browserRequest = (request: IncomingMessage) =>
   request.headers['sec-fetch-site'] === 'same-origin' || !!request.headers.origin
-const validConversationId = (id: unknown) =>
-  id === undefined || (typeof id === 'number' && Number.isSafeInteger(id) && id >= 1)
+const validConversationId = (id: unknown) => id === undefined || isPositiveSafeInteger(id)
 const argsOf = (data: Record<string, unknown>) =>
   (Object.hasOwn(data, 'args') ? data.args : null) as JsonValue
 const readInterval = (againAfterMs: unknown) =>
@@ -178,7 +182,7 @@ function readSpec(value: unknown): ReadSpec {
     extension,
     action,
     args: argsOf(value),
-    ...(conversation === undefined ? {} : { conversation: conversation as number }),
+    ...(conversation === undefined ? {} : { conversation }),
   }
 }
 async function runAction(
@@ -608,7 +612,7 @@ export async function createApi(
   }
   function conversationParam(value: unknown) {
     const id = value === undefined ? root.id : Number(value)
-    if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid conversation id')
+    if (!isPositiveSafeInteger(id)) throw new HttpError(400, 'Invalid conversation id')
     return parseConversationId(id)
   }
   return {
@@ -728,10 +732,8 @@ export async function createApi(
             url.searchParams.has('after') ? Number(url.searchParams.get('after')) : 0,
           )
           if (
-            !Number.isSafeInteger(id) ||
-            id < 1 ||
-            !Number.isSafeInteger(before) ||
-            before < 1 ||
+            !isPositiveSafeInteger(id) ||
+            !isPositiveSafeInteger(before) ||
             !Number.isSafeInteger(revealLowerBoundEntryId) ||
             revealLowerBoundEntryId < 0
           )

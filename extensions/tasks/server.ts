@@ -2,7 +2,7 @@ import { parseConversationId, parseTaskId } from '../../lib/ids.shared.ts'
 import type { EntryId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AssistantEntry } from '@earendil-works/pi-durable'
-import { implementAction } from '../../lib/actions.ts'
+import { implementAction, unwrap } from '../../lib/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { AutomationsApi } from '../automations/api.ts'
 import type { Message } from '../messages/api.ts'
@@ -99,7 +99,7 @@ export const actions = {
     return recent
   }),
   started: implementAction(StartedAction, async (args, { host }) => {
-    const ids = (args as { ids?: unknown } | null)?.ids
+    const { ids } = unwrap(args)
     if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id)))
       throw new Error('Expected task ids')
     return host.harness().commit(async (tx) => {
@@ -112,7 +112,7 @@ export const actions = {
     }, context)
   }),
   describe: implementAction(DescribeAction, async (args, { host }) => {
-    const ids = (args as { ids?: unknown } | null)?.ids
+    const { ids } = unwrap(args)
     if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id)))
       throw new Error('Expected task ids')
     return host.harness().commit(async (tx) => {

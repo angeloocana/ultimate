@@ -244,13 +244,11 @@ it("leaves a person's queued steer to them when an agent sends or presses ↑ on
     { ref: 'Prompt for conversation #13', action: 'setValue', args: ['agent steer'] },
     { ref: 'Send prompt to conversation #13', action: 'press' },
   ])
-  writingAs('agent', () =>
-    container
-      .querySelector('#composer-input')!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })),
-  )
+  const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+  writingAs('agent', () => container.querySelector('#composer-input')!.dispatchEvent(up))
   await settle()
   flush()
+  expect(up.defaultPrevented).toBe(false)
   expect(harness.posts.map(({ path, body, source }) => [path, body, source])).toEqual([
     [
       '/api/conversations/13/submit',
@@ -309,6 +307,56 @@ it('shows a draft another tab changed while the composer was away, and sends tha
   )
   await act([{ ref: 'Send prompt to conversation #13', action: 'press' }])
   expect(submits().map((post) => post.body)).toEqual([{ text: 'from the other tab', images: [] }])
+})
+
+it('keeps the composer and its attachments usable when draft text storage is blocked', async () => {
+  const id = 24
+  const key = `ultimate.draft.${id}`
+  const file = {
+    id: 'pdf',
+    name: 'report.pdf',
+    path: '/report.pdf',
+    size: '1 KB',
+    mimeType: 'application/pdf',
+  }
+  const storage = localStorage
+  storage.setItem(`${key}.files`, JSON.stringify([file]))
+  const denied = new DOMException('Storage is blocked', 'SecurityError')
+  let readBlocked = true
+  vi.stubGlobal('localStorage', {
+    getItem(name: string) {
+      if (readBlocked && name === key) throw denied
+      return storage.getItem(name)
+    },
+    setItem: storage.setItem.bind(storage),
+    removeItem(name: string) {
+      if (name === key) throw denied
+      storage.removeItem(name)
+    },
+  })
+  await show(id)
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const send = { ref: `Send prompt to conversation #${id}`, action: 'press' }
+  await act([{ ref: `Prompt for conversation #${id}`, action: 'setValue', args: ['hello'] }])
+
+  harness.failSubmit = true
+  await act([send])
+  expect(editor.value).toBe('hello')
+  expect(getDraft(id).get()).toMatchObject({ files: [file], error: 'model offline' })
+
+  readBlocked = false
+  harness.failSubmit = false
+  await act([send])
+  expect(submits().at(-1)).toMatchObject({
+    body: { text: 'hello\n\nAttached file: `report.pdf` (1 KB, application/pdf) at `/report.pdf`' },
+    source: 'agent',
+  })
+  expect(editor.value).toBe('')
+  expect(getDraft(id).get().files).toEqual([])
+  expect(storage.getItem(`${key}.files`)).toBeNull()
 })
 
 it('leaves no live editor when a composer wrapper replaces the composer', async () => {
@@ -441,7 +489,7 @@ it('keeps a typed draft per conversation across a switch', async () => {
   )
 })
 
-it('moves the phone status into the status line when both mount together', async () => {
+it('moves the phone composer status into the status line and clips its overflow', async () => {
   await registry.setLoaders({
     '/extensions/state/web.solid.tsx': async () => ({
       default: { slots: { 'composer.status': () => <span data-status>ready</span> } },
@@ -456,9 +504,9 @@ it('moves the phone status into the status line when both mount together', async
   ))
   await settle()
   flush()
-  expect(container.querySelector('[data-ui="status-line"] [data-status]')?.textContent).toBe(
-    'ready',
-  )
+  const status = container.querySelector('[data-ui="status-line"] [data-status]')
+  expect(status?.textContent).toBe('ready')
+  expect(status?.parentElement?.classList.contains('overflow-hidden')).toBe(true)
   await registry.setLoaders({})
 })
 
@@ -633,4 +681,77 @@ it('a transcript that arrives after the box switched drafts lands in the draft i
   expect(getDraft('dictated-a').get().text).toBe('late words')
   expect(getDraft('dictated-b').get().text).toBe('')
   await registry.setLoaders({})
+})
+
+it('returns focus to the editor when the hidden attach input takes focus from it', async () => {
+  await show(25)
+  const container = renderSolid(() => <Composer />)
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input')!
+  const attach = container.querySelector<HTMLInputElement>('input[type="file"]')!
+  editor.focus()
+  expect(document.activeElement).toBe(editor)
+  attach.focus()
+  expect(document.activeElement).toBe(editor)
+  editor.blur()
+  attach.focus()
+  expect(document.activeElement).toBe(attach)
+})
+
+it('hides the placeholder while dictation records or shows heard words, and restores it after', async ({
+  onTestFinished,
+}) => {
+  let nextLevel: number | undefined
+  let nextPreview: { text: string; pending: boolean } | undefined
+  await registry.setLoaders({
+    '/extensions/dictate/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(Dictation, (props) => (
+            <>
+              <Button onClick={() => props.level(nextLevel)}>Apply dictation level</Button>
+              <Button onClick={() => props.preview(nextPreview)}>Apply dictation preview</Button>
+            </>
+          )),
+        ],
+      },
+    }),
+  })
+  onTestFinished(() => registry.setLoaders({}))
+  await show(26)
+  const target: ComposerTarget = {
+    placeholder: 'Ask anything',
+    draft: 'dictation-placeholder',
+    send: async () => {},
+  }
+  const container = renderSolid(() => (
+    <ComposerRedirect value={() => target}>
+      <Composer dock />
+    </ComposerRedirect>
+  ))
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('textarea')!
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
+
+  nextLevel = 0.5
+  expect(await act([{ ref: 'Apply dictation level', action: 'press' }])).toMatchObject({ ok: true })
+  expect(editor.hasAttribute('placeholder')).toBe(false)
+
+  nextLevel = undefined
+  expect(await act([{ ref: 'Apply dictation level', action: 'press' }])).toMatchObject({ ok: true })
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
+
+  nextPreview = { text: 'hello', pending: true }
+  expect(await act([{ ref: 'Apply dictation preview', action: 'press' }])).toMatchObject({
+    ok: true,
+  })
+  expect(editor.hasAttribute('placeholder')).toBe(false)
+
+  nextPreview = undefined
+  expect(await act([{ ref: 'Apply dictation preview', action: 'press' }])).toMatchObject({
+    ok: true,
+  })
+  expect(editor.getAttribute('placeholder')).toBe('Ask anything')
 })

@@ -1,5 +1,5 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { awaitWithContext } from '@earendil-works/chord/context'
 import { join } from 'node:path'
@@ -23,6 +23,8 @@ import { createChild } from '../../subagents/children.ts'
 import { apis, eventHost, temp, until as waitFor } from '../../../test/helpers.ts'
 
 // Advance scheduler time while the shared helper measures IO against a real deadline.
+vi.mock('node:fs/promises', { spy: true })
+
 const until = (test: () => boolean | Promise<boolean>, timeout = 7000) =>
   waitFor(test, timeout, () => vi.advanceTimersByTimeAsync(50))
 
@@ -31,7 +33,7 @@ afterEach(async () => {
   for (const host of hosts.splice(0)) await host.close()
   vi.useRealTimers()
 })
-async function fixture() {
+async function fixture({ trusted = false } = {}) {
   const provided = new Map<string, unknown>()
   const root = await temp('ultimate-automations-')
   const userHome = await temp()
@@ -101,7 +103,7 @@ async function fixture() {
     ...eventHost(() => opened.harness, 'automations'),
     onOpen: () => {},
     onClose: () => {},
-    projectSetup: async () => ({ decision: false }),
+    projectSetup: async () => ({ decision: trusted }),
     harness: () => opened.harness,
     metadata: Metadata,
     extensions: () => [{ name: 'subagents', enabled }],
@@ -548,6 +550,41 @@ it("starts the watcher in the project root, not in the creating branch's worktre
   )) as Automation
   const watcher = (await f.opened.harness.conversation(a.script!.conversationId, context))!
   expect((await watcher.agent(context)).cwd).toBe(f.prepared.projectRoot)
+})
+
+it('refuses a create that loses the race to a malformed manifest, and keeps that file', async () => {
+  const f = await fixture({ trusted: true })
+  const caller = await f.opened.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const path = join(f.prepared.projectRoot, '.ultimate/automations/broken/automation.json')
+  vi.mocked(link).mockImplementationOnce(async () => {
+    await writeFile(path, '{')
+    throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' })
+  })
+  await expect(
+    f.action('create', { name: 'Broken', ask: 'Watch', scope: 'project' }, caller.id),
+  ).rejects.toThrow('Automation broken already exists')
+  expect(await readFile(path, 'utf8')).toBe('{')
+})
+
+it('removes the draft manifest when writing it fails', async () => {
+  const f = await fixture({ trusted: true })
+  const caller = await f.opened.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const dir = join(f.prepared.projectRoot, '.ultimate/automations/partial')
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(writeFile).mockImplementationOnce(async (file, data, options) => {
+    await actual.writeFile(file, data, options)
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  await expect(
+    f.action('create', { name: 'Partial', ask: 'Watch', scope: 'project' }, caller.id),
+  ).rejects.toThrow('ENOSPC')
+  expect(await readdir(dir)).toEqual([])
 })
 
 it('removes the prompt on an empty update only while subscribers remain', async () => {
