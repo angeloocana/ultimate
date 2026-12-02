@@ -269,12 +269,17 @@ function createTempBeforeWatchdog(temp: string) {
   return mkdtempSync(join(temp, `${process.pid}-`))
 }
 
+const maxTimerSeconds = Math.floor((2 ** 31 - 1) / 1000)
 const parseCheck = (value: unknown): Check | undefined => {
   if (typeof value === 'string') return { command: value }
   if (!value || typeof value !== 'object') return undefined
   const { command, timeout } = value as { command?: unknown; timeout?: unknown }
   if (typeof command !== 'string') return undefined
   if (timeout === undefined) return { command }
+  if (typeof timeout === 'number' && timeout > maxTimerSeconds)
+    throw new Error(
+      `lander.checks: timeout ${timeout} for "${command}" is over ${maxTimerSeconds}; timeout is in seconds, e.g. 3600 for an hour`,
+    )
   return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
 }
 export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promise<Settings> => {

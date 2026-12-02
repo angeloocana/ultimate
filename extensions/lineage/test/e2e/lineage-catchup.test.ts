@@ -414,11 +414,12 @@ it('tells a resumed branch only the commits that overlap its checkout, and that 
   await branch.waitForIdle(context)
   const workspace = (await branch.agent(context)).cwd!
   await writeFile(join(workspace, 'schema.ts'), 'own workspace change\n')
-  await writeFile(join(workspace, 'new.ts'), 'own untracked file\n')
+  // A non-ASCII name came back from git quoted, so it never matched main's commit.
+  await writeFile(join(workspace, 'café.ts'), 'own untracked file\n')
   await writeFile(join(f.projectRoot, 'schema.ts'), 'overlapping landing\n')
   repoGit(f.projectRoot, 'add', '.')
   repoGit(f.projectRoot, 'commit', '-m', 'Old overlap')
-  await writeFile(join(f.projectRoot, 'new.ts'), 'same new path\n')
+  await writeFile(join(f.projectRoot, 'café.ts'), 'same new path\n')
   repoGit(f.projectRoot, 'add', '.')
   repoGit(f.projectRoot, 'commit', '-m', 'Add new')
   for (let i = 0; i < 3; i++) repoGit(f.projectRoot, 'commit', '--allow-empty', '-m', `Other ${i}`)
@@ -434,7 +435,7 @@ it('tells a resumed branch only the commits that overlap its checkout, and that 
   expect((note.data as { text: string }).text).toBe(
     [
       '2 new commits on main overlap your checkout:',
-      `- \`${sha('main~3')}\` Add new — \`new.ts\``,
+      `- \`${sha('main~3')}\` Add new — \`café.ts\``,
       `- \`${sha('main~4')}\` Old overlap — \`schema.ts\``,
       'Your workspace is 5 commits behind main; merge it before continuing.',
       'Check whether any of this already covers or changes what you are about to do.',
