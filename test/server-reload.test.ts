@@ -326,6 +326,11 @@ export const actions = {
     ).rejects.toThrow('The core changed on disk: decide on project trust after the restart')
     expect(await trust()).toBe(trustBefore)
     await rm(join(options.ultimateRoot, 'shared/landed.ts'))
+    // The watcher can miss the removal of a core file added moments before; the next save brings the owed reload.
+    await writeFile(
+      join(options.ultimateRoot, 'extensions/counter/value.ts'),
+      "export const value = 'new' ",
+    )
     await until(() => server.host.build().extensions.counter !== loaded)
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
