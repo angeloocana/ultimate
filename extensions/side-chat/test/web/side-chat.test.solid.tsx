@@ -108,7 +108,7 @@ import {
   useSpeaking,
 } from '../../dock.solid.tsx'
 import type { TurnView } from '../../dock.solid.tsx'
-import { speech } from '../../../read-aloud/ui.solid.tsx'
+import { SOUND_BLOCKED, speech, splitSentences } from '../../../read-aloud/ui.solid.tsx'
 import { openSideChat, SideChatBody, SideChatPanel, SideChatOverlay } from '../../panel.solid.tsx'
 import { SideChatRow } from '../../row.solid.tsx'
 import { SideComposer, SideModeControls } from '../../frame.solid.tsx'
@@ -453,6 +453,48 @@ it('X stops the owned playback', async () => {
   })
   expect(dock.open()).toBe(false)
   expect(speech.state.get()).toMatchObject({ playing: false, paused: false })
+})
+
+// 17210d48, abef0037: the playback bar followed the shared player, so read-aloud elsewhere showed Pause speech here,
+// and a blocked reply showed no ▶ to start it.
+it('shows the playback bar only for its own reply, and a ▶ while that reply is blocked', async () => {
+  const view = renderSolid(() => (
+    <ExtensionName value="side-chat">
+      <SideChatOverlay />
+    </ExtensionName>
+  ))
+  await root({ sessions: { [ultimate]: { id: fork, startedAt: 1 } } })
+  setSideChatOpen(true)
+  await settle()
+  const pause = () => view.querySelector('[aria-label="Pause speech in Side chat"]')
+  const unblock = () => view.querySelector<HTMLElement>(`[aria-label="Play the side chat's reply"]`)
+  speech.load('elsewhere', splitSentences('Read from the transcript.', true).sentences, false)
+  speech.play(0)
+  flush()
+  expect(speech.state.get()).toMatchObject({ key: 'elsewhere', playing: true })
+  expect(pause()).toBeNull()
+
+  await sendTyped('Say something')
+  const turn = harness.actions.find((call) => call.name === 'turn')!.args as { key: string }
+  harness.server!.of(fork)!.send('view', {
+    conversation: { id: fork },
+    docs: {},
+    entries: [
+      { id: 8, kind: 'side-chat.turn', data: { ...turn, text: 'Say something', route: 'text' } },
+      {
+        id: 9,
+        kind: 'pi.assistant',
+        model: [{ role: 'assistant', content: [{ type: 'text', text: 'Here it is.' }] }],
+      },
+    ],
+  } as unknown as StreamedView)
+  await settle()
+  expect(pause()).not.toBeNull()
+  expect(unblock()).toBeNull()
+  utterances.at(-1)!.dispatchEvent(Object.assign(new Event('error'), { error: 'not-allowed' }))
+  flush()
+  expect(playerState()).toMatchObject({ key: turn.key, blocked: true })
+  expect(unblock()?.textContent).toBe(SOUND_BLOCKED)
 })
 
 it('a docked side chat pops out as the floating window when Panels switches away, and only X hides it', async () => {

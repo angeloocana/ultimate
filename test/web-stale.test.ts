@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { PassThrough } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -127,6 +128,87 @@ test('a page load after a trust revoke waits for the rebuild instead of serving 
     expect(await second).not.toContain(facet)
   } finally {
     for (const release of releases) release()
+    await web.close()
+  }
+})
+
+function status(web: Awaited<ReturnType<typeof createWeb>>, url: string) {
+  return new Promise<number>((resolve, reject) => {
+    const response = Object.assign(new PassThrough(), {
+      writeHead: (code: number) => {
+        resolve(code)
+        return response
+      },
+    })
+    response.resume()
+    web
+      .handle({ url, headers: {} } as IncomingMessage, response as unknown as ServerResponse)
+      .catch(reject)
+  })
+}
+
+// e6c3be3c: an identical rebuild deleted the bundle being served, and a replaced bundle vanished under pages still
+// loading its chunks.
+test('an identical rebuild keeps its bundle and a replaced bundle stays servable for ten minutes', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-retired-')))
+  const userHome = join(root, 'home')
+  const source = join(root, 'source.ts')
+  const folder = join(root, 'state/web')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await mkdir(join(root, 'project'))
+  await writeFile(source, '')
+  const ultimateRoot = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1)
+  let content = 'a'
+  build.mockImplementation(async (_command, args = []) => {
+    const request = JSON.parse(args[1]) as WebBuildRequest
+    await mkdir(request.outDir, { recursive: true })
+    await writeFile(join(request.outDir, 'index.html'), `<head></head>build ${content}`)
+    await writeFile(join(request.outDir, `chunk-${content}.js`), content)
+    await writeFile(request.resultFile, JSON.stringify({ inputs: [source] }))
+    return { stdout: '', stderr: '' }
+  })
+  const watcher = fakeWatcher()
+  const web = await createWeb({
+    ultimateRoot,
+    projectRoot: join(root, 'project'),
+    userHome,
+    home: join(root, 'state'),
+    watch: watcher.watch,
+    before: async () => {},
+    held: () => false,
+    pages: () => 0,
+    changed: () => {},
+    notice: (message) => expect.fail(message),
+  })
+  const rebuild = async () => {
+    await watcher.change(source)
+    await page(web)
+    await web.settled()
+  }
+  try {
+    expect(await page(web)).toContain('build a')
+    const first = web.info().id
+    const bundles = () => readdir(folder).then((names) => names.filter((n) => !n.includes('.')))
+    const served = (await stat(join(folder, first))).ino
+
+    await rebuild()
+    expect(web.info().id).toBe(first)
+    expect((await stat(join(folder, first))).ino).toBe(served)
+    expect(await bundles()).toEqual([first])
+
+    content = 'b'
+    await rebuild()
+    expect(await page(web)).toContain('build b')
+    expect(await status(web, '/chunk-a.js')).toBe(200)
+
+    const later = Date.now() + 10 * 60_000 + 1
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    content = 'c'
+    await rebuild()
+    expect(await status(web, '/chunk-b.js')).toBe(200)
+    expect(await status(web, '/chunk-a.js')).toBe(404)
+  } finally {
+    vi.restoreAllMocks()
     await web.close()
   }
 })

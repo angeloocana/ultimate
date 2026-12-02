@@ -2,7 +2,7 @@ import { request } from 'node:http'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { notices, prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
 import { context } from '../server/harness.ts'
 import type { ServerEvents } from '../shared/protocol.ts'
@@ -447,5 +447,26 @@ export default defineExtension({ name: 'user' })`,
     install.finish()
     await until(() => entry().server!.loadedAt !== loaded)
     expect(entry().server!.error).toBeUndefined()
+  })
+  // e6aed0c8: a manual restart during an automatic core swap was refused, so /api/restart never got its generation.
+  it('runs a manual restart approval with an automatic core swap already in flight', async () => {
+    const { server, options } = await fixture()
+    let approve: ((generation: number) => Promise<void>) | undefined
+    let finish: (error: string) => void = () => {}
+    vi.spyOn(server.host, 'restart').mockImplementation((approved) => {
+      approve = approved
+      return new Promise((resolve) => (finish = resolve))
+    })
+    await writeFile(join(options.ultimateRoot, 'shared/landed.ts'), 'export const landed = 1\n')
+    await until(() => approve !== undefined)
+    const generations: number[] = []
+    const manual = server.extensions.restart(async (generation) => {
+      generations.push(generation)
+    })
+    await approve!(7)
+    finish('')
+    expect(await manual).toBe('')
+    expect(generations).toEqual([7])
+    expect(server.host.restart).toHaveBeenCalledTimes(1)
   })
 })
