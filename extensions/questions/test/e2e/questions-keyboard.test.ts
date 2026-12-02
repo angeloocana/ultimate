@@ -8,12 +8,11 @@ import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../../browser/server.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
-import { prebuiltServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
+import { prebuiltServer, post, temp, until } from '../../../../test/helpers.ts'
 
 const questions: JsonValue[] = [
   {
@@ -48,14 +47,13 @@ const questions: JsonValue[] = [
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 async function openCard() {
   const home = await temp('ultimate-questions-keys-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -82,15 +80,9 @@ async function openCard() {
   await until(async () => !!(await ask()))
   const asked = (await ask())!
 
-  const chromiumServer = await chromium.launchServer({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
   // The tests exercise page exit themselves. Teardown need not wait for a graceful Chromium quit.
-  cleanup.push(() => chromiumServer.kill())
-  const browser = await chromium.connect(chromiumServer.wsEndpoint())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   const page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
     serviceWorkers: 'block',

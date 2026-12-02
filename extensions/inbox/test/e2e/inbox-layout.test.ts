@@ -7,17 +7,16 @@ import { join } from 'node:path'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import { chromium } from 'playwright-core'
 import type { Page } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
-import { browserBinary } from '../../../browser/server.ts'
 import { Started } from '../../../messages/addresses.ts'
 import { context } from '../../../../server/harness.ts'
-import { prebuiltServer, post, removeTemp, temp } from '../../../../test/helpers.ts'
+import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
+import { prebuiltServer, post, temp } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const close of cleanup.splice(0).toReversed()) await close()
+  await Promise.all(cleanup.splice(0).map((close) => close()))
 })
 
 const gallery = 'https://example.com/gallery'
@@ -49,9 +48,8 @@ const layout = (page: Page) =>
 /** A branch asking five questions in one long message, whose card fills more than a window. */
 async function setup() {
   const home = await temp('ultimate-inbox-layout-')
-  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: home,
+    userHome: join(home, 'user'),
     home: join(home, 'state'),
     port: 0,
   })
@@ -118,13 +116,8 @@ async function setup() {
       context,
     )
   ).wait(context)
-  const browser = await chromium.launch({
-    executablePath: await browserBinary(),
-    headless: true,
-    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
-    env: { ...process.env, TMPDIR: undefined },
-  })
-  cleanup.push(() => browser.close())
+  const { browser, close } = await launchTestBrowser()
+  cleanup.push(close)
   // The asking conversation's card names the message; the same card is the Inbox's item.
   const probe = await browser.newPage()
   await probe.goto(`${server.url}/?conversation=${branch}`)

@@ -1,10 +1,11 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { spawn } from 'node:child_process'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
+import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { Metadata } from '../../../../server/metadata.ts'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import { afterAll, afterEach, beforeAll, expect, inject, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { InboxDoc, LiveDoc } from '@earendil-works/pi-durable'
 import { Messages } from '../../../messages/api.ts'
@@ -14,6 +15,21 @@ import type { Automation, AutomationListItem } from '../../types.shared.ts'
 import { prepareChapterRequest } from '../../../../lib/chapters.ts'
 import { context } from '../../../../server/harness.ts'
 import { eventHost, fauxServer, temp, until } from '../../../../test/helpers.ts'
+import { linkServerSource } from '../../../../test/server-source.ts'
+
+const automationsExtensions = [
+  'automations',
+  'conversations',
+  'goal',
+  'lineage',
+  'messages',
+  'models',
+  'subagents',
+  'update',
+  'workspaces',
+] as const
+
+let linkedSource: string
 
 let server: Awaited<ReturnType<typeof fauxServer>> | undefined
 afterEach(async () => {
@@ -25,10 +41,12 @@ afterEach(async () => {
 type FixtureOptions = { localSetup?: boolean; privateSource?: boolean }
 
 async function prepareFixture({ localSetup = true, privateSource = false }: FixtureOptions = {}) {
-  const ultimateRoot = privateSource ? resolve('.') : inject('prebuiltWeb').root
+  const ultimateRoot = privateSource ? resolve('.') : linkedSource
   const root = await temp('ultimate-automations-')
+  const projectRoot = join(root, 'project')
   const userHome = join(root, 'user')
   const home = join(root, 'project-state')
+  await mkdir(projectRoot, { recursive: true })
   const definitions = join(userHome, '.ultimate/agents')
   await mkdir(definitions, { recursive: true })
   for (const name of ['watcher', 'ultimate'])
@@ -37,10 +55,10 @@ async function prepareFixture({ localSetup = true, privateSource = false }: Fixt
       `---\nname: ${name}\ndescription: Automation test\nmodel: faux/faux-1\ntools: []\n${name === 'ultimate' ? 'resident: true\n' : ''}---\nKeep answers short.\n`,
     )
   return {
-    root,
+    root: projectRoot,
     userHome,
     home,
-    options: { ultimateRoot, projectRoot: root, userHome, home, localSetup },
+    options: { ultimateRoot, projectRoot, userHome, home, localSetup },
     folder: (id: string) => join(userHome, '.ultimate/automations', basename(home), id),
   }
 }
@@ -56,6 +74,10 @@ async function fixture(options?: FixtureOptions) {
 
 let shared: Awaited<ReturnType<typeof build>>
 beforeAll(async () => {
+  linkedSource = await linkServerSource(
+    await temp('ultimate-automations-e2e-source-'),
+    automationsExtensions,
+  )
   shared = await build()
 }, 60_000)
 afterAll(async () => {
@@ -885,33 +907,65 @@ it('resets a script when an update changes its ask or once: re-enabled, no old f
 })
 
 it('resumes a script in the same round as the update that resets it, after its old state is gone', async () => {
-  // Regression: the update's delivery removed $AUTOMATION_STATE outside the per-automation process queue, so a resume
-  // in the same tool round raced the removal: its mkdir failed with ENOENT, or the removal failed with ENOTEMPTY and
-  // the watcher never got its brief. Thousands of old files keep the removal running while the resumed script starts.
+  // Regression (51569eec, 48a0099f): the update's delivery removed $AUTOMATION_STATE outside the per-automation process
+  // queue, after aborting the watcher, so a resume in the same tool round raced the removal: its mkdir failed with
+  // ENOENT, the resumed script's state was wiped, or the removal failed with ENOTEMPTY. Holding the watcher's abort
+  // forces the resume to run while reset is in flight without writing thousands of files into watched temp folders.
   const { app, folder } = sharedFixture()
+  const enteredRun = Promise.withResolvers<void>()
+  const aborting = Promise.withResolvers<void>()
+  const releaseAbort = Promise.withResolvers<void>()
+  const holdWatcher: FauxResponseFactory = (transcript, options) => {
+    app.host.faux!.appendResponses([holdWatcher])
+    const brief = transcript.messages.at(-1)?.content
+    const text = typeof brief === 'string' ? brief : JSON.stringify(brief)
+    if (!text.includes('Watch target 1')) return fauxAssistantMessage('Ok.')
+    enteredRun.resolve()
+    return new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener(
+        'abort',
+        () => {
+          aborting.resolve()
+          void releaseAbort.promise.then(() => reject(new Error('aborted')), reject)
+        },
+        { once: true },
+      )
+    })
+  }
+  app.host.faux!.setResponses([holdWatcher])
   const caller = await app.harness.createConversation({ ownership: { kind: 'ownerless' } }, context)
   const invoke = (action: string, args: JsonValue) =>
     app.extensions.invoke('automations', action, args, new AbortController().signal, caller.id)
   const sub = (await invoke('create', { name: 'Watch', ask: 'Watch target 1' })) as Automation
   const watcher = (await app.harness.conversation(sub.script!.conversationId, context))!
-  await failed(app, watcher.id)
+  await enteredRun.promise
   await writeRun(
     folder(sub.id),
     'touch "$AUTOMATION_STATE/mine"; until [ -e go ]; do sleep 0.05; done; echo FIRE $(ls "$AUTOMATION_STATE")',
   )
-  await Promise.all(
-    Array.from({ length: 20000 }, (_, i) => writeFile(join(folder(sub.id), `state/old-${i}`), '')),
-  )
+  await writeFile(join(folder(sub.id), 'state/old'), '')
 
-  await invoke('update', { id: sub.id, ask: 'Watch target 2' })
-  await invoke('resume', { id: sub.id })
-  await until(
-    async () =>
-      (await watcher.context(context)).entries.filter((e) => e.kind === 'automations.writing')
-        .length === 2,
-  )
-  await writeFile(join(folder(sub.id), 'go'), '')
-  const log = async () => ((await invoke('log', { id: sub.id })) as { text: string }).text
-  await until(async () => (await log()) !== '')
-  expect(await log()).toBe('FIRE mine')
+  try {
+    await invoke('update', { id: sub.id, ask: 'Watch target 2' })
+    await aborting.promise
+    await invoke('resume', { id: sub.id })
+    await until(() =>
+      readFile(join(folder(sub.id), 'state/mine')).then(
+        () => true,
+        () => false,
+      ),
+    )
+    releaseAbort.resolve()
+    await until(
+      async () =>
+        (await watcher.context(context)).entries.filter((e) => e.kind === 'automations.writing')
+          .length === 2,
+    )
+    await writeFile(join(folder(sub.id), 'go'), '')
+    const log = async () => ((await invoke('log', { id: sub.id })) as { text: string }).text
+    await until(async () => (await log()) !== '')
+    expect(await log()).toBe('FIRE mine')
+  } finally {
+    releaseAbort.resolve()
+  }
 })
