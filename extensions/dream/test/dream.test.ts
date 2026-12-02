@@ -145,7 +145,7 @@ async function fixture() {
       })
     }, context)
   /** @ultimate's `dream.*` submissions, oldest first: their request ids and types. */
-  const requests = async () =>
+  const submissions = async () =>
     (
       await prepared.scanSubmissions(
         { conversationId: ultimate, order: 'ascending' },
@@ -153,9 +153,9 @@ async function fixture() {
         undefined,
         context,
       )
-    ).items.flatMap(({ requestId, type }) =>
-      requestId?.startsWith('dream.') ? [{ requestId, type }] : [],
-    )
+    ).items.filter(({ requestId }) => requestId?.startsWith('dream.'))
+  const requests = async () =>
+    (await submissions()).map(({ requestId, type }) => ({ requestId, type }))
   return {
     host,
     harness,
@@ -167,6 +167,13 @@ async function fixture() {
     record,
     usage,
     requests,
+    /** Until @ultimate's turns for its `dream.*` inputs ended: a write admitted during a turn waits in its inbox. */
+    turnsEnded: () =>
+      until(async () =>
+        (await submissions()).every(
+          (s) => s.type !== 'input' || !['queued', 'placed'].includes(s.status),
+        ),
+      ),
     settle: () => until(events.settled),
     call: { host, conversationId: ultimate, by: { source: 'person' } } as unknown as ActionContext,
     agentCall: {
@@ -360,6 +367,7 @@ it("asks @ultimate to dream on the user's Dream, prepares the next chapter, and 
   expect(await actions.start(null, f.call)).toEqual({ requested: true })
   await until(async () => (await f.requests()).length === 1)
   expect((await f.requests())[0].type).toBe('input')
+  await f.turnsEnded()
   const ready = {
     chapter: 'fresh-roots',
     learned: ['I learned one.', 'I keep two.', "I'd like three."],

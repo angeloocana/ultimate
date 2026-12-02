@@ -38,6 +38,7 @@ it('fences excerpts so their backticks cannot close the fence, with a language f
   )
   expect(languageOf('web/App.TSX')).toBe('tsx')
   expect(languageOf('.env')).toBe('')
+  expect(languageOf('a.constructor')).toBe('')
 })
 
 it('keeps a file name with backticks and a newline on its own line, inside one code span', () => {

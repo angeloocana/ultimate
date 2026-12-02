@@ -31,7 +31,9 @@ export const actions = {
       if (typeof text !== 'string') throw new Error('Expected text')
       const blocks = promptImages(images)
       if (!text.trim() && !blocks.length) throw new Error('Expected text or images')
-      const content = blocks.length ? [{ type: 'text' as const, text }, ...blocks] : text
+      const content = !blocks.length
+        ? text
+        : [...(text.trim() ? [{ type: 'text' as const, text }] : []), ...blocks]
       const harness = host.harness()
       const to = conversationId && (await harness.conversation(conversationId, BACKGROUND_CONTEXT))
       if (!to) throw new Error('The receiving conversation is no longer available')

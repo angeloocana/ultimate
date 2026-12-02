@@ -23,6 +23,7 @@ import { prepareHarness } from '../../../server/harness.ts'
 import { saveDefinition } from '../../../lib/agents.ts'
 import { writeFamilies } from '../../../lib/families-settings.ts'
 import { writeJson } from '../../../lib/json-file.ts'
+import { until } from '../../../test/helpers.ts'
 import { at, label } from '../links.web.ts'
 import type { PreviewsService } from '../../conversations/api.ts'
 
@@ -168,10 +169,13 @@ it("refreshes a preview's model catalogs into its own copy of the user's cache",
       await refresh.publish({ persist: { models: [], checkedAt: 2 } })
     },
   })
-  await modelRuntime.refresh({ providers: ['catalog'], allowNetwork: false })
+  // Registering starts its own refresh, which can supersede any refresh started here: wait for its write.
+  const store = join(copy, '.ultimate/models-store.json')
+  const stored = async () => JSON.parse(await readFile(store, 'utf8')) as object
+  await until(async () => existsSync(store) && 'catalog' in (await stored()))
 
   expect(await readFile(join(pi, 'models-store.json'), 'utf8')).toBe(live)
-  expect(JSON.parse(await readFile(join(copy, '.ultimate/models-store.json'), 'utf8'))).toEqual({
+  expect(await stored()).toEqual({
     kept: { models: [], checkedAt: 1 },
     catalog: { models: [], checkedAt: 2 },
   })
