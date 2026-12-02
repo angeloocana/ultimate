@@ -7,7 +7,7 @@ import { implementAction, unwrap } from '../../lib/actions.ts'
 import { formatAgo, plural } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { currentBranch, git, isNoCommit, isNoRepository, isolatable } from '../../lib/git.ts'
-import { ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
+import { ignoring, meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { SubmissionLanded, WorkspacesApi } from '../workspaces/api.ts'
@@ -91,9 +91,9 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       '--count=20',
       '--format=%(refname:short)%09%(committerdate:unix)',
       'refs/heads/ultimate/',
-    ).catch(ignoring(isMissing, isNoRepository)),
+    ).catch(ignoring(isNoRepository)),
     git(cwd, 'log', '-n', '15', '--format=%H%x09%ct%x09%s').catch(
-      ignoring(isMissing, isNoRepository, isNoCommit),
+      ignoring(isNoRepository, isNoCommit),
     ),
     host.eventLog.recent({ events: [SubmissionLanded], limit: 10 }),
   ])

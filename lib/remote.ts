@@ -3,6 +3,7 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import { cloudConfig, fetchRegister } from './cloud.ts'
 import type { Register } from './cloud.ts'
 import { isObject } from './object.shared.ts'
+import { meansNone } from './errors.shared.ts'
 import { projectIdentity } from './project-identity.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
 import type { ExtensionHost } from '../server/extensions.ts'
@@ -83,13 +84,17 @@ export async function selfAddress(host: ExtensionHost) {
 
 export async function locate(host: ExtensionHost, project: string, machine?: string) {
   const projects = await host.projects()
+  const here = machine === undefined ? undefined : machine === (await machineName(host))
+  const unreadableProjectIsNotTheOneAsked = meansNone
   const local = await Promise.all(
     projects.map(async (item) => ({
       ...item,
-      key: project.includes('/') && item.root ? (await projectIdentity(item.root))?.key : undefined,
+      key:
+        project.includes('/') && item.root && here !== false
+          ? (await projectIdentity(item.root).catch(unreadableProjectIsNotTheOneAsked))?.key
+          : undefined,
     })),
   )
-  const here = machine === undefined ? undefined : machine === (await machineName(host))
   const runsHere = local.some((item) => naming(project)(item) && (item.current || item.running))
   if (here !== false && runsHere) return resolveProject(project, local, undefined)
   if (here !== true) {

@@ -113,7 +113,10 @@ export async function createSystem(
           return stdout
         },
         (error: unknown) => {
-          if (isNoRepository(error)) return ''
+          if (isNoRepository(error)) {
+            gitError = ''
+            return ''
+          }
           if (errorMessage(error) !== gitError) reportError(error)
           gitError = errorMessage(error)
           return undefined

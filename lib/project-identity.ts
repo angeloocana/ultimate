@@ -1,5 +1,5 @@
 import { exec } from './exec.ts'
-import { errorMessage, ignoring, isMissing, meansNone } from './errors.shared.ts'
+import { errorMessage, ignoring, meansNone } from './errors.shared.ts'
 import { git, isNoCommit, isNoRepository } from './git.ts'
 
 export type GithubRepo = {
@@ -51,11 +51,11 @@ export async function projectIdentity(
   root: string,
 ): Promise<{ key: string; rootCommit: string } | undefined> {
   const remote = await git(root, 'remote', 'get-url', 'origin').catch(
-    ignoring(isMissing, isNoRepository, isNoOrigin),
+    ignoring(isNoRepository, isNoOrigin),
   )
   const key = remote && projectKey(remote)
   if (!key) return undefined
-  const roots = await git(root, 'rev-list', '--max-parents=0', 'HEAD').catch(ignoring(isNoCommit))
+  const roots = await git(root, 'log', '--max-parents=0', '--format=%H').catch(ignoring(isNoCommit))
   if (!roots) return undefined
   const rootsNewestFirst = roots.split('\n')
   return { key, rootCommit: rootsNewestFirst.at(-1)! }

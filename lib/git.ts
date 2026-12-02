@@ -28,11 +28,10 @@ export async function refFiles(cwd: string, branch?: string) {
   return [join(gitDir, 'HEAD'), join(common, 'packed-refs'), ...(ref ? [join(common, ref)] : [])]
 }
 
-export const isNoRepository = (error: unknown) => /not a git repository/.test(errorMessage(error))
+export const isNoRepository = (error: unknown) =>
+  /not a git repository \(or any of the parent directories\)/.test(errorMessage(error))
 export const isNoCommit = (error: unknown) =>
-  /does not have any commits yet|ambiguous argument 'HEAD': unknown revision/.test(
-    errorMessage(error),
-  )
+  /does not have any commits yet/.test(errorMessage(error))
 
 export const noRepository = 'Isolation needs a Git repository'
 export const noCommit = 'Isolation needs a first commit'

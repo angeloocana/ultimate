@@ -110,7 +110,10 @@ test('reports a failing git status once per new error and keeps the last branch'
     answer = () => Promise.reject(new Error('fatal: bad index file'))
     await gitRefresh()
     expect(notices).toHaveLength(2)
-    answer = () => Promise.reject(new Error('fatal: not a git repository'))
+    answer = () =>
+      Promise.reject(
+        new Error('fatal: not a git repository (or any of the parent directories): .git'),
+      )
     await gitRefresh()
     expect(notices).toHaveLength(2)
     expect(system.current().code).toMatchObject({ branch: '', sha: '', dirty: false })
