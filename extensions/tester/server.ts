@@ -188,6 +188,10 @@ export default function tester(
     let tail = ''
     let partial = ''
     const failed = new Set<string>()
+    const recordFailure = (line: string) => {
+      const plain = stripVTControlCharacters(line).trim()
+      if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
+    }
     let exitCode = 1
     try {
       await mkdir(directory, { recursive: true })
@@ -199,10 +203,7 @@ export default function tester(
         tail = (tail + text).slice(-8000)
         const lines = (partial + text).split('\n')
         partial = lines.pop()!.slice(-1000)
-        for (const line of lines) {
-          const plain = stripVTControlCharacters(line).trim()
-          if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
-        }
+        for (const line of lines) recordFailure(line)
       }
       try {
         exitCode = (
@@ -224,6 +225,7 @@ export default function tester(
       signal.throwIfAborted()
       logError(error)
     }
+    recordFailure(partial)
     const lastLines = tail.trimEnd().split('\n').slice(-20).join('\n').slice(-4000)
     return {
       run,
