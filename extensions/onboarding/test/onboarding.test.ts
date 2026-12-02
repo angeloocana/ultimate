@@ -3,14 +3,24 @@ import { join } from 'node:path'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import { fauxServer, post, sourceCopy, temp, removeTemp } from '../../../test/helpers.ts'
+import { fauxServer, post, temp, removeTemp } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 import { context } from '../../../server/harness.ts'
 import { git } from '../../../lib/git.ts'
 import { updateSettings } from '../../../lib/settings.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [
+    'codemode',
+    'conversations',
+    'lineage',
+    'manager',
+    'onboarding',
+    'parallel',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 it('reports what an undecided project setup would add, validates first-run choices, and remembers the first run', async () => {

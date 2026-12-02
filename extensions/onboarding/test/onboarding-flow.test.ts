@@ -15,11 +15,21 @@ import { Family } from '../../models/api.ts'
 import { Tally } from '../../lineage/api.ts'
 import { Starts } from '../server.ts'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, removeTemp, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp, until } from '../../../test/helpers.ts'
+import { linkServerSource } from '../../../test/server-source.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), [
+    'coding-tools',
+    'conversations',
+    'lineage',
+    'messages',
+    'models',
+    'onboarding',
+    'subagents',
+    'workspaces',
+  ])
 })
 
 const text = (content: unknown) =>
