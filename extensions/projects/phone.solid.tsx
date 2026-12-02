@@ -50,7 +50,7 @@ function Choice(props: { project: RunningProject; family: readonly string[] }) {
           </Show>
         </span>
       </span>
-      <ProjectState busy={link.busy()} questions={link.questions()} />
+      <ProjectState busy={link.busy()} waiting={link.waiting()} />
     </a>
   )
 }
@@ -75,7 +75,7 @@ function Picker(props: { expanded: ReturnType<typeof createSignal<boolean>> }) {
   const failed = () => !list.data() && !!list.error()
   const family = createMemo(() => projects().map((project) => project.name))
   const waiting = createMemo(() =>
-    projects().reduce((sum, project) => sum + (project.current ? 0 : (project.questions ?? 0)), 0),
+    projects().reduce((sum, project) => sum + (project.current ? 0 : (project.waiting ?? 0)), 0),
   )
   return (
     <Show when={loading() || failed() || projects().length >= 2}>

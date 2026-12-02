@@ -323,13 +323,6 @@ it('stops the script at a failed act and reports its error', async () => {
   )
 })
 
-it('fails a timed-out until, saying what it saw', async () => {
-  const { drive } = await serve()
-  await expect(
-    drive([{ until: 'idle' }, { until: { event: 'workspaces.landed' }, timeoutMs: 200 }]),
-  ).rejects.toThrow(/Timed out after [\d.]+s: no matching workspaces.landed event/)
-})
-
 it('records nothing from the agent when it opens and closes a popover', async () => {
   const { drive, changes } = await serve()
   const value = await drive([

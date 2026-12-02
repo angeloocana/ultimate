@@ -108,7 +108,7 @@ it('until idle counts a turn too short to show busy by its answer, and times out
 })
 
 // A branch waited 35 minutes on `workspaces.submission-landed`, a name nothing emits, while its landing failed (#531986).
-it('until fails at once on an unknown event, and on the event that fails the awaited one', async () => {
+it('until names an unknown event, a failed event, and a timed-out event', async () => {
   const { hook, main, server } = setup()
   main.send('system', {
     extensions: [
@@ -136,6 +136,13 @@ it('until fails at once on an unknown event, and on the event that fails the awa
   })
   expect(String(await landing)).toContain(
     'workspaces.landing-failed instead of workspaces.landed: {"submission":"s1"',
+  )
+  const missing = hook
+    .until({ event: 'workspaces.landed', where: { submission: 's2' } }, { timeoutMs: 200 })
+    .catch((error: unknown) => error)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(String(await missing)).toContain(
+    'Timed out after 0.2s: no matching workspaces.landed event',
   )
 })
 

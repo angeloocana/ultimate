@@ -13,8 +13,6 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { ClassifyApi } from './api.ts'
-import { Judge } from '../messages/api.ts'
-import { judge } from './judge.ts'
 import type { ClassifyAnswer, ClassifyService } from './api.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
@@ -193,7 +191,6 @@ export default function classify(host: ExtensionHost) {
     },
   }
   host.implement(ClassifyApi, service)
-  host.implement(Judge, judge(service))
   return defineExtension({
     name: 'classify',
     sections: [

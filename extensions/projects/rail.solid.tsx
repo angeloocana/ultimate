@@ -112,8 +112,8 @@ function ProjectsRail() {
           .map(([name]) => name),
       ),
   )
-  const questions = createMemo(() =>
-    projects().reduce((sum, project) => sum + (project.questions ?? 0), 0),
+  const waiting = createMemo(() =>
+    projects().reduce((sum, project) => sum + (project.waiting ?? 0), 0),
   )
   const working = createMemo(() => projects().filter((project) => (project.busy ?? 0) > 0).length)
 
@@ -206,14 +206,14 @@ function ProjectsRail() {
           </div>
           <div class={statusLineAlignedFooter}>
             <span class="flex w-14 shrink-0 justify-center">
-              <Show when={questions() > 0}>
+              <Show when={waiting() > 0}>
                 <span class="size-1.5 rounded-full bg-amber-400" />
               </Show>
             </span>
             <Show when={wide() && !loading()}>
               <span class="truncate">
-                <span class={cn(questions() > 0 && 'text-amber-700 dark:text-amber-300')}>
-                  {questions()} for you
+                <span class={cn(waiting() > 0 && 'text-amber-700 dark:text-amber-300')}>
+                  {waiting()} for you
                 </span>
                 {` · ${working()} working`}
               </span>
@@ -296,13 +296,13 @@ function Row(props: {
   gap: boolean
   family: readonly string[]
 }) {
-  const { here, pending, busy, questions, to, unreachable, title, navigate, name, port } =
+  const { here, pending, busy, waiting, to, unreachable, title, navigate, name, port } =
     useProjectLink(
       () => props.project,
       () => props.shownMachine,
     )
   const href = () => to().href
-  const signal = () => (questions() > 0 ? 'waiting' : busy() ? 'working' : undefined)
+  const signal = () => (waiting() > 0 ? 'waiting' : busy() ? 'working' : undefined)
   const calm = () => calmLine(props.project)
   const problem = () => problemLine(props.project)
   const tooltip = () => [title(), calm(), problem()].filter(Boolean).join('\n')
@@ -396,9 +396,9 @@ function Row(props: {
               </Show>
             </span>
           </span>
-          <Show when={questions() > 0}>
+          <Show when={waiting() > 0}>
             <span class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400/15 px-1.5 font-mono text-[10px] font-semibold text-amber-700 tabular-nums ring-1 ring-amber-500/30 ring-inset dark:text-amber-300">
-              {questions()}
+              {waiting()}
             </span>
           </Show>
         </span>

@@ -17,6 +17,7 @@ import { errorMessage, meansNone, overshadowed, settled } from '../../lib/errors
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { BackgroundGroups } from '../coding-tools/api.ts'
 import { ConversationsApi, ExternalSessions } from '../conversations/api.ts'
 import { Branches } from './api.ts'
 import { StillOpenEntry, WorkspacesDoc } from './refs.ts'
@@ -32,7 +33,6 @@ import {
 import {
   contains,
   createLander,
-  activeLandingCards,
   hasPendingLanderReport,
   landerCheckout,
   landerPath,
@@ -85,10 +85,6 @@ export async function landingPending(tx: Tx, id: ConversationId) {
     index.queue.some((item) => item.conversationId === id) ||
     (await hasPendingLanderReport(tx, index, id))
   )
-}
-
-export async function pendingLandingCards(tx: Tx) {
-  return activeLandingCards(tx, await tx.doc(Workspaces, ROOT_CONVERSATION_ID))
 }
 
 const tasksStartedByThisModule = new Set<number>()
@@ -235,22 +231,14 @@ export function workspaces(host: Host) {
     'workspaces.disk',
     (): { last?: WorkspaceDisk; running?: Promise<WorkspaceDisk> } => ({}),
   )
+  const working = async (tx: Tx, id: ConversationId) =>
+    Boolean((await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length) ||
+    ((await host.want(Branches)?.working(tx, id)) ?? false)
   const Lander = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
-    working: async (tx, id) => (await host.want(Branches)?.working(tx, id)) ?? false,
+    working,
     conclude: async (tx, id) =>
       void (await host.need(ConversationsApi).concludeIn(tx, [id], 'landing')),
-    reserveLanding: async (tx, id, result) => {
-      await host.want(Branches)?.reserveLanding(tx, id, result)
-    },
-    retireLanding: async (tx, result) => {
-      await host.want(Branches)?.retireLanding(tx, result)
-    },
-    submitLanding: async (tx, to, input, id, result) => {
-      const messages = host.want(Branches)
-      if (messages) await messages.submitLanding(tx, to, input, id, result)
-      else await to.admit(tx, input)
-    },
     release: (id, context) => release([id], context),
   })
   async function settleLanded(
@@ -273,14 +261,14 @@ export function workspaces(host: Host) {
       }
       if (!(await current(tx))) return false
       if ((await tx.doc(LiveDoc, id)).run || (await tx.doc(InboxDoc, id)).items.length) return false
-      if (await host.want(Branches)?.working(tx, id)) {
+      if (await working(tx, id)) {
         if (open.escalated || !to) return false
         await to.admit(tx, {
           type: 'input',
           requestId: `landed-open:${open.submission}`,
           whenBusy: 'followUp',
           entry: { kind: StillOpenEntry.kind, data: { id, submission: open.submission } },
-          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for or a pending notify). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
+          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for, a pending notify or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
         })
         open.escalated = true
         return false
