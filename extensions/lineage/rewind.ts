@@ -100,7 +100,7 @@ function rewindPlan(current: View, past: View, at: EntryId) {
   return { edits, steps }
 }
 
-const rows = (text: string) => text.split('\n').filter(Boolean)
+const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const numstatLinesOrZeroForBinary = (count: string) => Number(count) || 0
 
 // Pi upstream: @earendil-works/pi-durable@1.7.0 src/tools/path-utils.ts — copied unexported normalizeToolPath (unicode spaces, leading @), which edit and write apply before env.absolutePath. Drop when Pi exports resolveToolPath's normalization.
@@ -138,8 +138,8 @@ async function fileStates(top: string, paths: ReadonlySet<string>, base: string 
   const head = await git(top, 'rev-parse', '--verify', '--quiet', 'HEAD').catch(meansNone)
   const counts = new Map<string, { added: number; removed: number }>()
   if (head)
-    for (const line of rows(
-      await git(top, 'diff', '--numstat', '--no-renames', base ?? 'HEAD', '--', ...listed),
+    for (const line of nulRecords(
+      await git(top, 'diff', '-z', '--numstat', '--no-renames', base ?? 'HEAD', '--', ...listed),
     )) {
       const [added, removed, path] = line.split('\t')
       counts.set(path, {
@@ -148,7 +148,7 @@ async function fileStates(top: string, paths: ReadonlySet<string>, base: string 
       })
     }
   const untracked = new Set(
-    rows(await git(top, 'ls-files', '--others', '--exclude-standard', '--', ...listed)),
+    nulRecords(await git(top, 'ls-files', '-z', '--others', '--exclude-standard', '--', ...listed)),
   )
   return listed.map((path): RewindFile => {
     if (untracked.has(path)) return { path, untracked: true }
@@ -225,6 +225,7 @@ async function checkoutAndTreeFactsAfterEntry(
       const commitPaths = await git(
         top,
         'diff-tree',
+        '-z',
         '-r',
         '--no-commit-id',
         '--name-only',
@@ -237,7 +238,7 @@ async function checkoutAndTreeFactsAfterEntry(
           { cause: error },
         )
       })
-      for (const path of rows(commitPaths)) paths.add(path)
+      for (const path of nulRecords(commitPaths)) paths.add(path)
     }
   const files = [
     ...(top ? await fileStates(top, paths, checkoutTipAtRewindPoint) : []),

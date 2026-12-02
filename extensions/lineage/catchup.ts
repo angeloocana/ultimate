@@ -80,9 +80,19 @@ async function changedFiles(host: ExtensionHost, id: ConversationId, main: Main,
   if (main.workspace) {
     const base = await git(main.workspace, 'merge-base', 'HEAD', main.sha)
     return new Set([
-      ...lines(await git(main.workspace, 'diff', '--name-only', base)),
       ...lines(
-        await git(main.workspace, 'ls-files', '--others', '--exclude-standard', '--full-name'),
+        await git(main.workspace, '-c', 'core.quotePath=false', 'diff', '--name-only', base),
+      ),
+      ...lines(
+        await git(
+          main.workspace,
+          '-c',
+          'core.quotePath=false',
+          'ls-files',
+          '--others',
+          '--exclude-standard',
+          '--full-name',
+        ),
       ),
     ])
   }
@@ -135,6 +145,8 @@ async function catchupText(
   const firstParentTargetLogBoundedByRows = (...args: string[]) =>
     git(
       main.cwd,
+      '-c',
+      'core.quotePath=false',
       'log',
       '--first-parent',
       `--max-count=${COMMIT_ROWS_OVERLAPS_FIRST}`,

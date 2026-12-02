@@ -166,6 +166,16 @@ it('reads plain commands and commands with their own timeout from settings', asy
     await expect(settings(invalid)).rejects.toThrow('lander.checks must be')
 })
 
+// A timeout in milliseconds overflowed Node's timer, which then fired at once and stopped every check.
+it('rejects a check timeout too large for a timer, naming seconds', async () => {
+  await expect(settings([{ command: 'pnpm test', timeout: 3600000 }])).rejects.toThrow(
+    'timeout is in seconds',
+  )
+  expect((await settings([{ command: 'pnpm test', timeout: 2147483 }])).checks).toEqual([
+    { command: 'pnpm test', timeout: 2147483 },
+  ])
+})
+
 it('preserves task cancellation instead of reporting a watchdog failure', async () => {
   hanging()
   const controller = new AbortController()
