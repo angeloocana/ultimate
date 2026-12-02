@@ -164,12 +164,14 @@ it('stops the new group when the commit that records it fails', async () => {
   ).toBe(true)
 })
 
-it('stops on open what an earlier process recorded and keeps its own', async () => {
+it('stops earlier processes despite corrupt pid files and keeps its own', async () => {
   const server = await boot()
   const id = await create(server)
   const own = await background(server, id, 'exec sleep 300')
   const earlier = join(server.host.home, 'background', '999')
   await mkdir(earlier, { recursive: true })
+  await writeFile(join(earlier, '1234567-corrupt.pid'), '')
+  await writeFile(join(earlier, '1234567-corrupt.cmd'), 'pnpm dev')
   const leftover = spawnGroup('sleep', ['300'], { pidFile: join(earlier, '1234567-x.pid') })
   const leftoverPid = leftover.child.pid!
   try {

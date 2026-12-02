@@ -1,3 +1,6 @@
+import { createWriteStream } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createModels } from '@earendil-works/pi-ai/models'
 import {
   fauxAssistantMessage,
@@ -7,13 +10,94 @@ import {
 import { createRegistry, defineExtension, Harness, MemoryStorage } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { runGroup } from '../../../lib/process-group.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { context } from '../../../server/harness.ts'
-import { temp } from '../../../test/helpers.ts'
+import { createTestExtensionHost, temp } from '../../../test/helpers.ts'
 import { testCommand } from '../matcher.ts'
+import type { TestResult } from '../refs.ts'
 import tester, { actions } from '../server.ts'
+
+vi.mock('node:fs', { spy: true })
+vi.mock('../../../lib/process-group.ts', async (original) => ({
+  ...(await original<typeof import('../../../lib/process-group.ts')>()),
+  runGroup: vi.fn<typeof runGroup>(),
+}))
+
+async function runResult(home: string) {
+  const extension = tester(createTestExtensionHost({ home, onOpen: () => {} }))
+  const run = extension.tasks![0].definition.phases.run as (
+    task: unknown,
+    runtime: unknown,
+    ctx: typeof context,
+  ) => Promise<void>
+  let result: TestResult | undefined
+  await run(
+    {
+      input: { command: 'node --test', cwd: home, tree: 'original tree' },
+      state: { checkpoint: { phase: 'run' } },
+    },
+    {
+      taskId: 42,
+      signal: new AbortController().signal,
+      commit: async (write: () => Promise<{ checkpoint: { result: TestResult } }>) => {
+        result = (await write()).checkpoint.result
+      },
+    },
+    context,
+  )
+  return result
+}
+
+it('records a failing test on the last line without a newline', async () => {
+  const home = await temp('ultimate-tester-')
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onOutput }) => {
+    onOutput('Tests running\nFA')
+    onOutput('IL last.test.ts')
+    return { code: 1, outOfMemory: false }
+  })
+
+  expect(await runResult(home)).toMatchObject({ failed: ['FAIL last.test.ts'] })
+})
+
+it('keeps test failures but not the node --test summary heading', async () => {
+  const home = await temp('ultimate-tester-')
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onOutput }) => {
+    onOutput('✖ a.test.mjs (2ms)\n✖ failing tests:\nFAIL b.test.ts\n')
+    return { code: 1, outOfMemory: false }
+  })
+
+  expect(await runResult(home)).toMatchObject({ failed: ['✖ a.test.mjs (2ms)', 'FAIL b.test.ts'] })
+})
+
+it('reports a failed run when its log stream closes before the command exits', async () => {
+  const home = await temp('ultimate-tester-')
+  const log = join(home, 'tester', '42.log')
+  await mkdir(log, { recursive: true })
+  vi.mocked(runGroup).mockImplementationOnce(async () => {
+    const out = vi.mocked(createWriteStream).mock.results.at(-1)!.value
+    await new Promise<void>((done) => out.once('close', done))
+    return { code: 0, outOfMemory: false }
+  })
+
+  expect(await runResult(home)).toMatchObject({
+    status: 'failed',
+    exitCode: 0,
+    note: expect.stringContaining(`Writing the log ${log} failed: EISDIR`),
+  })
+})
+
+it('reports a failed run when it cannot create the log directory', async () => {
+  const home = await temp('ultimate-tester-')
+  await writeFile(join(home, 'tester'), '')
+
+  expect(await runResult(home)).toMatchObject({
+    status: 'failed',
+    note: expect.stringContaining(`Writing the log ${join(home, 'tester', '42.log')} failed:`),
+  })
+})
 
 it('matches test runners wherever they run in a command, alone only as one plain command', () => {
   const alone = (command: string) => ({ matched: command, alone: true })
