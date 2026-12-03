@@ -20,6 +20,7 @@ import { readFamilyLayers } from '../../lib/families-settings.ts'
 import { isolatable } from '../../lib/git.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
+import { shortenPath } from '../../lib/format.shared.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { readSecret, secretMetadata } from '../../lib/secrets.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -139,7 +140,7 @@ async function agentsArea(host: AreaHost): Promise<SetupIssue[]> {
     issues.push({
       area: 'Agent definitions',
       status: 'warn',
-      summary: `${shortPath(host, file.path)} replaces the built-in ${file.name}`,
+      summary: `${shortenPath(file.path, { cwd: host.projectRoot, home: host.userHome })} replaces the built-in ${file.name}`,
       impact:
         'It no longer follows updates to the built-in instructions. Make it an overlay: name, addTools, the settings you change and your additions (docs/subagents.md).',
     })
@@ -157,13 +158,6 @@ async function familiesArea(host: AreaHost, { settings }: AreaInputs) {
     impact: error,
   }))
 }
-
-const shortPath = (host: Pick<CheckHost, 'projectRoot' | 'userHome'>, path: string) =>
-  path.startsWith(`${host.projectRoot}/`)
-    ? path.slice(host.projectRoot.length + 1)
-    : path.startsWith(host.userHome)
-      ? `~${path.slice(host.userHome.length)}`
-      : path
 
 async function providersArea(host: AreaHost): Promise<SetupIssue | undefined> {
   const providers = await host.want(HealthApi)?.providers()

@@ -1,5 +1,6 @@
 import { open } from 'node:fs/promises'
 import { isMissing } from './errors.shared.ts'
+import { sliceWholeEnd } from './format.shared.ts'
 
 export async function logTail(path: string, lines = 20, chars = 4000) {
   let file
@@ -20,7 +21,7 @@ export async function logTail(path: string, lines = 20, chars = 4000) {
     )
     const kept = buffer.subarray(0, bytesRead).toString('utf8').trimEnd().split('\n')
     if (start > 0 && kept.length > 1) kept.shift()
-    return kept.slice(-lines).join('\n').slice(-chars)
+    return sliceWholeEnd(kept.slice(-lines).join('\n'), chars)
   } finally {
     await file.close()
   }

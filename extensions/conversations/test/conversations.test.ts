@@ -472,6 +472,14 @@ it('identifies the next model request after automatic overflow compaction mid-ru
   expect(next!.slice(0, resumed!.length)).toEqual(resumed)
 })
 
+it('does not store half an emoji when clipping a conversation title', async () => {
+  const { server, create, action } = await launch()
+  const id = await create()
+  const prefix = 'x'.repeat(159)
+  expect(await action('rename', { id, title: `${prefix}😀` })).toMatchObject({ status: 200 })
+  expect((await server.harness.snapshot(Metadata, id, context))?.title).toBe(prefix)
+})
+
 it('renames top-level conversations', async () => {
   const { server, summary, create, message, action, delegate } = await launch()
   const id = await create()

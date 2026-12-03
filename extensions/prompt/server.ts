@@ -21,6 +21,7 @@ import { agentDefinitions } from '../../lib/agents.ts'
 import { git, refFiles } from '../../lib/git.ts'
 import { fileMemo } from '../../lib/memo.ts'
 import { ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
+import { shortenPath } from '../../lib/format.shared.ts'
 import { shortTitle } from '../../lib/title.ts'
 import { Profile, Standing } from '../subagents/api.ts'
 import type { BuildNote, Landing } from './refs.ts'
@@ -171,7 +172,7 @@ function shown(host: ExtensionHost, path: string) {
   if (!inProject.startsWith('..')) return inProject
   const inClone = relative(host.ultimateRoot, path)
   if (!inClone.startsWith('..')) return `Ultimate/${inClone}`
-  return path.startsWith(host.userHome) ? `~${path.slice(host.userHome.length)}` : path
+  return shortenPath(path, { home: host.userHome })
 }
 
 async function instructionChanges(

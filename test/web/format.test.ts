@@ -43,6 +43,14 @@ describe('elidePath', () => {
     expect(elidePath('single-very-long-segment', 15)).toBe('single-…segment')
   })
 
+  it.each([
+    [`${'🙂'.repeat(10)}/longname`, 6, '🙂…me'],
+    ['longx😀z', 6, 'lon…z'],
+    ['🙂/middle/x', 5, '…/x'],
+  ])('keeps whole emoji when shortening %s to %i units', (path, max, expected) => {
+    expect(elidePath(path, max)).toBe(expected)
+  })
+
   it('counts /…/ as three characters and never produces double slashes or exceeds max', () => {
     const exactTail = elidePath('~/dev/foo/bar/baz', 14)
     expect(exactTail).toBe('~/dev/…/baz')

@@ -237,6 +237,12 @@ it('keeps the end of one long last line when the tail read starts mid-file', asy
   await rm(directory, { recursive: true })
 })
 
+it('keeps whole emoji at the start of a clipped log tail', async () => {
+  const log = join(await temp('ultimate-log-tail-'), 'log')
+  await writeFile(log, `${'😀'.repeat(5000)}a`)
+  expect(await logTail(log)).toBe(`${'😀'.repeat(1999)}a`)
+})
+
 it('prunes cancel marks of finished bash calls when cancelling a running one', async () => {
   const cancelledDoc = docs.find(
     (doc) => doc.definition.kind === CancelledDoc.kind,

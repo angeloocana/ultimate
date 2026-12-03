@@ -645,6 +645,11 @@ it('summarises values: secret keys redacted, long values cut, unserializable sai
   expect(summary(undefined)).toBe(undefined)
 })
 
+it('does not split an emoji in a trace summary', () => {
+  const prefix = 'a'.repeat(298)
+  expect(summary(`${prefix}😀😀`)).toBe(`"${prefix}…`)
+})
+
 type Execute = (
   args: object,
   api: { conversationId: number; taskId: number; callId: string },
@@ -692,6 +697,19 @@ it('records a tool that returns an error result as failed, with its text', async
   expect(rows.find((row) => row.name === 'fine')).toMatchObject({ ok: true })
   expect(rows.find((row) => row.name === 'fine')).not.toHaveProperty('error')
   trace.close()
+})
+
+it('does not split an emoji in a recorded tool error', async () => {
+  const prefix = 'a'.repeat(299)
+  const { trace, execute } = await tracedTools({
+    broken: async () => ({ isError: true, output: [{ type: 'text', text: `${prefix}😀😀` }] }),
+  })
+  try {
+    await execute('broken', { conversationId: 1, taskId: 1, callId: 'call' }, model('call'))
+    expect(trace.reader.query()[0].error).toBe(`${prefix}…`)
+  } finally {
+    trace.close()
+  }
 })
 
 it('names a failed shell command by its exit code, from the error diagnostic', async () => {

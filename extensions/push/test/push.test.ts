@@ -2,7 +2,14 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import { createECDH, createPublicKey, verify } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { encrypt, newKey, publicKey, vapidToken } from '../push.ts'
-import { questionPush } from '../rules.ts'
+import { landingPush, questionPush } from '../rules.ts'
+
+it('does not split an emoji in a push preview', () => {
+  const prefix = 'a'.repeat(178)
+  expect(
+    landingPush({ title: `${prefix}😀😀`, conversationId: 1 as ConversationId, sha: 'abc' }).body,
+  ).toBe(`${prefix}…`)
+})
 
 // Adapted from mjaverto/ultimate's notifications tests (MIT, https://github.com/mjaverto/ultimate).
 it('reproduces the RFC 8291 Appendix A encrypted body byte for byte', () => {

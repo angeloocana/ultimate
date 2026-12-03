@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ConversationId, JsonObject, Tx } from '@earendil-works/pi-durable'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import * as agents from '../../../lib/agents.ts'
 import { fallbackModel, summaryModelStatus } from '../../conversations/summary-model.ts'
 import { check, noteFor } from '../server.ts'
 import type { SetupIssue } from '../refs.ts'
@@ -257,6 +258,24 @@ it('names each file that replaces a built-in definition whole, but not an overla
       summary: '~/.ultimate/agents/scout.md replaces the built-in scout',
     }),
   ])
+})
+
+it('keeps the absolute path of a replacement next to, not inside, home', async () => {
+  const host = await checkHost({ logins: ['openai-codex'] })
+  const path = `${host.userHome}2/.ultimate/agents/scout.md`
+  const discovery = vi.spyOn(agents, 'agentDefinitions').mockResolvedValue({
+    definitions: [],
+    errors: [],
+    replaced: [{ name: 'scout', path, source: 'project' }],
+    projectSetup: 'trusted',
+  })
+  try {
+    expect((await check(host)).find((issue) => issue.area === 'Agent definitions')?.summary).toBe(
+      `${path} replaces the built-in scout`,
+    )
+  } finally {
+    discovery.mockRestore()
+  }
 })
 
 it('warns when a modelFamilies setting is invalid, since its families then fall back to the defaults', async () => {

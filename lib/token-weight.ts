@@ -23,11 +23,13 @@ export function areaOf(path: string): Area | undefined {
 }
 
 export async function filesAt(cwd: string, rev: string) {
-  const out = await git({ cwd, maxBuffer: 16 * 1024 * 1024 }, 'ls-tree', '-r', '-l', rev)
+  const out = await git({ cwd, maxBuffer: 16 * 1024 * 1024 }, 'ls-tree', '-r', '-l', '-z', rev)
   const files: { path: string; area: Area; bytes: number }[] = []
-  for (const line of out.split('\n')) {
-    const [blobMetadata, path] = line.split('\t')
-    const bytes = Number(blobMetadata?.split(/\s+/)[3])
+  for (const record of out.split('\0')) {
+    const tab = record.indexOf('\t')
+    if (tab < 0) continue
+    const path = record.slice(tab + 1)
+    const bytes = Number(record.slice(0, tab).split(/\s+/)[3])
     const area = path && areaOf(path)
     const numericSizeExcludesSubmodules = Number.isFinite(bytes)
     if (area && numericSizeExcludesSubmodules) files.push({ path, area, bytes })
@@ -59,7 +61,7 @@ export async function weightDelta(cwd: string, base: string, sha: string) {
   const options = { cwd, maxBuffer: 64 * 1024 * 1024 }
   const [rawModesShasStatusThenPathNulSeparated, numstat] = await Promise.all([
     git(options, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', base, sha),
-    git(options, 'diff', '--numstat', '--no-renames', base, sha),
+    git(options, 'diff', '--numstat', '-z', '--no-renames', base, sha),
   ])
   const objects: string[] = []
   const signs: number[] = []
@@ -83,9 +85,11 @@ export async function weightDelta(cwd: string, base: string, sha: string) {
     else before += bytes
   let added = 0
   let removed = 0
-  for (const line of numstat.split('\n')) {
-    const [plus, minus, path] = line.split('\t')
-    if (!path || !areaOf(path)) continue
+  for (const record of numstat.split('\0')) {
+    if (!record) continue
+    const [plus, minus] = record.split('\t', 2)
+    const path = record.slice(plus.length + minus.length + 2)
+    if (!areaOf(path)) continue
     const addedTextLinesOrBinaryZero = Number(plus) || 0
     const removedTextLinesOrBinaryZero = Number(minus) || 0
     added += addedTextLinesOrBinaryZero

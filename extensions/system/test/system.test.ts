@@ -143,6 +143,16 @@ async function fixture(events: EventRecord[] = [], summaries: ConversationSummar
 }
 const names = (rows: SystemRow[]) => rows.map((row) => row.name)
 
+it('keeps whole emoji in event summaries shown in System', async () => {
+  const prefix = 'a'.repeat(197)
+  const f = await fixture([event(1, 'x.one', 1, `${prefix}😀😀`)])
+  try {
+    expect((await f.stream()).rows[0].summary).toBe(`"${prefix}…`)
+  } finally {
+    f.trace.close()
+  }
+})
+
 it('merges events and calls newest first, calls by when they finished', async () => {
   const f = await fixture([event(1, 'x.one', 1, { n: 1 }), event(5, 'x.two', 4, { n: 2 })])
   f.call('c.at2', 2)

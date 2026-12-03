@@ -1,8 +1,8 @@
-import { rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { git } from '../lib/git.ts'
-import { areaOf, landingWeight, weightDelta } from '../lib/token-weight.ts'
+import { areaOf, filesAt, landingWeight, weightDelta } from '../lib/token-weight.ts'
 import { temp } from './helpers.ts'
 
 const commit = async (repo: string, files: Record<string, string>) => {
@@ -37,6 +37,19 @@ it('weighs a landing in lines and estimated tokens, leaving out the lockfile', a
       'skills/s/SKILL.md',
     ].map(areaOf),
   ).toEqual(['core', 'extensions', 'tests', 'docs', 'agents', 'skills'])
+})
+
+it('ignores an SVG with an accented path in both tree and landing weight', async () => {
+  const repo = await temp('ultimate-weight-')
+  await git(repo, 'init', '-q', '-b', 'main')
+  await git(repo, 'config', 'core.quotePath', 'true')
+  const base = await commit(repo, { 'a.ts': 'abc\n' })
+  await mkdir(join(repo, 'icons'))
+  const sha = await commit(repo, { 'icons/café.svg': '<svg>\n  <g>\n  </g>\n</svg>\n' })
+  expect({ files: await filesAt(repo, sha), delta: await weightDelta(repo, base, sha) }).toEqual({
+    files: [{ path: 'a.ts', area: 'other', bytes: 4 }],
+    delta: { added: 0, removed: 0, tokens: 0 },
+  })
 })
 
 it('leaves the weight out instead of failing when it cannot be taken', async () => {

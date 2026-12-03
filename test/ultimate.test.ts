@@ -59,11 +59,21 @@ function textOf(content: unknown): string {
 }
 async function fixture({
   editsSource = false,
+  siblingProject = false,
   onRequest,
-}: { editsSource?: boolean; onRequest?: (text: string, home: string) => Promise<void> } = {}) {
-  const home = await temp('ultimate-agent-')
-  homes.push(home)
-  const projectRoot = editsSource ? await editableSource(home) : join(home, 'project')
+}: {
+  editsSource?: boolean
+  siblingProject?: boolean
+  onRequest?: (text: string, home: string) => Promise<void>
+} = {}) {
+  const directory = await temp('ultimate-agent-')
+  homes.push(directory)
+  const home = siblingProject ? join(directory, 'me') : directory
+  const projectRoot = editsSource
+    ? await editableSource(home)
+    : siblingProject
+      ? join(directory, 'me2/project')
+      : join(home, 'project')
   const ultimateRoot = editsSource ? projectRoot : sharedSource
   await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
   await mkdir(join(home, '.ultimate/agents'), { recursive: true })
@@ -439,6 +449,18 @@ it('notes an @ultimate overlay as changed instructions and applies its additions
     (entry) => entry.kind === 'prompt.build',
   )
   expect(latest.data).toEqual({ instructions: ['~/.ultimate/agents/ultimate.md (removed)'] })
+})
+
+it('names a changed parent AGENTS.md beside home by its absolute path', async () => {
+  const f = await fixture({ siblingProject: true })
+  const path = `${f.home}2/AGENTS.md`
+  await writeFile(path, 'Old instructions.\n')
+  const ultimate = await f.subagents.standing('ultimate', context)
+  await ask(f.server, ultimate, 'first')
+  await writeFile(path, 'New instructions for every project.\n')
+  await ask(f.server, ultimate, 'second')
+  const note = (await entries(f.server, ultimate)).find((entry) => entry.kind === 'prompt.build')
+  expect(note?.data).toEqual({ docs: [path] })
 })
 
 async function agentInstructions(f: Awaited<ReturnType<typeof fixture>>, id: ConversationId) {

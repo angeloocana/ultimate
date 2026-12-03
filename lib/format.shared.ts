@@ -52,3 +52,16 @@ export function sliceWhole(text: string, max: number): string {
   const cut = text.slice(0, max)
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
 }
+
+export function sliceWholeEnd(text: string, max: number): string {
+  const cut = text.slice(Math.max(0, text.length - max))
+  return /^[\uDC00-\uDFFF]/.test(cut) ? cut.slice(1) : cut
+}
+
+export function shortenPath(path: string, options: { cwd?: string; home?: string } = {}): string {
+  const { cwd, home } = options
+  if (cwd && path.startsWith(cwd.replace(/\/$/, '') + '/'))
+    return path.slice(cwd.replace(/\/$/, '').length + 1)
+  if (home && (path === home || path.startsWith(home + '/'))) return '~' + path.slice(home.length)
+  return path
+}

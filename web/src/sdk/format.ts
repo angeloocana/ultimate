@@ -1,3 +1,5 @@
+import { sliceWhole, sliceWholeEnd } from '../../../lib/format.shared.ts'
+
 // Pi upstream: @earendil-works/pi-coding-agent@1.7.0 src/modes/interactive/components/footer.ts — copied formatTokens helper, not exported; here the unit is picked after rounding. Drop when Pi exports formatTokens.
 /** Compact token counts, as Pi's footer prints them: 950, 1.2k, 18k, 1.4M. */
 export function formatTokens(count: number): string {
@@ -19,13 +21,7 @@ export function formatBytes(bytes: number): string {
 export { formatAgo, formatDuration } from '../../../lib/format.shared.ts'
 
 /** Show `path` relative to `cwd` when inside it, else with `~` for `home` (`system.machine.home`). */
-export function shortenPath(path: string, options: { cwd?: string; home?: string } = {}): string {
-  const { cwd, home } = options
-  if (cwd && path.startsWith(cwd.replace(/\/$/, '') + '/'))
-    return path.slice(cwd.replace(/\/$/, '').length + 1)
-  if (home && (path === home || path.startsWith(home + '/'))) return '~' + path.slice(home.length)
-  return path
-}
+export { shortenPath } from '../../../lib/format.shared.ts'
 
 function elideMiddle(text: string, max: number): string {
   if (text.length <= max) return text
@@ -33,7 +29,7 @@ function elideMiddle(text: string, max: number): string {
   const keep = max - 1
   const start = Math.ceil(keep / 2)
   const end = keep - start
-  return `${text.slice(0, start)}…${end > 0 ? text.slice(-end) : ''}`
+  return `${sliceWhole(text, start)}…${sliceWholeEnd(text, end)}`
 }
 
 /** Elide the middle of a path to at most `max` characters, keeping its first and last segments. */
@@ -43,7 +39,7 @@ export function elidePath(path: string, max = 40): string {
   const headCount = parts[0] === '~' || parts[0] === '' ? 2 : 1
   if (parts.length <= headCount + 1) return elideMiddle(path, max)
   const ellipsis = '/…/'
-  let head = parts.slice(0, headCount).join('/')
+  const head = parts.slice(0, headCount).join('/')
   let tail = parts.at(-1) ?? ''
   for (let index = parts.length - 2; index > headCount; index--) {
     const next = `${parts[index]}/${tail}`
@@ -51,13 +47,13 @@ export function elidePath(path: string, max = 40): string {
     tail = next
   }
   const headMax = max - tail.length - ellipsis.length
-  if (headMax < 1) {
+  const clippedHead = sliceWhole(head, Math.max(0, headMax)).replace(/\/+$/, '')
+  if (!clippedHead) {
     const prefix = parts[0] === '' ? '/…/' : parts[0] === '~' ? '~/…/' : '…/'
     if (prefix.length + tail.length <= max) return `${prefix}${tail}`
     return elideMiddle(path, max)
   }
-  head = (head.length > headMax ? head.slice(0, headMax) : head).replace(/\/+$/, '')
-  return `${head}${ellipsis}${tail}`
+  return `${clippedHead}${ellipsis}${tail}`
 }
 
 export function prettyName(folder: string) {
