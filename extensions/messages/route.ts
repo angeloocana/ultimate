@@ -12,6 +12,7 @@ import { onCommit } from '../../lib/commits.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Subagents } from '../subagents/api.ts'
+import { BackgroundGroups } from '../coding-tools/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { Messages } from './api.ts'
 import { answerText } from './answer.ts'
@@ -62,10 +63,17 @@ async function hasBusyDescendant(tx: Tx, id: ConversationId, notifies: boolean):
   for (const child of Object.values((await tx.doc(Subagents, id)).agents))
     if (
       (await hasRunQueuedInputOrWakeTask(tx, child.conversationId, notifies)) ||
+      (notifies && (await waitsOnBackgroundOrAnswer(tx, child.conversationId))) ||
       (await hasBusyDescendant(tx, child.conversationId, notifies))
     )
       return true
   return false
+}
+async function waitsOnBackgroundOrAnswer(tx: Tx, id: ConversationId): Promise<boolean> {
+  if ((await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length) return true
+  return (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.some(
+    (m) => m.from === id && isOpen(m),
+  )
 }
 
 interface Route {

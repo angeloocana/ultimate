@@ -1329,7 +1329,12 @@ it.concurrent("keeps a landed branch and its worker open while the worker's back
   // Reported from the fleet twice: a branch landed while its worker waited on a background build, and the landing
   // concluded both, which stopped the build and orphaned the worker's uncommitted changes.
   const { f, id } = await concluding()
-  await f.call(id, 'subagent', { action: 'start', agent: 'worker', task: 'build', isolate: 'worktree' })
+  await f.call(id, 'subagent', {
+    action: 'start',
+    agent: 'worker',
+    task: 'build',
+    isolate: 'worktree',
+  })
   const worker = Object.values((await f.opened.harness.snapshot(Subagents, id, context))!.agents)[0]
     .conversationId
   const workerCheckout = (await f.service.get(worker, context))!.path
@@ -1348,6 +1353,18 @@ it.concurrent("keeps a landed branch and its worker open while the worker's back
     ],
   ).toEqual(['android-build'])
   expect(await readFile(join(workerCheckout, 'in-progress.txt'), 'utf8')).toBe('uncommitted')
+  const branchRuns = async () => {
+    const branch = (await f.opened.harness.conversation(id, context))!
+    await (await branch.submit({ type: 'input', content: 'Report back.' }, context)).wait(context)
+    await routed(f, id)
+  }
+  await branchRuns()
+  expect(await concludedIds(f)).not.toContain(id)
+  await f.opened.harness.commit(async (tx) => {
+    delete (await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[worker]
+  }, context)
+  await branchRuns()
+  expect(await concludedIds(f)).toContain(id)
 })
 it.concurrent('wakes the starter once when a landed branch ends a run still busy', async () => {
   const { f, id, branchRuns } = await landedWhileBusy()
