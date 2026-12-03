@@ -28,8 +28,10 @@ function makeMockBrowser(pid: number) {
   } as unknown as BrowserContext
   const closeBrowser = vi.fn<() => Promise<void>>(async () => {})
   const cdp = {
-    send: async () => ({ processInfo: [{ type: 'browser', id: pid }] }),
-    detach: async () => {},
+    send: vi.fn<() => Promise<unknown>>(async () => ({
+      processInfo: [{ type: 'browser', id: pid }],
+    })),
+    detach: vi.fn<() => Promise<void>>(async () => {}),
   }
   const browser = {
     newBrowserCDPSession: async () => cdp,
@@ -40,7 +42,7 @@ function makeMockBrowser(pid: number) {
     isConnected: () => true,
   } as unknown as Browser
   browserRef.current = browser
-  return { browser, closeBrowser, closeContext }
+  return { browser, closeBrowser, closeContext, mockContext, cdp }
 }
 
 function makeHost() {
@@ -83,6 +85,42 @@ it('rejects a malformed URL without starting Chromium', async () => {
   expect(result.output?.[0]).toMatchObject({
     text: expect.stringContaining('Invalid URL "http://["'),
   })
+})
+
+it('closes a context that opens after the tool has timed out', async () => {
+  vi.spyOn(processGroup, 'identify').mockReturnValue(undefined)
+  const { browser, closeContext, mockContext } = makeMockBrowser(42424)
+  vi.spyOn(chromium, 'launch').mockResolvedValue(browser)
+  const started = Promise.withResolvers<void>()
+  const opened = Promise.withResolvers<BrowserContext>()
+  vi.spyOn(browser, 'newContext').mockImplementationOnce(() => {
+    started.resolve()
+    return opened.promise
+  })
+  const { host } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+
+  const calling = tool.execute(call, api, context)
+  await started.promise
+  await vi.advanceTimersByTimeAsync(30_000)
+  const result = await calling
+  expect(result.isError).toBe(true)
+  expect(result.output?.[0]).toMatchObject({ text: expect.stringContaining('timed out after 30s') })
+
+  opened.resolve(mockContext)
+  await opened.promise
+  expect(closeContext).toHaveBeenCalledOnce()
+})
+
+it('detaches the browser CDP session when its process lookup fails', async () => {
+  const { browser, cdp } = makeMockBrowser(42424)
+  cdp.send.mockRejectedValueOnce(new Error('Process information unavailable'))
+  vi.spyOn(chromium, 'launch').mockResolvedValue(browser)
+  const { host } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+
+  expect((await tool.execute(call, api, context)).isError).toBeFalsy()
+  expect(cdp.detach).toHaveBeenCalledOnce()
 })
 
 it('SIGKILLs the browser process group when browser.close() times out on relaunch or host close', async () => {

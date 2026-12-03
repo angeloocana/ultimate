@@ -87,10 +87,11 @@ function within<T>(ms: number, work: Promise<T>, error = timeout(ms)) {
 
 async function browserProcess(browser: Browser) {
   const cdp = await browser.newBrowserCDPSession()
-  const { processInfo } = (await cdp.send('SystemInfo.getProcessInfo')) as {
+  const { processInfo } = (await cdp
+    .send('SystemInfo.getProcessInfo')
+    .finally(() => cdp.detach())) as {
     processInfo: { type: string; id: number }[]
   }
-  await cdp.detach()
   const pid = processInfo.find((info) => info.type === 'browser')?.id
   const start = pid === undefined ? undefined : identify(pid)
   return pid === undefined || start === undefined ? undefined : { pid, start }
@@ -580,13 +581,19 @@ export default function browserExtension(host: ExtensionHost) {
       }
       const browser = await within(coldLaunchAndPageSetupMs, state.launched)
       context.abortSignal?.throwIfAborted()
-      isolated = await within(
-        coldLaunchAndPageSetupMs,
-        browser.newContext({
-          viewport: { width: args.width ?? 1440, height: args.height ?? 900 },
-          colorScheme: args.theme,
-        }),
-      )
+      const opening = browser.newContext({
+        viewport: { width: args.width ?? 1440, height: args.height ?? 900 },
+        colorScheme: args.theme,
+      })
+      try {
+        isolated = await within(coldLaunchAndPageSetupMs, opening)
+      } catch (error) {
+        inProcess(
+          'a late context belongs to the browser this process launched',
+          opening.then(closeContextOrRelaunchBrowser, meansNone),
+        )
+        throw error
+      }
       context.abortSignal?.addEventListener('abort', abort, { once: true })
       page = await within(coldLaunchAndPageSetupMs, isolated.newPage())
       deadline = Date.now() + totalMs
