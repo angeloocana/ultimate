@@ -204,6 +204,30 @@ it('summarizes the set-aside path when asked, once, and lists files alone when t
   expect(textOf(last.model?.[0]?.content)).not.toContain('Summary of the set-aside path')
 })
 
+it('keeps the clipped set-aside path in the rewind summary prompt well-formed', async () => {
+  const f = await fixture()
+  await f.ask('one')
+  const at = await f.answer('one')
+  const tail = 'a'.repeat(59_999)
+  await f.server.harness.commit(
+    (tx) =>
+      tx.appendEntry(f.conversation.id, {
+        kind: 'pi.user',
+        model: [{ role: 'user', content: '😀' + tail, timestamp: 1 }],
+      }),
+    context,
+  )
+  const { status, data } = await f.call('rewind', {
+    conversation: f.conversation.id,
+    at,
+    summarize: true,
+  })
+  expect([status, data.error]).toEqual([200, undefined])
+  expect(f.summaries).toHaveLength(1)
+  expect(f.summaries[0].isWellFormed()).toBe(true)
+  expect(f.summaries[0].split('\n\n')[1] === tail).toBe(true)
+})
+
 it('finds a dependent behind more than one page of other events', async () => {
   const f = await fixture()
   await f.ask('one')

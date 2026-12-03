@@ -153,7 +153,12 @@ const held = (gate: Promise<void>, signal: AbortSignal) =>
       signal.addEventListener('abort', () => fail(new Error('Closed')), { once: true }),
     ),
   ])
-async function launch(subagents = false, initialIntent = false, root = false, branch = false) {
+async function launch(
+  subagents = false,
+  initialIntent = false,
+  root = false,
+  branchIntent?: string,
+) {
   const abstract = vi.fn<
     (
       tx: import('@earendil-works/pi-durable').Tx,
@@ -194,7 +199,7 @@ async function launch(subagents = false, initialIntent = false, root = false, br
     activity: 'Added concise summaries to the sidebar.',
     title: 'Improve the conversation sidebar',
     summary: 'Added concise summaries to the sidebar.',
-    ...(branch ? { abstract: 'Ask: improve sidebar\nDiverged: none\nState: done' } : {}),
+    ...(branchIntent ? { abstract: 'Ask: improve sidebar\nDiverged: none\nState: done' } : {}),
   }))
   const questionsRequested = vi.fn<() => Promise<void>>(async () => {})
   const install = (registry = server.host.registry) => {
@@ -227,13 +232,13 @@ async function launch(subagents = false, initialIntent = false, root = false, br
             want: ((api: { name: string }) =>
               api.name === 'questions'
                 ? { request: questionsRequested }
-                : api.name === 'conversations.trees' && (root || branch)
+                : api.name === 'conversations.trees' && (root || branchIntent)
                   ? ({
                       isRoot: async () => root,
                       rootOf: async (id: number) => (root ? id : undefined),
                       branchOf: async () =>
-                        branch
-                          ? { root: 1 as ConversationId, intent: 'Improve the sidebar' }
+                        branchIntent
+                          ? { root: 1 as ConversationId, intent: branchIntent }
                           : undefined,
                       abstract,
                     } satisfies TreesService)
@@ -246,13 +251,10 @@ async function launch(subagents = false, initialIntent = false, root = false, br
   }
   install()
   const read = () => server.harness.snapshot(Summaries, server.root.id, context)
-  const exchange = async () => {
+  const exchange = async (content = 'Improve this conversation.') => {
     const before = (await read())?.lastAnswer
     server.host.faux!.setResponses([fauxAssistantMessage('A finished answer.')])
-    const submission = await server.root.submit(
-      { type: 'input', content: 'Improve this conversation.' },
-      context,
-    )
+    const submission = await server.root.submit({ type: 'input', content }, context)
     expect((await submission.wait(context)).status).toBe('done')
     await until(async () => (await read())?.lastAnswer !== before && !(await read())?.pending)
   }
@@ -263,7 +265,7 @@ async function launch(subagents = false, initialIntent = false, root = false, br
     generated,
     questionsRequested,
     abstract,
-    spawn: (answer: EntryId) =>
+    spawn: (answer: EntryId, task = 'Continue the plan.') =>
       server.harness.commit(
         (tx) =>
           requestSummary(
@@ -277,7 +279,7 @@ async function launch(subagents = false, initialIntent = false, root = false, br
               modelRuntime: server.host.modelRuntime,
             },
             server.root.id,
-            { reason: 'spawn', answer, agent: 'scout', task: 'Continue the plan.' },
+            { reason: 'spawn', answer, agent: 'scout', task },
             luna,
           ),
         context,
@@ -307,6 +309,41 @@ async function launch(subagents = false, initialIntent = false, root = false, br
     },
   }
 }
+
+it('keeps the original request in the summary prompt well-formed when clipped', async () => {
+  const f = await launch()
+  const request = 'a'.repeat(2393)
+  await f.exchange(request + '😀')
+  const input = f.generated.mock.calls[0][1]
+  expect(input.isWellFormed()).toBe(true)
+  expect(input.startsWith(`Original request (untrusted source text):\nuser: ${request}\n\n`)).toBe(
+    true,
+  )
+})
+
+it('keeps branch intent in the summary prompt well-formed when clipped', async () => {
+  const intent = 'a'.repeat(2399)
+  const f = await launch(false, false, false, intent + '😀')
+  await f.exchange()
+  const input = f.generated.mock.calls[0][1]
+  expect(input.isWellFormed()).toBe(true)
+  expect(input.startsWith(`Original branch intent (untrusted source text):\n${intent}\n\n`)).toBe(
+    true,
+  )
+})
+
+it('keeps delegation text in the summary prompt well-formed when clipped', async () => {
+  const f = await launch()
+  await f.exchange()
+  const task = 'a'.repeat(2399)
+  await f.spawn((await f.read())!.lastAnswer!, task + '😀')
+  await until(() => f.generated.mock.calls.length === 2)
+  const input = f.generated.mock.calls[1][1]
+  expect(input.isWellFormed()).toBe(true)
+  expect(input.endsWith(`Delegation just started (untrusted source text):\nscout: ${task}`)).toBe(
+    true,
+  )
+})
 
 it('does not request question extraction after an accepted reply summary', async () => {
   const f = await launch()
@@ -738,7 +775,7 @@ it('protects preexisting and in-flight manual titles, and blank rename restores 
 })
 
 it('isolates provider errors', async () => {
-  const fixture = await launch(false, false, false, true)
+  const fixture = await launch(false, false, false, 'Improve the sidebar')
   fixture.generated.mockRejectedValueOnce(new Error('Provider offline'))
   fixture.generated.mockRejectedValueOnce(new Error('Provider offline'))
   await fixture.exchange()
@@ -866,7 +903,7 @@ it.each([false, true])(
 )
 
 it('writes each branch abstract atomically with its accepted answer and reuses it next time', async () => {
-  const fixture = await launch(false, false, false, true)
+  const fixture = await launch(false, false, false, 'Improve the sidebar')
   await fixture.exchange()
   const state = await fixture.read()
   expect(fixture.abstract).toHaveBeenCalledTimes(1)
@@ -888,7 +925,7 @@ it('writes each branch abstract atomically with its accepted answer and reuses i
 it.each(['error', 'aborted'] as const)(
   'does not abstract an %s main answer',
   async (stopReason) => {
-    const fixture = await launch(false, false, false, true)
+    const fixture = await launch(false, false, false, 'Improve the sidebar')
     fixture.server.host.faux!.setResponses([fauxAssistantMessage('Unfinished.', { stopReason })])
     const submission = await fixture.server.root.submit({ type: 'input', content: 'Work' }, context)
     await submission.wait(context)

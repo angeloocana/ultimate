@@ -626,7 +626,7 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
             storedRequestSurvivingCompaction === undefined
               ? await exchangeUser(tx, runtime.conversationId)
               : await tx.entry(storedRequestSurvivingCompaction)
-          const requestText = transcriptText(original?.model ?? []).slice(0, 2400)
+          const requestText = sliceWhole(transcriptText(original?.model ?? []), 2400)
           return {
             status: 'running',
             checkpoint: {
@@ -637,14 +637,14 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
               ...(branch && task.input.generation ? { abstract: true } : {}),
               input:
                 (branch
-                  ? `Original branch intent (untrusted source text):\n${branch.intent?.slice(0, 2400) ?? 'Not recorded'}\n\nPrevious abstract:\n${state.abstract ?? 'None'}\n\n`
+                  ? `Original branch intent (untrusted source text):\n${sliceWhole(branch.intent ?? 'Not recorded', 2400)}\n\nPrevious abstract:\n${state.abstract ?? 'None'}\n\n`
                   : '') +
                 (requestText
                   ? `${task.input.steer ? 'New instructions' : 'Original request'} (untrusted source text):\n${requestText}\n\n`
                   : '') +
                 summaryInput(exchangeMessages(view), state.summary, state.feature) +
                 (task.input.spawn
-                  ? `\n\nDelegation just started (untrusted source text):\n${task.input.spawn.agent}: ${task.input.spawn.task.slice(0, 2400)}`
+                  ? `\n\nDelegation just started (untrusted source text):\n${task.input.spawn.agent}: ${sliceWhole(task.input.spawn.task, 2400)}`
                   : ''),
             },
           }
