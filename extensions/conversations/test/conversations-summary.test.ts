@@ -1113,6 +1113,11 @@ it('keeps the start and end of a long reply and marks what it left out', () => {
   expect(input.endsWith('Residual risks: none.')).toBe(true)
 })
 
+it('does not split emoji at either end of an omitted span in a long message', () => {
+  const input = summaryInput([userMessage('a' + '😀'.repeat(1500) + 'b')])
+  expect(input.isWellFormed()).toBe(true)
+})
+
 it('asks a root for the feature its whole tree builds', async () => {
   const branch = await launch()
   await branch.exchange()

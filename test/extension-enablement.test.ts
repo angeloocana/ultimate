@@ -1,8 +1,8 @@
-import { removeTemp } from './helpers.ts'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import { attach, fauxServer, notices, sourceCopy, temp, until } from './helpers.ts'
+import { attach, fauxServer, notices, removeTemp, temp, until } from './helpers.ts'
+import { linkServerSource } from './server-source.ts'
 import { context } from '../server/harness.ts'
 import { compareExtensions, discoverExtensions } from '../lib/discovery.ts'
 import { defaultOff } from '../shared/extension-api.ts'
@@ -11,7 +11,10 @@ import { createRegistry, toolRenderers } from '../web/src/sdk/registry.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  const builtins = (await readdir('extensions', { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+  ultimateRoot = await linkServerSource(await temp(), builtins, { watch: true })
 })
 
 const homes: string[] = []

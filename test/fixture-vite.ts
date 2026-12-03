@@ -118,7 +118,10 @@ export function fixtureConfig(
   }
 }
 
-/** The Vite config of a `linkServerSource` tree: no watcher, with content-verified SSR transform reuse across boots. */
-export function serverSourceConfig(): UserConfig {
-  return { server: { watch: null }, plugins: [ssrTransformCache()] }
+/** The Vite config of a `linkServerSource` tree: reuse SSR transforms and watch only when a test needs live edits. */
+export function serverSourceConfig(watch = false): UserConfig {
+  return {
+    server: { watch: watch ? { followSymlinks: false } : null },
+    plugins: [ssrTransformCache()],
+  }
 }

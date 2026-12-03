@@ -1,10 +1,14 @@
-import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import type { ConversationRecord, EntryRecord } from '@earendil-works/pi-durable'
 import { actions } from '../server.ts'
-import { compactEntry, concludedWithOwners } from '../chapters.ts'
+import { compactEntry, concludedWithOwners, searchHit } from '../chapters.ts'
 import { chapterFiles, FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
 import { parseConversationId, parseEntryId } from '../../../lib/ids.shared.ts'
 import type { ActionContext } from '../../../server/actions.ts'
@@ -179,6 +183,32 @@ it('does not split emoji in the head or exit-status tail of a compacted tool res
     ],
   }
   expect(compactEntry(entry).text).toBe(`${head}\n…\n${tail}`)
+})
+
+it('does not split emoji at either edge of a search excerpt', () => {
+  const match = `${'a'.repeat(79)}needle${'b'.repeat(119)}`
+  const hit = searchHit(
+    {
+      id: parseEntryId(1),
+      conversationId: parseConversationId(1),
+      kind: 'chapter.note',
+      data: { text: `😀${match}😀` },
+    },
+    'needle',
+    {},
+  )
+  expect(hit).toHaveProperty('excerpt', `…${match}…`)
+})
+
+it('does not split emoji in a compacted tool argument preview', () => {
+  const prefix = 'a'.repeat(193)
+  const entry: EntryRecord = {
+    id: parseEntryId(1),
+    conversationId: parseConversationId(1),
+    kind: 'pi.assistant',
+    model: [fauxAssistantMessage([fauxToolCall('bash', { x: `${prefix}😀` })])],
+  }
+  expect(compactEntry(entry).tools).toEqual([{ name: 'bash', args: `{"x":"${prefix}…` }])
 })
 
 it('lists subagents of a concluded coordinator as concluded, down the whole owner chain', () => {

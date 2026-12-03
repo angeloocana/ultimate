@@ -147,7 +147,7 @@ export async function accountResponse(
 function keepStartAndConclusion(text: string, size = 2400) {
   if (text.length <= size) return text
   const conclusionChars = Math.floor(size / 3)
-  return `${text.slice(0, size - conclusionChars)}\n[… ${text.length - size} characters omitted for length …]\n${text.slice(-conclusionChars)}`
+  return `${sliceWhole(text, size - conclusionChars)}\n[… ${text.length - size} characters omitted for length …]\n${sliceWholeEnd(text, conclusionChars)}`
 }
 
 function transcriptText(messages: readonly Message[]) {

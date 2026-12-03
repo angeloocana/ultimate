@@ -8,10 +8,17 @@ import {
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux'
 import { num, obj } from '@earendil-works/pi-schema'
-import { defineDoc, defineExtension, defineTool, hook, ToolTask } from '@earendil-works/pi-durable'
+import {
+  defineDoc,
+  defineExtension,
+  defineTool,
+  hook,
+  ProviderDoc,
+  ToolTask,
+} from '@earendil-works/pi-durable'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
   copyApis,
   eventHost,
@@ -28,6 +35,8 @@ import { FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
 import { SummaryDoc, withDefaultTimeout } from '../server.ts'
 import { CodemodeStoreDoc } from '@earendil-works/pi-durable/codemode'
 import { Summarized } from '../refs.ts'
+import { SUMMARY_SYSTEM } from '../summary.ts'
+import { setAutomaticSummaries } from '../../conversations/summary.ts'
 import planExtension from '../../plan/server.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import type { CallTree } from '../../../server/trace.ts'
@@ -981,6 +990,42 @@ it('sends a failed script to the summary model as a fixed label, never its print
   expect(inputs).toHaveLength(1)
   expect(inputs[0]).toContain('Script failed')
   expect(inputs[0]).not.toContain('secret line')
+})
+
+it('uses the conversation side session when summarizing a multi-call script with an affinity provider', async () => {
+  const { server, options } = await fixture('conversations')
+  await server.harness.commit((tx) => setAutomaticSummaries(tx, server.root.id, false), context)
+  const summary = fauxProvider({ provider: 'summary-test', models: [{ id: 'routed' }] })
+  Object.assign(summary.getModel(), { compat: { sendSessionAffinityHeaders: true } })
+  const sessions: (string | undefined)[] = []
+  summary.setResponses([
+    (transcript, request) => {
+      const system = transcript.messages[0]
+      if (system?.role === 'system' && system.content === SUMMARY_SYSTEM)
+        sessions.push(request?.sessionId)
+      return fauxAssistantMessage('{"line":"Read the scratch file twice"}')
+    },
+  ])
+  const runtime = server.host.modelRuntime
+  runtime.registerNativeProvider(summary.provider)
+  vi.spyOn(runtime, 'getAvailableSnapshot').mockReturnValue([summary.getModel()])
+  await writeFile(
+    join(options.userHome, '.ultimate/settings.json'),
+    JSON.stringify({ summaryModel: 'summary-test/routed' }),
+  )
+
+  const read = `await tools.read({path:${JSON.stringify(join(server.host.home, 'scratch.txt'))}});`
+  const result = await run(server, read + read)
+  expect(result.data.isError).not.toBe(true)
+  const tasks = await server.harness.commit(
+    (tx) => tx.scanTasks({ conversationId: server.root.id, kind: 'codemode.summary' }, 2),
+    context,
+  )
+  expect(tasks.items).toHaveLength(1)
+  await server.harness.waitForTask(tasks.items[0].id, context)
+  const provider = await server.harness.snapshot(ProviderDoc, server.root.id, context)
+  expect(provider?.sessionId).toBeTruthy()
+  expect(sessions).toEqual([`${provider!.sessionId}:side`])
 })
 
 it('gives a script without timeout_ms a 60 s deadline, which stops a spinning script', async () => {
