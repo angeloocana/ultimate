@@ -7,26 +7,30 @@ import { FallbackEntry } from './entries.shared.ts'
 import type { Fallback } from './refs.ts'
 import { dialogs, openLogin, openPicker } from './state.web.ts'
 
-const switchedTo: Record<Exclude<Fallback['reason'], 'none'>, string> = {
+type Stored = Omit<Fallback, 'reason'> & { reason: string; gone?: true }
+
+const switchedTo: Record<string, string | undefined> = {
   same: 'the same model through another login',
   pin: 'the model its agent definition pins',
   default: 'the default model',
 }
 
-const providerOf = (data: Fallback) => data.from.split('/')[0]
+const providerOf = (data: Stored) => data.from.split('/')[0]
 
-function explanation(data: Fallback) {
+function explanation(data: Stored) {
   const provider = providerOf(data)
-  const { reason } = data
-  return reason !== 'none'
-    ? `${provider} has no login here, so this conversation now runs on ${switchedTo[reason]}.`
-    : `${provider} has no login here, and no subscription login can take over, so this conversation keeps its model and its requests fail until you log in to ${provider}.`
+  if (data.gone)
+    return `${data.from} no longer exists on ${provider}, so this conversation now runs on ${data.to ?? 'another model'}.`
+  if (data.reason === 'none')
+    return `${provider} has no login here, and no subscription login can take over, so this conversation keeps its model and its requests fail until you log in to ${provider}.`
+  return `${provider} has no login here, so this conversation now runs on ${(Object.hasOwn(switchedTo, data.reason) && switchedTo[data.reason]) || (data.to ?? 'another model')}.`
 }
 
 export function FellBack(props: SolidEntryProps) {
   const [, setPicker] = useDialog(dialogs.picker)
   const [, setLogin] = useDialog(dialogs.login)
-  const fallback = () => (FallbackEntry.is(props.entry) ? props.entry.data : undefined)
+  const fallback = (): Stored | undefined =>
+    FallbackEntry.is(props.entry) ? props.entry.data : undefined
   const transcript = useTranscript()
   const suffix = createMemo(() =>
     transcript().some((entry) => entry.id !== props.entry.id && FallbackEntry.is(entry))
@@ -71,23 +75,26 @@ export function FellBack(props: SolidEntryProps) {
                 variant={null}
               >
                 Pick another
-              </Button>{' '}
-              or{' '}
-              <Button
-                aria-label={`Log in to ${providerOf(data())}${suffix()}`}
-                class="inline text-[13px] font-normal text-foreground hover:underline"
-                onClick={() =>
-                  openLogin({
-                    conversationId: props.entry.conversationId,
-                    close: () => setPicker(false),
-                    open: () => setLogin(true),
-                  })
-                }
-                size={null}
-                variant={null}
-              >
-                log in
               </Button>
+              <Show when={!data().gone}>
+                {' '}
+                or{' '}
+                <Button
+                  aria-label={`Log in to ${providerOf(data())}${suffix()}`}
+                  class="inline text-[13px] font-normal text-foreground hover:underline"
+                  onClick={() =>
+                    openLogin({
+                      conversationId: props.entry.conversationId,
+                      close: () => setPicker(false),
+                      open: () => setLogin(true),
+                    })
+                  }
+                  size={null}
+                  variant={null}
+                >
+                  log in
+                </Button>
+              </Show>
               .
             </p>
           </div>

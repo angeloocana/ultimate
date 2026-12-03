@@ -8,6 +8,8 @@ import { temp } from './helpers.ts'
 it.each([
   ['git@github.com:o/r.git', 'github.com/o/r'],
   ['ssh://git@github.com/o/r', 'github.com/o/r'],
+  ['ssh://git@ssh.github.com:443/o/r.git', 'github.com/o/r'],
+  ['ssh://git@github.com:22/o/r.git', 'github.com/o/r'],
   ['https://user:tok@github.com/o/r.git', 'github.com/o/r'],
   ['https://github.com/O/R/', 'github.com/o/r'],
   ['https://github.com/HazAT/poe2-rust.git/', 'github.com/hazat/poe2-rust'],

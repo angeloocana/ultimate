@@ -6,7 +6,7 @@ const allowProcessExitWhenUnref = (handle: Handle, unref: boolean | undefined) =
   return handle
 }
 
-const MAX_TIMER_MS = 2 ** 31 - 1
+export const MAX_TIMER_MS = 2 ** 31 - 1
 const fits = (ms: number) => {
   if (ms > MAX_TIMER_MS)
     throw new RangeError(

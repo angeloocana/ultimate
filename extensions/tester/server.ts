@@ -22,7 +22,7 @@ import { formatAgo, formatDuration } from '../../lib/format.shared.ts'
 import { logTail } from '../../lib/log-tail.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
-import { debounce } from '../../lib/timers.shared.ts'
+import { debounce, MAX_TIMER_MS } from '../../lib/timers.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { ConversationsApi } from '../conversations/api.ts'
@@ -181,6 +181,17 @@ export default function tester(
     return false
   }
 
+  async function idleTimeoutMs() {
+    const seconds = ((await host.projectSettings()).tester as { idleTimeout?: unknown } | undefined)
+      ?.idleTimeout
+    if (seconds === undefined) return defaultIdleTimeoutSeconds * 1000
+    if (typeof seconds !== 'number' || !(seconds > 0) || seconds * 1000 > MAX_TIMER_MS)
+      throw new Error(
+        `tester.idleTimeout in .ultimate/settings.json is ${JSON.stringify(seconds)}: it must be a number of seconds above 0 and at most ${Math.floor(MAX_TIMER_MS / 1000)}; leave it out for the default of ${defaultIdleTimeoutSeconds}.`,
+      )
+    return seconds * 1000
+  }
+
   const logOf = (run: string) => join(directory, `${run}.log`)
 
   async function runTests(
@@ -329,15 +340,12 @@ export default function tester(
       },
       run: async (task, runtime, context) => {
         const { input } = task
-        const idleTimeout = (
-          (await host.projectSettings()).tester as { idleTimeout?: unknown } | undefined
-        )?.idleTimeout
         const { notes: ran, ...measured } = await runTests(
           String(runtime.taskId),
           input.command,
           input.cwd,
           runtime.signal,
-          (typeof idleTimeout === 'number' ? idleTimeout : defaultIdleTimeoutSeconds) * 1000,
+          await idleTimeoutMs(),
         )
         const result: Result = { ...measured, ms: Date.now() - task.startedAt! }
         const after =
@@ -447,6 +455,7 @@ export default function tester(
         )
       if (!asked.alone) throw new Error(notAlone)
       if (!api.env) throw new Error('No execution environment is configured')
+      await idleTimeoutMs()
       const { cwd } = api.env
       const { tree, commit, prefix } = await snapshot(cwd).catch((error: unknown) => {
         throw new Error(
