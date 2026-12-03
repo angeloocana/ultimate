@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { extensionFolders, heavy, wholeSuites } from '../scripts/test.ts'
+import { extensionFolders, heavy, selectByPath, wholeSuites } from '../scripts/test.ts'
 
 // An edit to extensions/models/server.ts selected 199 of 337 fast tests and ran them without the lock.
 it('locks a selection of a quarter of the suite or more', () => {
@@ -33,4 +33,10 @@ it('selects every extension that depends on a changed one, however indirectly', 
 
 it('treats a deleted project extension folder as empty', () => {
   expect(extensionFolders(['.ultimate/extensions/gone/server.ts'], '/nonexistent')).toEqual([])
+})
+
+// 060cd56 (2 Dec): a core-tier change missed browser tests that launch through launchTestBrowser, not playwright-core.
+it('selects browser tests that launch through launchTestBrowser for a core-tier change', async () => {
+  const selected = await selectByPath(process.cwd(), ['extensions/agent/web.solid.tsx'])
+  expect(selected).toContain('test/e2e/image-resize.test.ts')
 })

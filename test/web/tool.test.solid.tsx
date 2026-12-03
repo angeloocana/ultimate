@@ -62,3 +62,23 @@ it('opens tool output by the visible header label without activating the separat
     expect.objectContaining({ key: 'open', value: true, source: 'agent' }),
   )
 })
+
+// ca295f0: the state description replaced a caller's aria-describedby instead of joining it.
+it("keeps a caller's aria-describedby beside an error header's state description", () => {
+  const container = renderSolid(() => (
+    <Tool>
+      <ToolHeader
+        aria-describedby="caller-note"
+        aria-label="Read report"
+        name="Read"
+        state="error"
+      />
+    </Tool>
+  ))
+  const ids = container
+    .querySelector('[data-slot="collapsible-trigger"]')!
+    .getAttribute('aria-describedby')!
+    .split(' ')
+  expect(ids[0]).toBe('caller-note')
+  expect(ids).toHaveLength(2)
+})

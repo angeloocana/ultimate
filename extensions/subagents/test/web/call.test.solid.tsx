@@ -79,3 +79,15 @@ it('calls a wait recorded without an outcome done, not answered', async () => {
   expect(body).toContain('Result')
   expect(body).toContain('ended its turn without an answer')
 })
+
+// ca295f0: the acknowledgement pattern matched a prefix, so a receipt whose next words ran on lost them.
+it('strips only a whole acknowledgement line from a receipt', async () => {
+  const call = subagentCall({
+    args: { agent: 'scout', task: 'Count the files', background: true },
+    output:
+      'Started subagent 34. Its report wakes you when it answers; no need to call notify. Queued behind #12.',
+    details: { conversationId: 34 as ConversationId, background: true },
+  })
+  const container = renderSolid(() => <SubagentCall call={call} core={null} />)
+  expect(await open(container)).toContain('no need to call notify. Queued behind #12.')
+})

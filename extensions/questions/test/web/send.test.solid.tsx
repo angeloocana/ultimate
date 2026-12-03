@@ -101,3 +101,19 @@ it('drops the release click after a hold sent, and sends on the next click', asy
   send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
   expect(onSend).toHaveBeenCalledOnce()
 })
+
+// d110ac6: the Undo icon rendered only in the undo phase, so Send grew by its width and overflowed narrow cards.
+it('reserves the Undo icon while answering, so Send keeps its width when it turns into Undo', () => {
+  const view = renderSolid(() => (
+    <SendButton
+      messageId={1}
+      phase="answering"
+      disabled={false}
+      label="Send"
+      onSend={() => {}}
+      onSendNow={() => {}}
+      onUndo={() => {}}
+    />
+  ))
+  expect(view.querySelector('[aria-hidden="true"] svg')).not.toBeNull()
+})
