@@ -64,6 +64,27 @@ it('records a failing test on the last line without a newline', async () => {
   expect(await runResult(home)).toMatchObject({ failed: ['FAIL last.test.ts'] })
 })
 
+it('keeps the FAIL prefix of a long test name split across output chunks', async () => {
+  const home = await temp('ultimate-tester-')
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onOutput }) => {
+    onOutput('FAIL ' + 'a'.repeat(1100))
+    onOutput('.test.ts\n')
+    return { code: 1, outOfMemory: false }
+  })
+  expect(await runResult(home)).toMatchObject({ failed: ['FAIL ' + 'a'.repeat(295)] })
+})
+
+it('keeps whole emoji at the failure label and output tail limits', async () => {
+  const home = await temp('ultimate-tester-')
+  const prefix = 'FAIL ' + 'a'.repeat(294)
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onOutput }) => {
+    onOutput(`${prefix}😀\n`)
+    onOutput('😀'.repeat(2000) + 'a')
+    return { code: 1, outOfMemory: false }
+  })
+  expect(await runResult(home)).toMatchObject({ failed: [prefix], tail: '😀'.repeat(1999) + 'a' })
+})
+
 it('keeps test failures but not the node --test summary heading', async () => {
   const home = await temp('ultimate-tester-')
   vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onOutput }) => {

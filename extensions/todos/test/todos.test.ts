@@ -125,6 +125,23 @@ it('ticks and reopens a to-do, keeping only the newest done ones', async () => {
   await expect(mark(tx, 999, true)).rejects.toThrow('No to-do 999')
 })
 
+it('retains the newly completed to-do when the full history has the same timestamp', async () => {
+  const { tx } = fakeTx()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(12345)
+  try {
+    for (let i = 0; i < DONE_LIMIT; i++) {
+      const { id } = await add(tx, { text: `t${i}`, owner: 'ultimate' })
+      await mark(tx, id, true)
+    }
+    const { id } = await add(tx, { text: 'Just completed', owner: 'ultimate' })
+    const done = await mark(tx, id, true)
+    expect(await list(tx)).toHaveLength(DONE_LIMIT)
+    expect(await list(tx)).toContainEqual(done)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
 it('updates an open to-do in place, refusing unknown ids, bad text and done ones', async () => {
   const { tx } = fakeTx()
   const added = await add(tx, { text: 'Log in at the old address', owner: 'ultimate' })

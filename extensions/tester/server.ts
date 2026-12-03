@@ -18,7 +18,7 @@ import type { ConversationId, TaskId, Tx } from '@earendil-works/pi-durable'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { implementAction } from '../../lib/actions.ts'
 import { exec } from '../../lib/exec.ts'
-import { formatAgo, formatDuration } from '../../lib/format.shared.ts'
+import { formatAgo, formatDuration, sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
 import { logTail } from '../../lib/log-tail.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
@@ -54,6 +54,7 @@ type Joined = {
 const recentPasses = 100
 const recentOverrides = 200
 const defaultIdleTimeoutSeconds = 600
+const partialLineLimit = 1000
 const failureLine = /^\s*(FAIL|×|✗|✖)\s(?!failing tests:)/
 
 const Runs = defineDoc<{ runs: Record<string, Joined> }>({
@@ -210,10 +211,11 @@ export default function tester(
     }
     let tail = ''
     let partial = ''
+    let partialFull = false
     const failed = new Set<string>()
     const recordFailure = (line: string) => {
       const plain = stripVTControlCharacters(line).trim()
-      if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
+      if (failureLine.test(plain)) failed.add(sliceWhole(plain, 300))
     }
     let exitCode = 1
     const again = existsSync(log)
@@ -227,9 +229,12 @@ export default function tester(
       const onOutput = (text: string) => {
         silent()
         if (!logFailed) out.write(text)
-        tail = (tail + text).slice(-8000)
-        const lines = (partial + text).split('\n')
-        partial = lines.pop()!.slice(-1000)
+        tail = sliceWholeEnd(tail + text, 8000)
+        const lines = text.split('\n')
+        lines[0] = partialFull ? partial : partial + lines[0]
+        const last = lines.pop()!
+        partialFull = (partialFull && !lines.length) || last.length >= partialLineLimit
+        partial = sliceWhole(last, partialLineLimit)
         for (const line of lines) recordFailure(line)
       }
       silent()
@@ -258,7 +263,7 @@ export default function tester(
     const stalled = idle.signal.aborted
       ? `Stopped: no output for ${formatDuration(idleMs)}. A suite that is quiet longer sets tester.idleTimeout (seconds) in .ultimate/settings.json.`
       : undefined
-    const lastLines = tail.trimEnd().split('\n').slice(-20).join('\n').slice(-4000)
+    const lastLines = sliceWholeEnd(tail.trimEnd().split('\n').slice(-20).join('\n'), 4000)
     return {
       run,
       command,

@@ -29,7 +29,7 @@ const READS: Record<string, (args: unknown[]) => string> = {
   'ultimate.traceTree': () => 'Read a call trace tree',
   'ultimate.conversations': () => 'Listed the conversations',
   'ultimate.entries': ([id]) => `Read the history of #${str(id)}`,
-  'ultimate.search': ([text]) => `Searched history for “${str(text).slice(0, 40)}”`,
+  'ultimate.search': ([text]) => `Searched history for “${sliceWhole(str(text), 40)}”`,
   'ultimate.taskGraph': () => 'Looked up the task graph',
   'ultimate.models': () => 'Listed the models',
   'ultimate.agents': () => 'Listed the agent definitions',

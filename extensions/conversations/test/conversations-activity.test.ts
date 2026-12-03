@@ -4,7 +4,45 @@ import { createRegistry, Harness, MemoryStorage, UsageDoc } from '@earendil-work
 import { expect, it } from 'vitest'
 import type { ActionContext } from '../../../server/actions.ts'
 import { context } from '../../../server/harness.ts'
+import { Metadata } from '../../../server/metadata.ts'
+import { openers } from '../../../test/helpers.ts'
+import { activityBehavior } from '../activity.ts'
 import { actions } from '../server.ts'
+
+it('projects a provisional title without half of the final emoji', async () => {
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models: createModels(), registry: createRegistry() },
+    context,
+  )
+  const running = openers()
+  activityBehavior({
+    harness: () => harness,
+    metadata: Metadata,
+    onOpen: running.onOpen,
+    resource: (_key, make) => make(),
+    notice: (message) => {
+      throw new Error(message)
+    },
+  })
+  try {
+    const root = await harness.root(context)
+    const prefix = 'a'.repeat(159)
+    await harness.commit(
+      (tx) =>
+        tx.appendEntry(root.id, {
+          kind: 'pi.user',
+          model: [{ role: 'user', content: prefix + '😀', timestamp: 10 }],
+        }),
+      context,
+    )
+    await running.open()
+    expect((await harness.snapshot(Metadata, root.id, context))?.inputTitle).toBe(prefix)
+  } finally {
+    await running.close()
+    await harness.close(context)
+  }
+})
 
 it('reports own activity and spend for a conversation and its fork, including new entries', async () => {
   const harness = await Harness.open(

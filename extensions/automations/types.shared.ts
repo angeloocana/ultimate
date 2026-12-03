@@ -122,9 +122,10 @@ const MAX_LOG_BYTES = 256 * 1024
 export function trimLog(text: string): string {
   const boundedLines = text.split('\n').slice(-MAX_LOG_LINES_WITH_TRAILING_EMPTY).join('\n')
   const bytes = Buffer.from(boundedLines)
-  return bytes.length > MAX_LOG_BYTES
-    ? bytes.subarray(-MAX_LOG_BYTES).toString('utf8')
-    : boundedLines
+  if (bytes.length <= MAX_LOG_BYTES) return boundedLines
+  let start = bytes.length - MAX_LOG_BYTES
+  while ((bytes[start] & 0xc0) === 0x80) start++
+  return bytes.toString('utf8', start)
 }
 
 export const RUN_TASK = 'ultimate.automation-run'
