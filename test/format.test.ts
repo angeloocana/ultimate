@@ -47,3 +47,8 @@ it('says durations in their two largest units, dropping a zero second unit', () 
 it('measures UTF-8 byte lengths across ASCII and multibyte text', () => {
   expect(['', 'abc', 'café', '🚀'].map(utf8ByteLength)).toEqual([0, 3, 5, 4])
 })
+
+// 1a359bc: formatDuration(NaN) fell through to the unit lookup and threw.
+it('says a NaN duration as text instead of throwing', () => {
+  expect(() => formatDuration(Number.NaN)).not.toThrow()
+})
