@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import {
@@ -7,6 +7,7 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
+import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { context } from '../server/harness.ts'
@@ -16,21 +17,31 @@ import { Branch, Roots } from '../extensions/lineage/api.ts'
 import { rootOf } from '../extensions/lineage/server.ts'
 import { Standing } from '../extensions/subagents/api.ts'
 import { parseDefinition } from '../lib/agents.ts'
-import { fauxServer, seedTally, sourceCopy, temp, removeTemp, until, post } from './helpers.ts'
+import { fauxServer, seedTally, temp, removeTemp, until, post } from './helpers.ts'
 import { linkServerSource } from './server-source.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
 const homes: string[] = []
+let builtins: string[]
 let sharedSource: string
 beforeAll(async () => {
-  sharedSource = await linkServerSource(
-    await temp(),
-    (await readdir('extensions', { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name),
-  )
+  builtins = (await readdir('extensions', { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+  sharedSource = await linkServerSource(await temp(), builtins)
 })
+/** A linked source whose agents and docs are copies a test may edit. */
+async function editableSource(home: string) {
+  const root = join(home, 'source')
+  await mkdir(root)
+  await linkServerSource(root, builtins)
+  await rm(join(root, 'agents'))
+  await cp(resolve('agents'), join(root, 'agents'), { recursive: true })
+  await cp(resolve('docs'), join(root, 'docs'), { recursive: true })
+  new ProjectTrustStore(join(home, '.ultimate')).set(root, true)
+  return root
+}
 
 // Keep fixture boots sequential and close each test's servers before the next test.
 afterEach(async () => {
@@ -52,13 +63,8 @@ async function fixture({
 }: { editsSource?: boolean; onRequest?: (text: string, home: string) => Promise<void> } = {}) {
   const home = await temp('ultimate-agent-')
   homes.push(home)
-  const projectRoot = editsSource ? await sourceCopy(home) : join(home, 'project')
+  const projectRoot = editsSource ? await editableSource(home) : join(home, 'project')
   const ultimateRoot = editsSource ? projectRoot : sharedSource
-  // The repository's overlays append their own rules; tests write their own.
-  if (editsSource) {
-    await rm(join(projectRoot, '.ultimate/agents/coordinator.md'))
-    await rm(join(projectRoot, '.ultimate/agents/ultimate.md'))
-  }
   await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
   await mkdir(join(home, '.ultimate/agents'), { recursive: true })
   await writeFile(
