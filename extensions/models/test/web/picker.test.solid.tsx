@@ -431,3 +431,63 @@ it('attributes cancellation to the agent even when login returns its flow id aft
     source: 'agent',
   })
 })
+
+it('puts the picker’s family ✓ only on a family whose model the catalog still lists', async () => {
+  const container = renderSolid(() => (
+    <>
+      <ModelControl />
+      <ModelPicker />
+    </>
+  ))
+  const checkedFamilies = () =>
+    [...container.querySelectorAll('[role="option"][id*="-option-family/"] svg.text-brand')].length
+  await sync()
+  server.of()!.send('view', view(1, 'atlas', 'high'))
+  server.of()!.send('doc', { kind: 'models.family', value: { name: 'Review' } })
+  await sync()
+  expect(await act('Model and thinking', 'setOpen', true)).toMatchObject({ ok: true })
+  expect(await act('Pick another model', 'press')).toMatchObject({ ok: true })
+  expect(container.querySelector('[role="option"][id$="-option-family/Review"]')).not.toBeNull()
+  expect(checkedFamilies()).toBe(1)
+  server.of()!.send('view', view(1, 'renamed-away', 'high'))
+  await sync()
+  expect(container.querySelector('[role="option"][id$="-option-family/Review"]')).not.toBeNull()
+  expect(checkedFamilies()).toBe(0)
+})
+
+it('disables the family rows while the → model switch writes, and the switch while a family writes', async () => {
+  const pending = Promise.withResolvers<Response>()
+  const respond = harness.fetch.getMockImplementation()!
+  let hold = true
+  harness.fetch.mockImplementation((url, init) =>
+    hold && typeof url === 'string' && url.endsWith('/configure')
+      ? pending.promise
+      : respond(url, init),
+  )
+  const page = renderSolid(() => <ModelControl />)
+  await sync()
+  server.of()!.send('view', view(1, 'renamed-away', 'high'))
+  server.of()!.send('doc', { kind: 'models.family', value: { name: 'Review' } })
+  await sync()
+  const family = () => page.querySelector<HTMLButtonElement>('[aria-label="Review family"]')!
+  const move = () => page.querySelector<HTMLButtonElement>('[aria-label="Switch to faux/atlas"]')!
+  expect(await act('Switch to faux/atlas', 'press')).toMatchObject({ ok: true })
+  expect(await act('Model and thinking', 'setOpen', true)).toMatchObject({ ok: true })
+  expect(family().disabled).toBe(true)
+  hold = false
+  pending.resolve(Response.json({ error: 'refused' }, { status: 500 }))
+  await sync()
+  expect(family().disabled).toBe(false)
+
+  const second = Promise.withResolvers<Response>()
+  harness.fetch.mockImplementation((url, init) =>
+    typeof url === 'string' && url.endsWith('/configure') ? second.promise : respond(url, init),
+  )
+  family().click()
+  await sync()
+  expect(family().hasAttribute('data-pending')).toBe(true)
+  expect(move().disabled).toBe(true)
+  second.resolve(Response.json({ error: 'refused' }, { status: 500 }))
+  await sync()
+  expect(move().disabled).toBe(false)
+})
