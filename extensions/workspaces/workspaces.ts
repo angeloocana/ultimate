@@ -840,7 +840,18 @@ export function workspaces(host: Host) {
         const commits = (await git(workspace.path, 'log', '--oneline', `${head}..${tip}`))
           .split('\n')
           .filter(Boolean)
-        const files = (await git(workspace.path, 'diff', '--numstat', '--no-renames', head, tip))
+        const files = (
+          await git(
+            workspace.path,
+            '-c',
+            'core.quotePath=false',
+            'diff',
+            '--numstat',
+            '--no-renames',
+            head,
+            tip,
+          )
+        )
           .split('\n')
           .filter(Boolean)
           .map((line) => {
