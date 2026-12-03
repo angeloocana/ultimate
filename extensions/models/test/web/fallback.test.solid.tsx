@@ -32,3 +32,17 @@ it('opens the model picker for the fallback entry’s conversation', async () =>
   expect(store.getState().ui.dialogs[dialogs.picker]).toBe(true)
   expect(pickerTarget.get()).toBe(conversationId)
 })
+
+it('names the model a stored family fallback switched to, with no login offer', () => {
+  const entry = {
+    conversationId: parseConversationId(18),
+    kind: 'models.fallback',
+    data: { from: 'gw/old', to: 'gw/new', reason: 'family', gone: true },
+  } as unknown as EntryRecord
+  const Fallback = models.entries?.['models.fallback'] as Component<SolidEntryProps>
+  const container = renderSolid(() => <Fallback core={null} entry={entry} />)
+  expect(container.textContent).toContain(
+    'gw/old no longer exists on gw, so this conversation now runs on gw/new. Pick another.',
+  )
+  expect(container.textContent).not.toContain('undefined')
+})

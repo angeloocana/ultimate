@@ -56,6 +56,16 @@ it('refuses empty keys and a "shortcuts" that is not an object, writing nothing'
     await expect(actions.set({ id: 'agent.compact', keys }, context)).rejects.toThrow(
       'keys must be modifiers',
     )
+  for (const [keys, key] of [
+    ['mod+kk', 'kk'],
+    ['mod+shift+Enterr', 'Enterr'],
+    ['f25', 'f25'],
+  ])
+    await expect(actions.set({ id: 'agent.compact', keys }, context)).rejects.toThrow(
+      `"${key}" in ${keys} is not a key`,
+    )
+  for (const keys of ['mod+Enter', 'shift+f12', 'alt+pagedown', 'mod+/'])
+    await expect(actions.set({ id: 'agent.compact', keys }, context)).resolves.toBeDefined()
   const typo = await home({
     shortcuts: { 'ultimate.palette': 'mod+p', 'agent.compact': 'mod+shfit+k' },
   })

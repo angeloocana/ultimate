@@ -26,9 +26,9 @@ vi.mock('../../../lib/process-group.ts', async (original) => ({
   runGroup: vi.fn<typeof runGroup>(),
 }))
 
-async function runResult(home: string) {
+async function runResult(home: string, settings: Record<string, unknown> = {}) {
   const extension = tester(
-    createTestExtensionHost({ home, onOpen: () => {}, projectSettings: async () => ({}) }),
+    createTestExtensionHost({ home, onOpen: () => {}, projectSettings: async () => settings }),
   )
   const run = extension.tasks![0].definition.phases.run as (
     task: unknown,
@@ -99,6 +99,16 @@ it('reports a failed run when it cannot create the log directory', async () => {
     status: 'failed',
     note: expect.stringContaining(`Writing the log ${join(home, 'tester', '42.log')} failed:`),
   })
+})
+
+it('refuses a tester.idleTimeout that would stop every run at once', async () => {
+  const home = await temp('ultimate-tester-')
+  const calls = vi.mocked(runGroup).mock.calls.length
+  for (const idleTimeout of [0, -5, 3000000, '600'])
+    await expect(runResult(home, { tester: { idleTimeout } })).rejects.toThrow(
+      'it must be a number of seconds above 0 and at most 2147483',
+    )
+  expect(vi.mocked(runGroup).mock.calls.length).toBe(calls)
 })
 
 it('matches test runners wherever they run in a command, alone only as one plain command', () => {
