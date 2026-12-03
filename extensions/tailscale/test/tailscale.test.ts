@@ -367,7 +367,7 @@ it('admits the owner once status reports the login it lacked at start', async ()
     owner: 'owner@example.com',
   })
 })
-it("gives sender the display names status lists, and stops when it closes", async () => {
+it('gives sender the display names status lists, and stops when it closes', async () => {
   const f = await fixture({
     node: {
       ...node,
