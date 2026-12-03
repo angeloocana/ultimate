@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import { afterEach, expect, it } from 'vitest'
 import { maxImageBytes } from '../../shared/protocol.ts'
-import { prebuiltServer, temp, until } from '../helpers.ts'
+import { post, prebuiltServer, temp, until } from '../helpers.ts'
 import { launchTestBrowser } from './browser.ts'
 
 const cleanup: (() => Promise<void>)[] = []
@@ -32,12 +32,16 @@ it('resizes a pasted image over the limit and sends it', async () => {
   const { browser, close } = await launchTestBrowser()
   cleanup.push(close)
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
-  await page.goto(server.url)
-  const editor = page.locator('#app [data-ui="composer"] textarea')
-  await editor.waitFor()
-  // A 3000×2400 PNG of noise: far over 2 MiB, as a phone photo or 5K screenshot would be. It takes a while to make,
-  // and the composer may render a new editor meanwhile, so the paste goes to the one on the page once it is made.
-  const size = await page.evaluate(async () => {
+  const { data } = await post(server, '/api/extensions/subagents/actions/standing', {
+    args: { name: 'ultimate' },
+  })
+  await page.goto(`${server.url}/?conversation=${data.result}`)
+  const composer = page.locator('#app [data-ui="composer"][data-composer-target="conversation"]')
+  const editor = composer.locator(
+    `textarea[data-conversation="${data.result}"]:enabled:not([readonly])`,
+  )
+  // A 3000×2400 PNG of noise: far over 2 MiB, as a phone photo or 5K screenshot would be.
+  const png = await page.evaluateHandle(async () => {
     const canvas = new OffscreenCanvas(3000, 2400)
     const context = canvas.getContext('2d')!
     const pixels = context.createImageData(3000, 2400)
@@ -46,16 +50,19 @@ it('resizes a pasted image over the limit and sends it', async () => {
       pixels.data.copyWithin(i, ((i * 7) % 65536) & ~3, Math.min(i + 65536, pixels.data.length))
     for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = 255
     context.putImageData(pixels, 0, 0)
-    const blob = await canvas.convertToBlob({ type: 'image/png' })
-    const data = new DataTransfer()
-    data.items.add(new File([blob], 'big.png', { type: 'image/png' }))
-    document
-      .querySelector('#app [data-ui="composer"] textarea')!
-      .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }))
-    return blob.size
+    return canvas.convertToBlob({ type: 'image/png' })
   })
+  // The loading composer is visible but refuses paste until the conversation snapshot arrives.
+  const size = await editor.evaluate((field, blob) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([blob], 'big.png', { type: 'image/png' }))
+    field.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    )
+    return blob.size
+  }, png)
   expect(size).toBeGreaterThan(maxImageBytes)
-  const note = page.locator('[data-ui="composer"] [data-ui="file-chip"][title^="Resized"]')
+  const note = composer.locator('[data-ui="file-chip"][title^="Resized"]')
   await note.waitFor()
   expect(await note.getAttribute('title')).toMatch(/^Resized \d+\.\d MB · 3000×2400 → 2000×1600$/)
   await editor.press('Enter')
