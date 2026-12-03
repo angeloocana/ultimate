@@ -748,6 +748,18 @@ it('isolated restart refuses before landing and accepts a clean running clone at
   expect(JSON.stringify(await f.call(id, 'restart'))).toContain('land your workspace into')
   expect(f.restart).toHaveBeenCalledOnce()
 })
+// Git quotes non-ASCII paths ("server/caf\303\251.ts"), so a landed core change asked for no restart.
+it.concurrent('a landed non-ASCII core path needs a restart', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await mkdir(join(workspace.path, 'server'))
+  await commit(workspace.path, 'server/café.ts')
+  const landed = await f.service.land(id, context)
+  expect(landed.paths).toEqual(['server/café.ts'])
+  expect(landed.needsRestart).toBe(true)
+})
 it.concurrent('starts a worker isolate, commits in the child and lands it through the parent tool', async () => {
   const f = await fixture()
   const result = await f.call(f.opened.root.id, 'subagent', {

@@ -832,7 +832,9 @@ export function createLander(
               )
             const refs = touchedBy(
               staleRefs(path, await projectFiles(path)),
-              lines(await git(path, 'diff', '--name-only', base, 'HEAD')),
+              lines(
+                await git(path, '-c', 'core.quotePath=false', 'diff', '--name-only', base, 'HEAD'),
+              ),
             ).map(formatStaleRef)
             checkedIntegration = await runtime.memo<CheckedIntegration>(
               `prepared:${id}:${attempt}`,
@@ -878,7 +880,17 @@ export function createLander(
             sha: integrated,
             base,
             commits: lines(await git(source, 'log', '--oneline', `${base}..${integrated}`)),
-            paths: lines(await git(source, 'diff', '--name-only', base, integrated)),
+            paths: lines(
+              await git(
+                source,
+                '-c',
+                'core.quotePath=false',
+                'diff',
+                '--name-only',
+                base,
+                integrated,
+              ),
+            ),
             flaky,
             ...(refs?.length ? { refs } : {}),
             ...(weight ? { weight } : {}),

@@ -50,7 +50,7 @@ async function updateFixture(options: {
   }
 
   vi.mocked(exec).mockImplementation(async (_command, args = []) => {
-    const argv = [...args]
+    const argv = args[0] === '-c' ? args.slice(2) : [...args]
     if (argv[0] === 'rev-parse' && argv[1] === '--git-path')
       return { stdout: `${join(root, '.git', argv[2])}\n`, stderr: '' }
     if (argv[0] === 'rev-parse' && argv[1] === 'HEAD')

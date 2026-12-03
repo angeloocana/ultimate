@@ -420,7 +420,9 @@ async function apply(
     throw error
   }
   const files =
-    moved.before === moved.after ? '' : await git('diff', '--name-only', moved.before, moved.after)
+    moved.before === moved.after
+      ? ''
+      : await git('-c', 'core.quotePath=false', 'diff', '--name-only', moved.before, moved.after)
   const layers = layersOf(files.split('\n').filter(Boolean))
   const { install, installError } = await installPackages(host)
   const result = {

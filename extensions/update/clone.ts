@@ -89,7 +89,7 @@ export async function cloneState(
   if (!state.behind) return result
   const range = `HEAD..${state.remote}`
   const log = await git('log', '-5', '--format=%h%x09%s', range)
-  const files = await git('diff', '--name-only', 'HEAD', state.remote)
+  const files = await git('-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD', state.remote)
   return {
     ...result,
     remoteHead: await git('rev-parse', state.remote),
