@@ -506,16 +506,8 @@ it('discovers extension contracts: summaries first, then one api.ts and refs.ts 
 
 // Three projects saw a script's later automation calls get the first call's receipt: nested calls share one task.
 it('applies each automation call in one script to its own arguments', async () => {
-  const home = await temp('ultimate-codemode-automation-')
-  directories.push(home)
-  await mkdir(join(home, 'project'))
-  const server = await createServer({
-    ultimateRoot: resolve('.'),
-    projectRoot: join(home, 'project'),
-    userHome: home,
-    home: join(home, 'state'),
-  })
-  servers.push(server)
+  const { server, options } = await fixture('automations', 'subagents', 'conversations')
+  await cp(resolve('agents'), join(options.ultimateRoot, 'agents'), { recursive: true })
   const result = await run(
     server,
     `const stored = async () => (await tools.action({extension: 'automations', action: 'list'})).filter((item) => item.name === 'Probe');
