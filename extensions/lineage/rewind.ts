@@ -1,3 +1,4 @@
+import { sideSession } from '../../lib/side-session.ts'
 import type { ContextEdit, ConversationId, Cursor, EntryId, Tx } from '@earendil-works/pi-durable'
 import {
   isPositiveSafeInteger,
@@ -372,6 +373,7 @@ export function rewindTask(host: ExtensionHost) {
                   {
                     model,
                     response: await runtime.memo<ResponseReceipt>('summary', ctx),
+                    session: await sideSession(runtime, runtime.conversationId, ctx),
                     save: (received) => runtime.memo('summary', received, ctx),
                   },
                 )

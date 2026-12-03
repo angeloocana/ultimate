@@ -9,7 +9,7 @@ import type { Via } from './refs.ts'
 import { checkQuestions, gist, openQuestion } from './questions.ts'
 import { plural } from '../../lib/format.shared.ts'
 import { isOwed } from '../../lib/message-state.shared.ts'
-import { UserInputEvent } from '../../shared/events.ts'
+import { UserInputEvent, writerOf } from '../../shared/events.ts'
 import type { Device } from '../../shared/events.ts'
 import { resolveImages } from '../../lib/images.ts'
 import type { ImagesRef } from '../../lib/images.ts'
@@ -111,7 +111,9 @@ export async function send(
     throw new Error(
       'message is one-way, so leave out reply: true: send your message and end your turn. A conversation you started answers with its report; any other agent answers, if it does, with a message of its own. A child that needs a decision puts the question in its final answer.',
     )
-  const steer = input.steer ?? (from !== 'user' && (from === primaryId || toOwnSubagent))
+  const steer =
+    input.steer ??
+    (answerId !== undefined || (from !== 'user' && (from === primaryId || toOwnSubagent)))
   const fromLabel = via
     ? `user (settled for them by @ultimate, from what they said in its chat)`
     : await senderName(host, from, ctx)
@@ -177,7 +179,7 @@ export async function send(
       ...(questions ? { questions } : {}),
       ...(report ? { report: true as const } : {}),
       ...(via ? { via } : {}),
-      ...(from === 'user' && !via && device?.login ? { login: device.login } : {}),
+      ...(from === 'user' && !via && device ? writerOf(device) : {}),
     })
     if (to === 'user' && message.reply && typeof from === 'number' && callId !== undefined)
       (await tx.doc(AskedCalls, from)).calls.push(callId)

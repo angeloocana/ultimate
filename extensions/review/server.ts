@@ -218,7 +218,7 @@ export const actions = {
     const cwd = await sourceCheckout(host, conversationOf(input.conversation))
     return { conversation: await recipient(host, input.spec, cwd) }
   }),
-  send: implementAction(SendAction, async (args, { host, device }) => {
+  send: implementAction(SendAction, async (args, { host, device, writer }) => {
     const value = unwrap(args).conversation
     const id = typeof value === 'number' ? parseConversationId(value) : undefined
     if (id === undefined || !Number.isSafeInteger(id) || !known(host, id))
@@ -233,7 +233,7 @@ export const actions = {
         content,
         entry: {
           kind: ReviewCommentsEntry.kind,
-          data: device?.login ? { ...review, login: device.login } : review,
+          data: { ...review, ...writer },
         },
         whenBusy: 'steer',
       },

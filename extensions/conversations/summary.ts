@@ -32,6 +32,7 @@ import { Trees } from './api.ts'
 import { summaryModel } from './summary-model.ts'
 import { isInput } from '../../lib/entries.shared.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
+import { affinity, sideSession } from '../../lib/side-session.ts'
 import type { SummaryModel, SummaryModelHost } from './summary-model.ts'
 import type { SummaryRecord, SummaryStatus, SummaryDiscard } from './types.ts'
 import {
@@ -183,6 +184,7 @@ type SummaryReceipt = {
   response?: ResponseReceipt
   save?(response: ResponseReceipt): Promise<ResponseReceipt>
   maxTokens?: OutputTokensIncludingReasoning
+  session?: string
 }
 
 type OutputTokensIncludingReasoning = number
@@ -206,6 +208,7 @@ export async function askSummaryModel(
       ...(thinking === 'off' ? {} : { reasoning: thinking }),
       maxTokens: Math.min(receipt.maxTokens ?? summaryOutputBudget, model.maxTokens || Infinity),
       signal,
+      ...affinity(model, receipt.session),
     },
   )
   const persistResponseBeforeUse = async (answer: AssistantMessage) => {
@@ -694,6 +697,7 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
               {
                 model,
                 response,
+                session: await sideSession(runtime, runtime.conversationId, context),
                 save: async (received) => {
                   response = await runtime.memo('response', received, context)
                   return response
