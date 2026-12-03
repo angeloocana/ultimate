@@ -98,3 +98,18 @@ it('runs the next turn after the current task', () => {
   vi.runAllTimers()
   expect(fn).toHaveBeenCalledTimes(1)
 })
+
+it('refuses a delay past the setTimeout limit instead of firing at once', () => {
+  const fn = vi.fn<() => void>()
+  const tooLong = 2 ** 31
+  for (const start of [
+    () => deadline(tooLong, fn),
+    () => debounce(tooLong, fn),
+    () => batch(tooLong, fn),
+    () => every(tooLong, fn),
+  ])
+    expect(start).toThrow('use a shorter delay')
+  deadline(2 ** 31 - 1, fn)
+  vi.advanceTimersByTime(1000)
+  expect(fn).not.toHaveBeenCalled()
+})

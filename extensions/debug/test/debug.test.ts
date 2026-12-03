@@ -44,7 +44,7 @@ export default (host) => {
 }`,
   gamma: `${tokens}
 export default (host) => {
-  host.react('on-pinged', [Pinged], async () => { throw new Error('gamma is broken') })
+  host.react('on-pinged', [Pinged], async () => { throw new Error('gamma is broken: ' + '😀'.repeat(100)) })
   return defineExtension({ name: 'gamma' })
 }`,
 }
@@ -113,7 +113,7 @@ it('shows events, reactor failures, the catalogue and a trace tree, within limit
   await until(async () => (await debug({ call: 'reactors' })).includes('gamma is broken'))
   const reactors = await debug({ call: 'reactors' })
   expect(reactors).toMatch(
-    /^gamma\/on-pinged {2}on beta\.pinged {2}cursor=\d+ {2}lag=3 {2}running {2}failed \d+(\.\d)?m?s ago at #\d+: Error: gamma is broken$/m,
+    /^gamma\/on-pinged {2}on beta\.pinged {2}cursor=\d+ {2}lag=3 {2}running {2}failed \d+(\.\d)?m?s ago at #\d+: Error: gamma is broken: (😀)+…$/mu,
   )
 
   const catalogue = (await debug({ call: 'catalogue' })).split('\n')

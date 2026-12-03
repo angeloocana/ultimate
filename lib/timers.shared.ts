@@ -6,7 +6,17 @@ const allowProcessExitWhenUnref = (handle: Handle, unref: boolean | undefined) =
   return handle
 }
 
+const MAX_TIMER_MS = 2 ** 31 - 1
+const fits = (ms: number) => {
+  if (ms > MAX_TIMER_MS)
+    throw new RangeError(
+      `A timer of ${ms} ms is longer than setTimeout's limit of ${MAX_TIMER_MS} ms (about 24.8 days) and would fire at once: use a shorter delay`,
+    )
+  return ms
+}
+
 export function debounce(quietPeriodMs: number, fn: () => void) {
+  fits(quietPeriodMs)
   let handle: Handle | undefined
   const call = () => {
     clearTimeout(handle)
@@ -31,6 +41,7 @@ export function debounce(quietPeriodMs: number, fn: () => void) {
 }
 
 export function batch(batchWindowMs: number, fn: () => void, { unref }: { unref?: boolean } = {}) {
+  fits(batchWindowMs)
   let handle: Handle | undefined
   const call = () => {
     handle ??= allowProcessExitWhenUnref(
@@ -54,7 +65,7 @@ export function deadline(
   expire: () => void,
   { unref }: { unref?: boolean } = {},
 ): Cancel {
-  const handle = allowProcessExitWhenUnref(setTimeout(expire, Math.max(0, deadlineMs)), unref)
+  const handle = allowProcessExitWhenUnref(setTimeout(expire, Math.max(0, fits(deadlineMs))), unref)
   return () => clearTimeout(handle)
 }
 
@@ -90,7 +101,7 @@ export function every(
   fn: () => void,
   { unref }: { unref?: boolean } = {},
 ): Cancel {
-  const handle = setInterval(fn, intervalMs)
+  const handle = setInterval(fn, fits(intervalMs))
   if (unref) (handle as { unref?: () => void }).unref?.()
   return () => clearInterval(handle)
 }

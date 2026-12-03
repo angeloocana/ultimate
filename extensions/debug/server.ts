@@ -1,4 +1,4 @@
-import { formatDuration } from '../../lib/format.shared.ts'
+import { formatDuration, sliceWhole } from '../../lib/format.shared.ts'
 import { parseEntryId } from '../../lib/ids.shared.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { parseConversationId } from '../../lib/ids.shared.ts'
@@ -15,7 +15,7 @@ const MAX_RETURNED_TEXT_CHARS = 16_000
 const age = (at: string) => formatDuration(Date.now() - Date.parse(at))
 
 const cut = (text: string, length: number) =>
-  text.length > length ? `${text.slice(0, length - 1)}…` : text
+  text.length > length ? `${sliceWhole(text, length - 1)}…` : text
 const json = (value: unknown, length: number) => cut(JSON.stringify(value) ?? '', length)
 const ids = (values: Record<string, unknown>) =>
   Object.entries(values)
