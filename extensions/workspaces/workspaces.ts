@@ -206,9 +206,15 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const entries = await readdir(workspace.path, { withFileTypes: true })
   if (!entries.length) return true
   const paths = entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-  const ignored = await git(workspace.source, 'check-ignore', '--no-index', '--', ...paths).catch(
-    () => '',
-  )
+  const ignored = await git(
+    workspace.source,
+    '-c',
+    'core.quotePath=false',
+    'check-ignore',
+    '--no-index',
+    '--',
+    ...paths,
+  ).catch(() => '')
   const matched = new Set(ignored.split('\n'))
   return paths.every((path) => matched.has(path))
 }

@@ -594,6 +594,7 @@ export default function browserExtension(host: ExtensionHost) {
         )
         throw error
       }
+      context.abortSignal?.throwIfAborted()
       context.abortSignal?.addEventListener('abort', abort, { once: true })
       page = await within(coldLaunchAndPageSetupMs, isolated.newPage())
       deadline = Date.now() + totalMs

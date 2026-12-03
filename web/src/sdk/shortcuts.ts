@@ -69,8 +69,8 @@ export const escapeHeld = () => holds.get() > 0
 /**
  * Claims Escape until the returned release runs, ahead of every shortcut and of every popup opened before it, as a
  * popover does: for something pending that Escape cancels, such as a recording. One press cancels once: its repeats,
- * even after the release, reach nothing beneath, a focused field included, until the key comes up or the window
- * loses focus.
+ * even after the release, reach nothing beneath, a focused field included, until the key comes up, the window
+ * loses focus or a fresh press begins.
  */
 export function holdEscape(cancel: () => void): () => void {
   let pressed = false
@@ -80,12 +80,14 @@ export function holdEscape(cancel: () => void): () => void {
     onDismiss: (reason, event) => {
       if (reason !== 'escape-key' || (event as KeyboardEvent).repeat) return
       pressed = true
+      window.addEventListener('keydown', down, true)
       window.addEventListener('keyup', up)
       window.addEventListener('blur', letGo)
       cancel()
     },
   })
   const end = () => {
+    window.removeEventListener('keydown', down, true)
     window.removeEventListener('keyup', up)
     window.removeEventListener('blur', letGo)
     holds.set(holds.get() - 1)
@@ -97,6 +99,9 @@ export function holdEscape(cancel: () => void): () => void {
   }
   function up(event: KeyboardEvent) {
     if (event.key === 'Escape') letGo()
+  }
+  function down(event: KeyboardEvent) {
+    if (event.key === 'Escape' && !event.repeat) letGo()
   }
   return () => {
     if (!held) return
