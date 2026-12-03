@@ -93,8 +93,9 @@ it('uploads a PDF picked with the paperclip and sends its path, not its bytes', 
       '#app [data-ui="composer"] label[aria-label="Attach files"] input[type="file"]:enabled',
     )
     .setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf })
+  // The chip's name already reads report.pdf while it uploads, and Enter does nothing until the upload ends.
   await page
-    .locator('#app [data-ui="composer"] [data-ui="file-chip"]', { hasText: 'PDF' })
+    .locator('#app [data-ui="composer"] [data-ui="file-chip"]', { hasText: '· PDF' })
     .waitFor()
   await editor.fill('Summarise this')
   await editor.press('Enter')
