@@ -15,6 +15,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { onCommit } from '../lib/commits.ts'
+import { sliceWhole } from '../lib/format.shared.ts'
 import { errorMessage, inProcess } from '../lib/errors.shared.ts'
 import type {
   ServerEvents,
@@ -243,7 +244,7 @@ async function runAction(
     const clientLeft = controller.signal.aborted
     const aborted = clientLeft || (error as Error)?.name === 'AbortError'
     if (!aborted) console.error(`Extension action ${name}/${key}:`, error)
-    const userFacingActionError = errorMessage(error).slice(0, 500)
+    const userFacingActionError = sliceWhole(errorMessage(error), 500)
     const current = clientLeft ? true : publish({ error: userFacingActionError, status: 500 })
     reply(response, 500, {
       error: userFacingActionError,

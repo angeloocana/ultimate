@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { parseJson } from '../../lib/object.shared.ts'
 import type { CallSummary } from './refs.ts'
 
@@ -54,7 +55,9 @@ export function fixedLine(
   const [call] = calls
   const reads = !call || call.name in READS || call.name in READ_TOOLS
   if (error !== undefined)
-    return reads ? { line: `Failed: ${scrub(error).split('\n').at(-1)!.slice(0, 80)}` } : undefined
+    return reads
+      ? { line: `Failed: ${sliceWhole(scrub(error).split('\n').at(-1)!, 80)}` }
+      : undefined
   if (!call) return { line: resumed ? 'Ran a script' : 'Ran a script without tool calls' }
   const read = READS[call.name]
   if (read) return { line: read(argsOf(call)) }
@@ -160,6 +163,6 @@ export function parseSummary(text: string): CallSummary {
   if (start === -1 || end < start) throw new Error('No summary object')
   const parsed = JSON.parse(text.slice(start, end + 1)) as { line?: unknown; effect?: unknown }
   if (typeof parsed.line !== 'string' || !parsed.line.trim()) throw new Error('Missing line')
-  const line = parsed.line.trim().replace(/\s+/g, ' ').slice(0, 120)
+  const line = sliceWhole(parsed.line.trim().replace(/\s+/g, ' '), 120)
   return parsed.effect === true ? { line, effect: true } : { line }
 }

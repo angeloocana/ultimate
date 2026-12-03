@@ -20,6 +20,11 @@ async function path() {
   directories.push(directory)
   return join(directory, 'storage.lock')
 }
+it('does not probe the process group for an invalid owner PID', () => {
+  const kill = vi.spyOn(process, 'kill')
+  expect([alive(NaN), alive(0), alive(-1), alive(1.5)]).toEqual([false, false, false, false])
+  expect(kill).not.toHaveBeenCalled()
+})
 it('refuses to signal an unverified owner of a held storage lock', async () => {
   const file = await path()
   locks.push(await acquireLock(file, { pid: process.pid }))

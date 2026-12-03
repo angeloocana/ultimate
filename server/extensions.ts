@@ -37,6 +37,7 @@ import type { Viewers } from './viewers.ts'
 import { EventFeed, eventLog, eventStatusReader, uiChange } from './events.ts'
 import { contractOutline } from '../lib/api-files.ts'
 import { errorMessage } from '../lib/errors.shared.ts'
+import { sliceWhole } from '../lib/format.shared.ts'
 import type { EventHost } from './events.ts'
 import { extensionApis } from './extension-apis.ts'
 import type { TraceReader } from './trace.ts'
@@ -451,7 +452,7 @@ export async function loadExtensions(
       return `Extension ${name} is disabled${missing}: cannot call ${name}/${action}`
     }
     if (record.server?.error) {
-      const reason = record.server.error.slice(0, 300)
+      const reason = sliceWhole(record.server.error, 300)
       return `Extension ${name} failed to load: ${reason} (cannot call ${name}/${action})`
     }
     if (!record.facets.server)

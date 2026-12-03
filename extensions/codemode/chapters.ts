@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { settled } from '../../lib/errors.shared.ts'
+import { sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import type {
   ConversationId,
@@ -66,7 +67,7 @@ export type EntriesOptions = { kinds?: string[]; limit?: number; before?: EntryI
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text)
 const toolResultHeadAndExitStatusTail = (text: string) =>
-  `${text.slice(0, 300)}\n…\n${text.slice(-700)}`
+  `${sliceWhole(text, 300)}\n…\n${sliceWholeEnd(text, 700)}`
 
 export function compactEntry(entry: EntryRecord) {
   const message = entry.model?.[0] as

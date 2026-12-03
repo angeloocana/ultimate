@@ -181,6 +181,11 @@ it('parses the line and effect, and rejects anything else', () => {
   expect(() => parseSummary('Concluded things')).toThrow('No summary object')
 })
 
+it('does not split an emoji at the summary line limit', () => {
+  const prefix = 'a'.repeat(119)
+  expect(parseSummary(JSON.stringify({ line: `${prefix}😀` }))).toEqual({ line: prefix })
+})
+
 it('parses a summary line containing braces', () => {
   expect(parseSummary('{"line":"Read {a, b} from store","effect":false}')).toEqual({
     line: 'Read {a, b} from store',

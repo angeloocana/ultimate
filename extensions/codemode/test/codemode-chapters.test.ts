@@ -2,10 +2,11 @@ import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
-import type { ConversationRecord } from '@earendil-works/pi-durable'
+import type { ConversationRecord, EntryRecord } from '@earendil-works/pi-durable'
 import { actions } from '../server.ts'
-import { concludedWithOwners } from '../chapters.ts'
+import { compactEntry, concludedWithOwners } from '../chapters.ts'
 import { chapterFiles, FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
+import { parseConversationId, parseEntryId } from '../../../lib/ids.shared.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import { context, prepareHarness } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
@@ -157,6 +158,27 @@ it('reads closed chapter records exactly like live fork-aware history, with titl
   } finally {
     await opened.close()
   }
+})
+
+it('does not split emoji in the head or exit-status tail of a compacted tool result', () => {
+  const head = 'a'.repeat(299)
+  const tail = 'b'.repeat(685) + '\nExit status 1'
+  const entry: EntryRecord = {
+    id: parseEntryId(1),
+    conversationId: parseConversationId(1),
+    kind: 'pi.tool-result',
+    model: [
+      {
+        role: 'toolResult',
+        toolName: 'bash',
+        toolCallId: 'call',
+        isError: true,
+        timestamp: 1,
+        content: [{ type: 'text', text: `${head}😀😀${tail}` }],
+      },
+    ],
+  }
+  expect(compactEntry(entry).text).toBe(`${head}\n…\n${tail}`)
 })
 
 it('lists subagents of a concluded coordinator as concluded, down the whole owner chain', () => {

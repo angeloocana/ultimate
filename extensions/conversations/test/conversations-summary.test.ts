@@ -1088,6 +1088,16 @@ it('leaves a Play note out of what names and summarizes a conversation', () => {
   expect(input).not.toContain('Paused for')
 })
 
+it('keeps a whole emoji at both cuts in the summary prompt', () => {
+  const recent = 'a'.repeat(2391)
+  const input = summaryInput(
+    [userMessage('😀'.repeat(100)), ...Array.from({ length: 5 }, () => userMessage(recent))],
+    'a'.repeat(419) + '😀',
+  )
+  const [previous, , transcript] = input.split('\n\n', 3)
+  expect([previous, transcript]).toEqual([`Previous summary: ${'a'.repeat(419)}`, '😀😀'])
+})
+
 it('keeps the start and end of a long reply and marks what it left out', () => {
   const report = `Verdict: NEEDS CHANGES\n${'finding '.repeat(500)}\nResidual risks: none.`
   const input = summaryInput([

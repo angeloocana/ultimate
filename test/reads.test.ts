@@ -44,6 +44,16 @@ it('runs a read once for every page at the fastest interval, and pushes only cha
   ])
 })
 
+it('does not split an emoji at the read error limit', async () => {
+  const { run, reads, page } = setup()
+  const reader = page()
+  const prefix = 'a'.repeat(499)
+  run.mockRejectedValueOnce(new Error(`${prefix}😀`))
+  reads.subscribe(spec, undefined, reader.send)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reader.events).toEqual([{ error: prefix, status: 500, rev: expect.any(Number) }])
+})
+
 it('keeps its schedule while pages come and go, and stops with the last one', async () => {
   const { run, reads, page } = setup()
   const stay = reads.subscribe(spec, 1000, page().send)
