@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import tailscale, { actions } from '../server.ts'
 import type { Status } from '../api.ts'
+import { SenderApi } from '../../sender/api.ts'
+import type { NameOf } from '../../sender/api.ts'
 import { admit, createAccess } from '../../../server/request-security.ts'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { createServer } from '../../../server/main.ts'
@@ -41,6 +43,13 @@ const node = {
   CertDomains: ['rog.example.ts.net'],
 }
 async function fixture(scenario: Record<string, unknown> = {}) {
+  const nameSources: NameOf[] = []
+  const sender = {
+    names: (source: NameOf) => {
+      nameSources.push(source)
+      return () => nameSources.splice(nameSources.indexOf(source), 1)
+    },
+  }
   const home = await temp()
   await mkdir(join(home, '.ultimate'))
   const config = join(home, 'config.json')
@@ -92,7 +101,7 @@ else if (args[0] === 'serve') {
   ) {
     const url = `http://127.0.0.1:${localPort}`
     live.add(url)
-    const openers: (() => Promise<void>)[] = []
+    const openers: ((opened: { defer: (fn: () => void) => void }) => Promise<void>)[] = []
     const cleanups: (() => Promise<void>)[] = []
     const notices: string[] = []
     const access = createAccess()
@@ -104,10 +113,11 @@ else if (args[0] === 'serve') {
       access,
       notice: (message: string) => notices.push(message),
       system: () => ({ process: { url: `http://127.0.0.1:${localPort}` } }),
-      onOpen: (fn: () => Promise<void>) => openers.push(fn),
+      onOpen: (fn: (opened: { defer: (fn: () => void) => void }) => Promise<void>) =>
+        openers.push(fn),
       onClose: (fn: () => Promise<void>) => cleanups.push(fn),
       implement: () => {},
-      want: () => undefined,
+      want: (api: unknown) => (api === SenderApi ? sender : undefined),
     })
     tailscale(host)
     let closed = false
@@ -118,7 +128,8 @@ else if (args[0] === 'serve') {
       live.delete(url)
     }
     closes.push(close)
-    await Promise.all(openers.map((fn) => fn()))
+    const opened = { defer: (fn: () => void) => cleanups.push(async () => fn()) }
+    await Promise.all(openers.map((fn) => fn(opened)))
     return {
       host,
       notices,
@@ -128,7 +139,7 @@ else if (args[0] === 'serve') {
         (await actions.status(null, { host } as Parameters<typeof actions.status>[1])) as Status,
     }
   }
-  return { home, config, invocations, instance }
+  return { home, config, invocations, instance, nameSources }
 }
 
 async function repo(home: string) {
@@ -355,6 +366,21 @@ it('admits the owner once status reports the login it lacked at start', async ()
     allow: ['owner@example.com'],
     owner: 'owner@example.com',
   })
+})
+it("gives sender the display names status lists, and stops when it closes", async () => {
+  const f = await fixture({
+    node: {
+      ...node,
+      User: { '7': { LoginName: 'owner@example.com', DisplayName: 'Owner Person' } },
+    },
+  })
+  const app = await f.instance()
+  await until(async () => (await app.status()).state === 'ready')
+  expect(f.nameSources).toHaveLength(1)
+  expect(await f.nameSources[0]('owner@example.com')).toBe('Owner Person')
+  expect(await f.nameSources[0]('guest@example.com')).toBeUndefined()
+  await app.close()
+  expect(f.nameSources).toEqual([])
 })
 it('admits a listed login while the owner is unknown, then names the owner once status lists it', async () => {
   const f = await fixture({ node: { ...node, User: {} } })
