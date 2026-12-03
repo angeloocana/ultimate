@@ -27,7 +27,9 @@ vi.mock('../../../lib/process-group.ts', async (original) => ({
 }))
 
 async function runResult(home: string) {
-  const extension = tester(createTestExtensionHost({ home, onOpen: () => {} }))
+  const extension = tester(
+    createTestExtensionHost({ home, onOpen: () => {}, projectSettings: async () => ({}) }),
+  )
   const run = extension.tasks![0].definition.phases.run as (
     task: unknown,
     runtime: unknown,
