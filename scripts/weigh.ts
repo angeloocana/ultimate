@@ -31,8 +31,12 @@ for (const area of areas) {
 console.log(row('total', String(files.length), formatTokens(total), ''))
 
 console.log('\nheaviest files')
-for (const file of files.toSorted((a, b) => b.bytes - a.bytes).slice(0, 10))
-  console.log(`${formatTokens(tokensOf(file.bytes)).padStart(6)}  ${file.path}`)
+for (const file of files.toSorted((a, b) => b.bytes - a.bytes).slice(0, 10)) {
+  const path = file.path.replace(/[\\\p{Cc}\u2028\u2029]/gu, (char) =>
+    char === '\\' ? '\\\\' : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )
+  console.log(`${formatTokens(tokensOf(file.bytes)).padStart(6)}  ${path}`)
+}
 
 console.log('\nweekly trend')
 const weeks: string[] = []
