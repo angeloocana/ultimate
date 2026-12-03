@@ -16,7 +16,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest'
 import codingTools, { actions, docs } from '../server.ts'
 import { CancelledDoc } from '../refs.ts'
-import { logTail } from '../background.ts'
+import { logTail } from '../../../lib/log-tail.ts'
 import { skillHints } from '../skill-hints.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import { context } from '../../../server/harness.ts'

@@ -116,8 +116,12 @@ function useSubagentCall(props: SolidToolProps) {
   const agent = () =>
     action() === 'list'
       ? 'your subagents'
-      : summary()?.label || stringOrEmpty(call().args.label) || stringOrEmpty(call().args.agent) || 'agent'
-  const instruction = () => stringOrEmpty(action() === 'start' ? call().args.task : call().args.text)
+      : summary()?.label ||
+        stringOrEmpty(call().args.label) ||
+        stringOrEmpty(call().args.agent) ||
+        'agent'
+  const instruction = () =>
+    stringOrEmpty(action() === 'start' ? call().args.task : call().args.text)
   const yielded = () => details()?.yielded === true
   const landing = () => action() === 'land' || action() === 'discard'
   const output = () => (call().status === 'done' ? call().output : '')
