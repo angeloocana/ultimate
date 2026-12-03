@@ -112,6 +112,31 @@ it('closes a context that opens after the tool has timed out', async () => {
   expect(closeContext).toHaveBeenCalledOnce()
 })
 
+it('opens no page on a context that opened after the call was cancelled, and closes it', async () => {
+  vi.spyOn(processGroup, 'identify').mockReturnValue(undefined)
+  const { browser, closeContext, mockContext } = makeMockBrowser(42424)
+  vi.spyOn(chromium, 'launch').mockResolvedValue(browser)
+  const started = Promise.withResolvers<void>()
+  const opened = Promise.withResolvers<BrowserContext>()
+  vi.spyOn(browser, 'newContext').mockImplementationOnce(() => {
+    started.resolve()
+    return opened.promise
+  })
+  const newPage = vi.spyOn(mockContext, 'newPage')
+  const { host } = makeHost()
+  const tool = browserExtension(host).tools!.find((t) => t.name === 'browser')!
+  const cancel = new AbortController()
+
+  const calling = tool.execute(call, api, { ...context, abortSignal: cancel.signal })
+  await started.promise
+  cancel.abort()
+  opened.resolve(mockContext)
+  const result = await calling
+  expect(result.isError).toBe(true)
+  expect(newPage).not.toHaveBeenCalled()
+  expect(closeContext).toHaveBeenCalledOnce()
+})
+
 it('detaches the browser CDP session when its process lookup fails', async () => {
   const { browser, cdp } = makeMockBrowser(42424)
   cdp.send.mockRejectedValueOnce(new Error('Process information unavailable'))

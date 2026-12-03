@@ -378,24 +378,30 @@ it('Escape in a prompt box whose own Escape blurs it cancels a recording first, 
   expect(blurred).toHaveBeenCalledOnce()
 })
 
-it('lets a fresh Escape and its repeats reach the page after a cancelled recording loses its keyup', async () => {
-  const { container, recorder } = mount({ name: 'box A', draft: 1 })
-  await press('Record the screen into box A')
-  const page = vi.fn<() => void>()
-  container.addEventListener('keydown', page)
-  const escape = (repeat = false) =>
-    container.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, repeat }),
-    )
-  expect(escape()).toBe(false)
-  flush()
-  expect(recorder.state().phase).toBe('idle')
-  page.mockClear()
-  window.dispatchEvent(new Event('blur'))
-  expect(escape()).toBe(true)
-  expect(escape(true)).toBe(true)
-  expect(page).toHaveBeenCalledTimes(2)
-})
+it.each([
+  ['its keyup', true],
+  ['both its keyup and the window blur', false],
+])(
+  'lets a fresh Escape and its repeats reach the page after a cancelled recording loses %s',
+  async (_, blur) => {
+    const { container, recorder } = mount({ name: 'box A', draft: 1 })
+    await press('Record the screen into box A')
+    const page = vi.fn<() => void>()
+    container.addEventListener('keydown', page)
+    const escape = (repeat = false) =>
+      container.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, repeat }),
+      )
+    expect(escape()).toBe(false)
+    flush()
+    expect(recorder.state().phase).toBe('idle')
+    page.mockClear()
+    if (blur) window.dispatchEvent(new Event('blur'))
+    expect(escape()).toBe(true)
+    expect(escape(true)).toBe(true)
+    expect(page).toHaveBeenCalledTimes(2)
+  },
+)
 
 it('a held Escape that discarded a screen recording closes no popup beneath it and stops no busy run', async ({
   onTestFinished,

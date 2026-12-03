@@ -151,11 +151,11 @@ export async function mark(tx: Tx, id: unknown, done: boolean) {
   if (!todo) throw new Error(`No to-do ${String(id)}`)
   if (done) {
     todo.done ??= Date.now()
-    const ticked = todos.items.filter((item) => item.done !== undefined)
+    const otherCompleted = todos.items.filter((item) => item.id !== id && item.done !== undefined)
     const olderCompletedTodoIds = new Set(
-      ticked
+      otherCompleted
         .toSorted((a, b) => b.done! - a.done!)
-        .slice(DONE_LIMIT)
+        .slice(DONE_LIMIT - 1)
         .map((item) => item.id),
     )
     todos.items = todos.items.filter((item) => !olderCompletedTodoIds.has(item.id))

@@ -3,9 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { appendLog } from '../supervisor.ts'
+import { trimLog } from '../types.shared.ts'
 
 vi.hoisted(() => vi.resetModules())
 vi.mock('node:fs/promises', { spy: true })
+
+it('keeps the newest whole emoji when trimming a log to 256 KiB', () => {
+  expect(trimLog('😀'.repeat(70000) + 'a')).toBe('😀'.repeat(65535) + 'a')
+})
 
 it('keeps the appended log intact if writing the trimmed copy fails midway', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ultimate-automation-log-'))

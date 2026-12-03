@@ -2664,22 +2664,25 @@ it.concurrent('recovery does not mark an unregistered folder ready or run tools 
   expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
 })
 
-it.concurrent('a tool call recreates a released checkout over a leftover folder of ignored files', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await f.service.release([id], context)
-  // A dev server still running in the released folder writes its cache back.
-  await writeFile(join(f.projectRoot, '.git/info/exclude'), '.vite/\n')
-  await mkdir(join(workspace.path, '.vite/deps'), { recursive: true })
-  await writeFile(join(workspace.path, '.vite/deps/chunk.js'), '')
-  const result = await f.call(id, 'bash', { command: 'pwd' })
-  expect(JSON.stringify(result)).toContain(workspace.path)
-  expect(JSON.stringify(result)).not.toContain('Workspace is removed')
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  await expect(access(join(workspace.path, '.vite'))).rejects.toThrow('ENOENT')
-})
+it.concurrent.each(['.vite', 'café'])(
+  'a tool call recreates a released checkout over a leftover folder of ignored files in %s/',
+  async (cache) => {
+    const f = await fixture()
+    const id = await f.create()
+    await f.service.ready(id, context)
+    const workspace = (await f.service.get(id, context))!
+    await f.service.release([id], context)
+    // A dev server still running in the released folder writes its cache back.
+    await writeFile(join(f.projectRoot, '.git/info/exclude'), `${cache}/\n`)
+    await mkdir(join(workspace.path, cache, 'deps'), { recursive: true })
+    await writeFile(join(workspace.path, cache, 'deps/chunk.js'), '')
+    const result = await f.call(id, 'bash', { command: 'pwd' })
+    expect(JSON.stringify(result)).toContain(workspace.path)
+    expect(JSON.stringify(result)).not.toContain('Workspace is removed')
+    expect((await f.service.get(id, context))!.state).toBe('ready')
+    await expect(access(join(workspace.path, cache))).rejects.toThrow('ENOENT')
+  },
+)
 it.concurrent('a tool call mid-run recreates a checkout released after the run began', async () => {
   const f = await fixture()
   const id = await f.create()

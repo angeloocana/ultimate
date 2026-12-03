@@ -293,7 +293,7 @@ export async function generateSummary(
     mode !== 'reply'
       ? { activity: '' }
       : {
-          activity: (parsed as SummaryResult).activity.replace(/\s+/g, ' ').trim().slice(0, 160),
+          activity: sliceWhole((parsed as SummaryResult).activity.replace(/\s+/g, ' ').trim(), 160),
         }
   if (withAbstract && mode === 'reply') {
     if (
@@ -304,7 +304,7 @@ export async function generateSummary(
       !parsed.abstract.trim()
     )
       throw new Error('Invalid abstract response')
-    result.abstract = parsed.abstract.trim().slice(0, 1200)
+    result.abstract = sliceWhole(parsed.abstract.trim(), 1200)
   }
   if (!withSummary) return result
   if (
@@ -316,8 +316,8 @@ export async function generateSummary(
     typeof parsed.summary !== 'string'
   )
     throw new Error('Invalid summary response')
-  const title = parsed.title.replace(/\s+/g, ' ').trim().slice(0, 80)
-  const summary = parsed.summary.replace(/\s+/g, ' ').trim().slice(0, 420)
+  const title = sliceWhole(parsed.title.replace(/\s+/g, ' ').trim(), 80)
+  const summary = sliceWhole(parsed.summary.replace(/\s+/g, ' ').trim(), 420)
   const feature =
     'feature' in parsed && typeof parsed.feature === 'string'
       ? parsed.feature

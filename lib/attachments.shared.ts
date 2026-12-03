@@ -1,3 +1,5 @@
+import { parseJson } from './object.shared.ts'
+
 export type AttachedFile = {
   name: string
   size: string
@@ -7,7 +9,7 @@ export type AttachedFile = {
 }
 
 const plainTextAttachmentReference =
-  /^Attached file: (?:`(?<name>[^`\n]+)`|(?<nameFence>`{2,}) (?<escapedName>[^\n]+?) \k<nameFence>) \((?<size>[^,\n]+), (?<mimeType>[^)\n]+)\) at (?:`(?<path>[^`\n]+)`|(?<pathFence>`{2,}) (?<escapedPath>[^\n]+?) \k<pathFence>)$/
+  /^Attached file: (?:`(?<name>[^`\n]+)`|(?<nameFence>`{2,}) (?<escapedName>[^\n]+?) \k<nameFence>|(?<quotedName>"(?:[^"\\\n]|\\.)*")) \((?<size>[^,\n]+), (?<mimeType>[^)\n]+)\) at (?:`(?<path>[^`\n]+)`|(?<pathFence>`{2,}) (?<escapedPath>[^\n]+?) \k<pathFence>)$/
 const videoReference =
   /^Attached video: `([^`\n]+)` \(([^)\n]+)\), id `v_[a-f0-9]+`; ask about it with video_ask$/
 
@@ -20,17 +22,15 @@ function quoteField(value: string) {
 
 export const attachmentLine = (file: AttachedFile) =>
   file.line ??
-  `Attached file: ${quoteField(file.name)} (${file.size}, ${file.mimeType || 'application/octet-stream'}) at ${quoteField(file.path)}`
+  `Attached file: ${/[\r\n]/.test(file.name) ? JSON.stringify(file.name) : quoteField(file.name)} (${file.size}, ${file.mimeType || 'application/octet-stream'}) at ${quoteField(file.path)}`
 
 function parsed(entry: string): AttachedFile | undefined {
   const file = plainTextAttachmentReference.exec(entry)?.groups
-  if (file)
-    return {
-      name: file.name ?? file.escapedName,
-      size: file.size,
-      mimeType: file.mimeType,
-      path: file.path ?? file.escapedPath,
-    }
+  if (file) {
+    const name = file.name ?? file.escapedName ?? parseJson(file.quotedName)
+    if (typeof name === 'string')
+      return { name, size: file.size, mimeType: file.mimeType, path: file.path ?? file.escapedPath }
+  }
   const video = videoReference.exec(entry)
   if (video) return { name: video[1], size: video[2], mimeType: 'video/', path: '', line: entry }
   return undefined
