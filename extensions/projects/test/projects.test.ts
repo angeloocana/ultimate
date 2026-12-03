@@ -2,10 +2,53 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { git } from '../../../lib/git.ts'
 import { machineHostname } from '../../../lib/machine.ts'
+import { githubRepo } from '../../../lib/project-identity.ts'
 import { list } from '../server.ts'
 import { temp, createTestExtensionHost } from '../../../test/helpers.ts'
+
+vi.mock('../../../lib/project-identity.ts', async (original) => {
+  const actual = await original<typeof import('../../../lib/project-identity.ts')>()
+  return {
+    ...actual,
+    githubRepo: vi.fn<typeof githubRepo>(actual.githubRepo),
+    readGithubRepo: async (key: string) => ({
+      key,
+      name: key.slice('github.com/'.length),
+      url: `https://${key}`,
+    }),
+  }
+})
+
+it('finds a GitHub origin added after the first poll without waiting for Git', async () => {
+  const root = await temp('ultimate-projects-')
+  await git(root, 'init', '-q')
+  const host = createTestExtensionHost({
+    userHome: root,
+    projects: async () => [{ name: 'here', root, current: true }],
+    system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
+    invoke: async () => ({ busy: 0 }),
+  })
+  const poll = () => list(host, new AbortController().signal, true)
+  const firstRead = Promise.withResolvers<undefined>()
+  const remote = vi.mocked(githubRepo)
+  remote.mockReturnValueOnce(firstRead.promise)
+  expect((await poll())[0].repo).toBeUndefined()
+  firstRead.resolve(undefined)
+  expect(await firstRead.promise).toBeUndefined()
+
+  await git(root, 'remote', 'add', 'origin', 'https://github.com/owner/example.git')
+  const reads = remote.mock.calls.length
+  await poll()
+  expect(remote).toHaveBeenCalledTimes(reads + 1)
+  await remote.mock.results.at(-1)!.value
+  expect((await poll())[0].repo).toMatchObject({
+    name: 'owner/example',
+    url: 'https://github.com/owner/example',
+  })
+})
 
 it('lists running projects with each one’s stats from its status, this one’s too, and one that fails without them', async () => {
   const asked: unknown[] = []

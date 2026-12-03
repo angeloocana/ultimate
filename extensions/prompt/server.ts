@@ -101,8 +101,6 @@ export async function landings(
   return [...rows.values()]
 }
 
-const noLandingsFromUnavailableHistory = () => []
-
 const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
 async function cloneInstructionPaths(host: ExtensionHost) {
@@ -253,19 +251,18 @@ export default function prompt(host: ExtensionHost) {
     paths: () => refFiles(host.ultimateRoot).catch((): string[] => []),
     read: () => git(host.ultimateRoot, 'rev-parse', 'HEAD').catch(meansNone),
   })
-  const landedByRange = new Map<string, Promise<Landing[]>>()
-  const landedBetween = (from: string, to: string) => {
+  const landedByRange = new Map<string, Promise<Landing[] | undefined>>()
+  const prepareLandings = (from: string, to: string) => {
     const range = `${from}..${to}`
-    if (!landedByRange.has(range)) {
-      if (landedByRange.size >= 8) landedByRange.delete(landedByRange.keys().next().value!)
-      landedByRange.set(
-        range,
-        landings(host.ultimateRoot, from, to, host.conversations()).catch(
-          noLandingsFromUnavailableHistory,
-        ),
-      )
-    }
-    return landedByRange.get(range)!
+    const cached = landedByRange.get(range)
+    if (cached) return cached
+    if (landedByRange.size >= 8) landedByRange.delete(landedByRange.keys().next().value!)
+    const pending = landings(host.ultimateRoot, from, to, host.conversations()).catch(() => {
+      if (landedByRange.get(range) === pending) landedByRange.delete(range)
+      return undefined
+    })
+    landedByRange.set(range, pending)
+    return pending
   }
   return defineExtension({
     name: 'prompt',
@@ -283,7 +280,7 @@ export default function prompt(host: ExtensionHost) {
           const from = (
             await harness.snapshot(LastRunBuildAndInstructionHashes, conversationId, ctx)
           )?.head
-          if (head && from && head !== from) await landedBetween(from, head)
+          if (head && from && head !== from) await prepareLandings(from, head)
         },
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
           const build = host.build()
@@ -300,7 +297,7 @@ export default function prompt(host: ExtensionHost) {
           if (seen.head === undefined || built) {
             const head = await cloneHead()
             if (built && head && seen.head && head !== seen.head)
-              landed = await landedBetween(seen.head, head)
+              landed = (await landedByRange.get(`${seen.head}..${head}`)) ?? []
             if (head) seen.head = head
           }
           const text = [built && buildNote(build, previous, landed), instructionNote(changes)]

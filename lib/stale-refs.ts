@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { git } from './git.ts'
+import { markdownLines } from './markdown.shared.ts'
 
 export const ignoreFile = '.ultimate/refs-ignore'
 
@@ -49,10 +50,10 @@ export function staleRefs(root: string, files: string[]): StaleRef[] {
     const resolutions = (ref: string) => [
       ...new Set([normalize(join(dirname(file), ref)), normalize(ref)]),
     ]
-    let fenced = false
-    for (const [index, text] of readFileSync(join(root, file), 'utf8').split('\n').entries()) {
-      if (/^\s*(```|~~~)/.test(text)) fenced = !fenced
-      if (fenced) continue
+    for (const { index, line: text, kind } of markdownLines(
+      readFileSync(join(root, file), 'utf8'),
+    )) {
+      if (kind !== 'prose') continue
       const links = [...text.replace(code, '').matchAll(link)]
         .map((match) => strip(match[1]))
         .filter((ref) => ref && !/^[a-z][\w+.-]*:|^[/~]/i.test(ref))

@@ -5,7 +5,8 @@ Durable schedules, domain events, context thresholds and supervised scripts, wit
 Exactly one per automation:
 
 - **Schedule.** `cron "0 9 * * 1-5" Europe/Vienna`: five fields (minute, hour, day of month, month, weekday) with
-  numbers, lists, ranges and steps; Sunday is 0 or 7; the timezone defaults to the machine's. Cron skips local
+  numbers, lists, ranges and steps; Sunday is 0 or 7; the timezone defaults to the machine's. When day of month and
+  weekday are both restricted, either can match. In these two fields, `*/1` is unrestricted like `*`. Cron skips local
   minutes lost when clocks go forward and uses the first occurrence of each repeated minute when they go back. `at
   2026-12-01T09:00:00Z` or `in 30m` / `2h` / `1d` fires once, then disables (prefer explicit ISO offsets). `every 15m`
   repeats at an elapsed interval. Delays and intervals must be at least one second (units s, m, h, d).

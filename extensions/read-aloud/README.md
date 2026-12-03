@@ -34,7 +34,7 @@ lightly rewritten for listening.
   far shorter than the text, a plain strip in code (`text.ts`) is read instead. The `prepare` action
   (`{ text, section }`) splits the message into sections, a short first one so audio starts quickly, and returns one
   rewritten section; the speaker streams each section's sentences into the player as it arrives. The last 200
-  sections are cached in memory, so a replay is quick; a restart clears it.
+  sections are cached in memory for the summary model that prepared them, so a replay is quick; a restart clears it.
 - **The highlight** (`highlight.ts`, `useSpokenText` in `ui.solid.tsx`) marks the part being spoken in any message,
   with the CSS Custom Highlight API: no wrappers in the message's DOM. A message gives its root elements (one, or every
   message of a Side chat reply in order) and its parts in order; each part is found in the rendered text by its letters and digits, so Markdown marks, links and list

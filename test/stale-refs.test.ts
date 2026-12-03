@@ -38,6 +38,26 @@ it('warns about the lander definition cfd0e93b deleted while skills and READMEs 
   expect(touchedBy(stale, ['agents/worker.md'])).toEqual([])
 })
 
+it('ignores references in nested fence examples and still checks the prose that follows', async () => {
+  const { root, files } = await project({
+    'agents/worker.md': 'Runs tasks.',
+    'AGENTS.md': [
+      '````md',
+      '```',
+      '`agents/missing.md`',
+      '```',
+      '~~~~',
+      '`agents/missing.md`',
+      '`````',
+      'See [the old agent](agents/stale.md).',
+    ].join('\n'),
+  })
+
+  expect(staleRefs(root, files).map(({ line, ref }) => [line, ref])).toEqual([
+    [8, 'agents/stale.md'],
+  ])
+})
+
 it('accepts a reference or a whole file listed in the ignore file', async () => {
   const { root, files } = await project({
     'AGENTS.md': 'Write `.ultimate/worktree-setup.sh` and `agents/gone.md`.\n',

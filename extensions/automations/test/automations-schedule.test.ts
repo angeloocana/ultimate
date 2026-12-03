@@ -17,7 +17,18 @@ describe('automation schedules', () => {
     expect(next('0 9 */2 * *')).toBe('2026-01-05T09:00:00.000Z')
     expect(next('0 9 */3 * *')).toBe('2026-01-07T09:00:00.000Z')
   })
-  it('ORs a stepped day of month with a restricted weekday, as cron does', () => {
+  it.each([
+    ['0 9 */1 * 1', '0 9 * * 1', '2026-12-07T09:00:00Z'],
+    ['0 9 7 * */1', '0 9 7 * *', '2026-12-07T09:00:00Z'],
+  ])('treats a wildcard stepped by one as unrestricted: %s', (expr, wildcard, expected) => {
+    const after = Date.parse('2026-11-30T10:00:00Z')
+    const schedule = parseSchedule(`cron "${expr}" UTC`, after)
+    expect.soft(nextAt(schedule, after)).toBe(Date.parse(expected))
+    expect(describeSchedule(schedule)).toBe(
+      describeSchedule(parseSchedule(`cron "${wildcard}" UTC`, after)),
+    )
+  })
+  it('ORs a stepped day of month that skips dates with a restricted weekday', () => {
     expect(next('0 9 */2 * 2')).toBe('2026-01-05T09:00:00.000Z')
   })
   it('jumps sparse dates, rejects impossible ones and finds leap days', () => {
@@ -94,6 +105,9 @@ describe('automation schedules', () => {
     ['in 9999999999d', 'Use a shorter delay'],
   ])('rejects relative delays outside the supported range: %s', (input, error) => {
     expect(() => parseSchedule(input, time)).toThrow(error)
+  })
+  it('rejects an interval whose next fire cannot be represented as a date', () => {
+    expect(() => parseSchedule('every 999999999d', time)).toThrow(/999999999.*shorter interval/)
   })
   it('rejects invalid input and impossible cron dates', () => {
     for (const input of [

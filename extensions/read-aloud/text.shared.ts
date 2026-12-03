@@ -1,19 +1,7 @@
+import { markdownLines } from '../../lib/markdown.shared.ts'
+
 const firstSectionChars = 250
 const sectionChars = 1200
-
-function* markdownLines(markdown: string) {
-  let fence: string | undefined
-  for (const line of markdown.split('\n')) {
-    if (fence) {
-      const closing = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1]
-      if (closing?.startsWith(fence)) fence = undefined
-      yield { line, kind: fence ? 'code' : 'close' } as const
-    } else {
-      fence = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1]
-      yield { line, kind: fence ? 'open' : 'prose' } as const
-    }
-  }
-}
 
 export function sections(markdown: string): string[] {
   const blocks: string[] = []
@@ -59,8 +47,28 @@ function sentencesWithin(block: string): string[] {
   })
 }
 
+function linkLabels(text: string) {
+  const links = [...text.matchAll(/!?\[([^\]]*)\]\(/g)]
+  if (!links.length) return text
+  const openings: number[] = []
+  const closings = new Map<number, number>()
+  for (const { 0: paren, index } of text.matchAll(/\\[\\()]|[()]/g)) {
+    if (paren === '(') openings.push(index)
+    else if (paren === ')' && openings.length) closings.set(openings.pop()!, index)
+  }
+  let plain = ''
+  let from = 0
+  for (const { 0: prefix, 1: label, index } of links) {
+    const end = closings.get(index + prefix.length - 1)
+    if (index < from || end === undefined) continue
+    plain += text.slice(from, index) + label
+    from = end + 1
+  }
+  return plain + text.slice(from)
+}
+
 export function plainSpeech(markdown: string): string {
-  return Array.from(markdownLines(markdown))
+  const prose = Array.from(markdownLines(markdown))
     .flatMap(({ line, kind }) => (kind === 'prose' ? [line] : kind === 'open' ? [''] : []))
     .join('\n')
     .replace(/^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$/gm, '')
@@ -71,7 +79,7 @@ export function plainSpeech(markdown: string): string {
         .filter(Boolean)
         .join(', '),
     )
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  return linkLabels(prose)
     .replace(/https?:\/\/\S+/g, '')
     .replace(/`([^`]*)`/g, (_, code: string) => (unspeakable(code) ? '' : code))
     .replace(/(^|[\s(])#\d+(\/\d+)?\b/g, '$1')

@@ -81,7 +81,7 @@ async function timedRemoteStats(name: string, url: string, signal: AbortSignal):
   )
 }
 
-const repoCache = new Map<string, GithubRepo | null>()
+const repoCache = new Map<string, GithubRepo>()
 const pendingRepoReads = new Set<string>()
 function cachedRepo(root: string | undefined) {
   if (!root) return undefined
@@ -89,14 +89,14 @@ function cachedRepo(root: string | undefined) {
     pendingRepoReads.add(root)
     rebuiltOnOpen(
       'a later project list reads the repository cache again',
-      (async () => {
-        const key = await githubRepo(root)
-        repoCache.set(root, key ? await readGithubRepo(key) : null)
-        pendingRepoReads.delete(root)
-      })(),
+      githubRepo(root)
+        .then(async (key) => {
+          if (key) repoCache.set(root, await readGithubRepo(key))
+        })
+        .finally(() => pendingRepoReads.delete(root)),
     )
   }
-  return repoCache.get(root) ?? undefined
+  return repoCache.get(root)
 }
 
 function checkoutName(name: string, root: string | undefined) {

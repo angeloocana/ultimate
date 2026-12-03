@@ -5,6 +5,7 @@ import { implementAction, unwrap } from '../../lib/actions.ts'
 import { openaiSecretOrNonOAuthKey } from '../../lib/openai.ts'
 import { secretsAuthContext } from '../../lib/secrets.ts'
 import { ConversationsApi } from '../conversations/api.ts'
+import type { ConversationsService } from '../conversations/api.ts'
 import { ReadAloudApi } from './api.ts'
 import { geminiSpeech } from './gemini-voice.ts'
 import { createRealtimeVoice } from './openai-voice.ts'
@@ -38,17 +39,22 @@ function sectionCache(host: ExtensionHost) {
   return host.resource('read-aloud.prepared-sections', () => new Map<string, string>())
 }
 
-async function rewrite(host: ExtensionHost, markdown: string, signal: AbortSignal) {
-  const conversations = host.need(ConversationsApi)
-  const model = await conversations.summaryModel()
+async function rewrite(
+  host: ExtensionHost,
+  markdown: string,
+  signal: AbortSignal,
+  model: Awaited<ReturnType<ConversationsService['summaryModel']>>,
+) {
   if (!model) return plainSpeech(markdown)
-  const response = await conversations.askSummaryModel(
-    host.modelRuntime,
-    REWRITE_SYSTEM,
-    markdown,
-    AbortSignal.any([signal, AbortSignal.timeout(REWRITE_TIMEOUT_MS)]),
-    { model, maxTokens: 8192 },
-  )
+  const response = await host
+    .need(ConversationsApi)
+    .askSummaryModel(
+      host.modelRuntime,
+      REWRITE_SYSTEM,
+      markdown,
+      AbortSignal.any([signal, AbortSignal.timeout(REWRITE_TIMEOUT_MS)]),
+      { model, maxTokens: 8192 },
+    )
   const text = response.text.trim()
   const keptMostWords = words(text) >= words(plainSpeech(markdown)) * 0.6
   if (response.stopReason !== 'stop' || !text || !keptMostWords) {
@@ -128,11 +134,14 @@ export const actions = {
     if (typeof section !== 'number' || !Number.isInteger(section) || section < 0)
       throw new Error('Expected { section } as a whole number from 0')
     if (section >= parts.length) throw new Error(`The text has ${parts.length} sections`)
+    const model = await host.need(ConversationsApi).summaryModel()
     const cache = sectionCache(host)
-    const key = createHash('sha256').update(parts[section]).digest('hex')
+    const key = createHash('sha256')
+      .update(JSON.stringify([model?.provider, model?.id, model?.thinking, parts[section]]))
+      .digest('hex')
     const cached = cache.get(key)
     if (cached !== undefined) return { sections: parts.length, spoken: cached }
-    const spoken = await rewrite(host, parts[section], signal)
+    const spoken = await rewrite(host, parts[section], signal, model)
     cache.set(key, spoken)
     if (cache.size > CACHED_SECTIONS) cache.delete(cache.keys().next().value!)
     return { sections: parts.length, spoken }

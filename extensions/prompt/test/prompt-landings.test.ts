@@ -1,10 +1,20 @@
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationId, GenerationHooks } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { git } from '../../../lib/git.ts'
-import { buildNote, landings } from '../server.ts'
-import { temp } from '../../../test/helpers.ts'
+import { expect, it, vi } from 'vitest'
+import { git, refFiles } from '../../../lib/git.ts'
+import prompt, { buildNote, docs, landings } from '../server.ts'
+import { createTestExtensionHost, temp } from '../../../test/helpers.ts'
+
+vi.mock('../../../lib/git.ts', async (original) => {
+  const actual = await original<typeof import('../../../lib/git.ts')>()
+  return {
+    ...actual,
+    git: vi.fn<typeof git>(actual.git),
+    refFiles: vi.fn<typeof refFiles>(actual.refFiles),
+  }
+})
 
 it('names the branches that landed between two commits, a worker under its branch', async () => {
   const cwd = await temp()
@@ -57,5 +67,58 @@ it('names the branches that landed between two commits, a worker under its branc
   const build = { id: 'b2', generation: 3, history: [] } as never
   expect(buildNote(build, 'b1', landed)).toBe(
     `Build changed: b1 → b2 · generation 3 · landed: skills: chip (#60), hand edit (${landed[1].sha.slice(0, 7)}), Answer card redesign (#40)`,
+  )
+})
+
+it('names landings for the next conversation after a Git log failure for the same range', async () => {
+  const root = await temp()
+  const from = '1111111111111111111111111111111111111111'
+  const to = '2222222222222222222222222222222222222222'
+  let logUnavailable = true
+  const extension = prompt(
+    createTestExtensionHost({
+      ultimateRoot: root,
+      build: () => ({ id: 'b2', generation: 2, history: [] }),
+      conversations: () => [],
+      harness: () => ({
+        snapshot: async (doc: unknown) => (doc === docs[0] ? { head: from } : {}),
+      }),
+    }),
+  )
+  const hooks = extension.hooks![0].handlers as GenerationHooks
+  const place = async (id: number) => {
+    const conversationId = id as ConversationId
+    const seen = { id: 'b1', head: from }
+    const tx = { doc: async (doc: unknown) => (doc === docs[0] ? seen : {}) } as never
+    await hooks.prepareInput({ conversationId }, BACKGROUND_CONTEXT)
+    const note = await hooks.beforeInput(
+      { kind: 'pi.user' },
+      { tx, conversationId, agent: () => Promise.reject(new Error('Unused')) },
+      BACKGROUND_CONTEXT,
+    )
+    return note!.entries![0].data
+  }
+  await vi.mocked(refFiles).withImplementation(
+    async () => [],
+    async () => {
+      await vi.mocked(git).withImplementation(
+        async (_root, command, ...args) => {
+          if (command === 'rev-parse') return to
+          expect(command).toBe('log')
+          expect(args.at(-1)).toBe(`${from}..${to}`)
+          if (logUnavailable) throw new Error('Git log unavailable')
+          return `${to}\0Named landing\0\x1e`
+        },
+        async () => {
+          expect(await place(2)).toEqual({ from: 'b1', to: 'b2' })
+          logUnavailable = false
+          expect(await place(3)).toEqual({
+            from: 'b1',
+            to: 'b2',
+            landed: [{ title: 'Named landing', sha: to }],
+          })
+        },
+      )
+    },
   )
 })

@@ -27,6 +27,8 @@ function field(text: string, min: number, max: number) {
   return values
 }
 
+const wildcardDay = (part: string) => /^\*(?:\/0*1)?$/.test(part)
+
 function cron(expr: string) {
   const parts = expr.trim().split(/\s+/)
   if (parts.length !== 5) throw new Error('Cron requires five fields')
@@ -34,7 +36,7 @@ function cron(expr: string) {
     field(part, [0, 0, 1, 1, 0][i], [59, 23, 31, 12, 7][i]),
   )
   if (weekdays.has(7)) weekdays.add(0)
-  const eitherDay = parts[2] !== '*' && parts[4] !== '*'
+  const eitherDay = !wildcardDay(parts[2]) && !wildcardDay(parts[4])
   return {
     minutes: [...minutes].toSorted((a, b) => a - b),
     hours: [...hours].toSorted((a, b) => a - b),
@@ -69,6 +71,7 @@ export function parseSchedule(input: string | Schedule, now = Date.now()): Sched
   if (schedule.kind === 'every') {
     if (!Number.isFinite(schedule.ms) || schedule.ms < 1000)
       throw new Error('Intervals must be at least 1s')
+    nextAt(schedule, now)
   } else if (schedule.kind === 'at') {
     const text = schedule.time
     const time =
@@ -88,7 +91,14 @@ export function parseSchedule(input: string | Schedule, now = Date.now()): Sched
 const LEAP_DAY_SEARCH_YEARS = 8
 export function nextAt(schedule: Schedule, after: number): number {
   if (schedule.kind === 'at') return Date.parse(schedule.time)
-  if (schedule.kind === 'every') return after + schedule.ms
+  if (schedule.kind === 'every') {
+    const next = after + schedule.ms
+    if (!Number.isFinite(new Date(next).getTime()))
+      throw new Error(
+        `Schedule "${describeSchedule(schedule)}" exceeds the date range; use a shorter interval`,
+      )
+    return next
+  }
   const { minutes, hours, matchesDate } = cron(schedule.expr)
   const start = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(schedule.tz)
   const firstDay = start.toPlainDate()
@@ -125,10 +135,10 @@ export function describeSchedule(schedule: Schedule): string {
     const days =
       weekday === '1-5'
         ? ' on weekdays'
-        : weekday === '*'
+        : wildcardDay(weekday)
           ? ''
           : ` on weekdays ${weekday} (Sunday=0)`
-    const dates = day === '*' ? '' : ` on month days ${day}`
+    const dates = wildcardDay(day) ? '' : ` on month days ${day}`
     const months = month === '*' ? '' : ` in months ${month}`
     return `${clock}${dates}${dates && days ? ' or' : ''}${days}${months} (${schedule.tz})`
   }
