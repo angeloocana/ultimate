@@ -14,6 +14,13 @@ it('labels a script with no call or one read-only call without the model', () =>
   })
 })
 
+it('does not split an emoji at the fixed search receipt limit', () => {
+  const prefix = 'a'.repeat(39)
+  expect(fixedLine([{ name: 'ultimate.search', args: [prefix + '😀'], status: 'ok' }])).toEqual({
+    line: `Searched history for “${prefix}”`,
+  })
+})
+
 it('labels a failed read-only or empty script without the model, and asks it when a failure may follow a change', () => {
   const read = { name: 'ultimate.entries', args: [1], status: 'error' }
   expect(fixedLine([read], 'Error: Unknown conversation')).toEqual({

@@ -122,3 +122,16 @@ it.each([{ split: splitAttachments }, { split: splitTrailingAttachments }])(
     })
   },
 )
+
+it('round-trips a filename with a newline in a single attachment line', () => {
+  const file = {
+    name: 'draft\nnotes.txt',
+    size: '4 B',
+    mimeType: 'text/plain',
+    path: '/h/attachments/1-a/draftnotes.txt',
+  }
+  const text = withAttachments('Summarise this', [file])
+  const expected = { text: 'Summarise this', files: [file] }
+  expect([splitAttachments(text), splitTrailingAttachments(text)]).toEqual([expected, expected])
+  expect(text.split('\n')).toHaveLength(3)
+})

@@ -9,7 +9,12 @@ import { join } from 'node:path'
 import { obj } from '@earendil-works/pi-schema'
 import type { Models, JsonObject } from '@earendil-works/pi-ai'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
-import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
+import { createModels } from '@earendil-works/pi-ai/models'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux'
 import {
   defineExtension,
   defineTask,
@@ -1140,6 +1145,34 @@ it('stores and exposes a feature and keeps it when omitted', async () => {
   expect(
     (await fixture.server.harness.snapshot(Metadata, fixture.server.root.id, context))?.title,
   ).toBe('Improve the conversation sidebar')
+})
+
+it('keeps complete characters at the generated title, summary, activity and abstract limits', async () => {
+  const expected = {
+    title: 't'.repeat(79),
+    summary: 's'.repeat(419),
+    activity: 'a'.repeat(159),
+    abstract: 'b'.repeat(1199),
+  }
+  const output = Object.fromEntries(
+    Object.entries(expected).map(([key, text]) => [key, text + '😀']),
+  )
+  const models = createModels()
+  const faux = fauxProvider()
+  models.setProvider(faux.provider)
+  faux.setResponses([fauxAssistantMessage(JSON.stringify(output))])
+  expect(
+    await generateSummary(
+      models,
+      'Reply',
+      new AbortController().signal,
+      true,
+      { model: { provider: 'faux', id: 'faux-1', thinking: 'off' } },
+      'reply',
+      false,
+      true,
+    ),
+  ).toEqual(expected)
 })
 
 it('validates reply-only JSON and rejects a malformed activity', async () => {
