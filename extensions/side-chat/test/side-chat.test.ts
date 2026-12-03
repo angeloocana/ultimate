@@ -37,6 +37,7 @@ beforeAll(async () => {
     'models',
     'page-agent',
     'read-aloud',
+    'sender',
     'side-chat',
     'subagents',
     'video',

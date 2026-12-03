@@ -954,10 +954,12 @@ async function sideChatRequest(
         index < before &&
         message.role === 'user' &&
         message.timestamp === said.timestamp &&
-        isDeepStrictEqual(message.content, said.content),
+        typeof message.content !== 'string' &&
+        isDeepStrictEqual(message.content.slice(-said.content.length), said.content),
     )
     if (at < 0) continue
     before = at
+    const added = (messages[at].content as typeof said.content).slice(0, -said.content.length)
     const { audio } = turn.data
     const transcript = audio ? transcripts[audio] : undefined
     let content = transcript
@@ -972,7 +974,7 @@ async function sideChatRequest(
       content = [...content, { type: 'image' as const, data, mimeType }]
     }
     if (content === said.content) continue
-    result[at] = { ...said, content }
+    result[at] = { ...said, content: [...added, ...content] }
     changed = true
   }
   return changed ? result : undefined
