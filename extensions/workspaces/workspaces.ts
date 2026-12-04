@@ -847,23 +847,14 @@ export function workspaces(host: Host) {
           .split('\n')
           .filter(Boolean)
         const files = (
-          await git(
-            workspace.path,
-            '-c',
-            'core.quotePath=false',
-            'diff',
-            '--numstat',
-            '--no-renames',
-            head,
-            tip,
-          )
+          await git(workspace.path, 'diff', '-z', '--numstat', '--no-renames', head, tip)
         )
-          .split('\n')
+          .split('\0')
           .filter(Boolean)
-          .map((line) => {
-            const [addedOrBinaryDash, removedOrBinaryDash, path] = line.split('\t')
+          .map((numstat) => {
+            const [addedOrBinaryDash, removedOrBinaryDash] = numstat.split('\t', 2)
             return {
-              path,
+              path: numstat.slice(addedOrBinaryDash.length + removedOrBinaryDash.length + 2),
               added: Number(addedOrBinaryDash) || 0,
               removed: Number(removedOrBinaryDash) || 0,
             }

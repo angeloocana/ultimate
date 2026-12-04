@@ -65,9 +65,9 @@ async function updateFixture(options: {
     if (argv[0] === 'fetch') return { stdout: '', stderr: '' }
     if (argv[0] === 'log')
       return { stdout: 'bbbbbbb\tsecond change\nccccccc\tfirst change\n', stderr: '' }
-    if (argv[0] === 'diff' && argv[1] === '--name-only') {
+    if (argv[0] === 'diff' && argv.includes('--name-only')) {
       if (argv.includes('pnpm-lock.yaml')) return { stdout: '', stderr: '' }
-      return { stdout: 'extensions/update/server.ts\n', stderr: '' }
+      return { stdout: 'extensions/update/server.ts\0', stderr: '' }
     }
     if (argv[0] === 'merge' && argv[1] === '--ff-only') {
       clone.head = clone.remoteHead

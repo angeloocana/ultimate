@@ -143,8 +143,8 @@ async function fileStates(top: string, paths: ReadonlySet<string>, base: string 
     for (const line of nulRecords(
       await git(top, 'diff', '-z', '--numstat', '--no-renames', base ?? 'HEAD', '--', ...listed),
     )) {
-      const [added, removed, path] = line.split('\t')
-      counts.set(path, {
+      const [added, removed] = line.split('\t', 2)
+      counts.set(line.slice(added.length + removed.length + 2), {
         added: numstatLinesOrZeroForBinary(added),
         removed: numstatLinesOrZeroForBinary(removed),
       })
