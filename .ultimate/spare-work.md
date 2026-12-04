@@ -15,6 +15,7 @@ file pauses dispatches here.
 
 ## Backlog
 
+- [x] c3866533 Cut setup in `test/e2e/disable-each.test.ts` (14.06 s → 9.55 s median, three runs each).
 - [x] aa3f0911 Leaner tests: cut setup in conversation summaries and both supervisor test files without dropping checks.
 - [x] 96425bad Fix the one-shot restart race behind "resets a script when an update changes its ask or once".
 - [x] 8264bbd6 Recheck the core hold before publishing a web bundle (#24384).
