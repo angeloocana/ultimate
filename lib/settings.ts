@@ -17,6 +17,25 @@ export async function readSettings(path: string): Promise<JsonObject> {
   return value as JsonObject
 }
 
+export async function readUserSettingsWithNotice(
+  host: { userHome: string; notice(message: string): void },
+  reported: Map<string, string>,
+): Promise<JsonObject> {
+  const path = userSettingsPath(host.userHome)
+  try {
+    const settings = await readSettings(path)
+    reported.delete(path)
+    return settings
+  } catch (error) {
+    const message = errorMessage(error)
+    if (reported.get(path) !== message) {
+      reported.set(path, message)
+      host.notice(message)
+    }
+    return {}
+  }
+}
+
 export const updateSettings = (path: string, modify: (value: JsonObject) => void) =>
   updateJson(path, readSettings, modify)
 

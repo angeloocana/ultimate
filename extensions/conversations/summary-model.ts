@@ -1,8 +1,6 @@
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import type { JsonObject } from '@earendil-works/pi-durable'
-import { errorMessage } from '../../lib/errors.shared.ts'
-import { readSettings, userSettingsPath } from '../../lib/settings.ts'
+import { readUserSettingsWithNotice } from '../../lib/settings.ts'
 import { previewModel } from '../../lib/agents.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { parseSummaryModel } from './summary-model-ref.shared.ts'
@@ -33,18 +31,7 @@ export async function summaryModelSetting(
     'userHome' | 'projectSettings' | 'settings' | 'projectRoot' | 'notice'
   >,
 ) {
-  const path = userSettingsPath(host.userHome)
-  let user: JsonObject = {}
-  try {
-    user = await readSettings(path)
-    reportedSettings.delete(path)
-  } catch (error) {
-    const message = errorMessage(error)
-    if (reportedSettings.get(path) !== message) {
-      reportedSettings.set(path, message)
-      host.notice(message)
-    }
-  }
+  const user = await readUserSettingsWithNotice(host, reportedSettings)
   const project = await host.projectSettings()
   for (const [source, settings] of [
     ['project', project],

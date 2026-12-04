@@ -9,11 +9,9 @@ import {
   hook,
   ProviderDoc,
 } from '@earendil-works/pi-durable'
-import type { JsonObject } from '@earendil-works/pi-durable'
 import { agentDefinitions, previewModel } from '../../lib/agents.ts'
-import { errorMessage } from '../../lib/errors.shared.ts'
 import { Profile } from '../subagents/api.ts'
-import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
+import { readUserSettingsWithNotice, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { SetAction, StatusAction } from './refs.ts'
@@ -30,21 +28,8 @@ const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
 const fastProvider = (model: string) =>
   FAST_PROVIDERS.some((provider) => model.startsWith(`${provider}/`))
 
-const userFile = (host: Pick<ExtensionHost, 'userHome'>) => userSettingsPath(host.userHome)
-
 async function fastSetting(host: FastHost) {
-  const path = userFile(host)
-  let user: JsonObject = {}
-  try {
-    user = await readSettings(path)
-    reportedSettings.delete(path)
-  } catch (error) {
-    const message = errorMessage(error)
-    if (reportedSettings.get(path) !== message) {
-      reportedSettings.set(path, message)
-      host.notice(message)
-    }
-  }
+  const user = await readUserSettingsWithNotice(host, reportedSettings)
   const project = await host.projectSettings()
   return Object.hasOwn(project, 'fastModels')
     ? { value: project.fastModels, project: true }
@@ -88,7 +73,7 @@ export const actions = {
       throw new Error('Expected { model: "openai-codex/<id>" or "openai/<id>", on: boolean }')
     if ((await fastSetting(host)).project)
       throw new Error('Fast models are set by project settings; edit that file to change them')
-    await updateSettings(userFile(host), (settings) => {
+    await updateSettings(userSettingsPath(host.userHome), (settings) => {
       const listed = new Set(
         Array.isArray(settings.fastModels)
           ? settings.fastModels.filter((entry) => typeof entry === 'string')
