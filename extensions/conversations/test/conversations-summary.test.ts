@@ -1052,6 +1052,7 @@ it.each([
   ['  Conversation\n sidebar\t rendering extra words  ', 'Conversation sidebar rendering'],
   ['ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890 extra words', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'],
   ['Conversation-specific Rendering UI', 'Conversation-specific Rendering'],
+  [`${'a'.repeat(31)}😀 title`, 'a'.repeat(31)],
   ['', undefined],
   [' \n\t ', undefined],
   [null, undefined],

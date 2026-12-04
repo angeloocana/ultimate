@@ -320,14 +320,7 @@ export async function generateSummary(
   const summary = sliceWhole(parsed.summary.replace(/\s+/g, ' ').trim(), 420)
   const feature =
     'feature' in parsed && typeof parsed.feature === 'string'
-      ? parsed.feature
-          .replace(/\s+/g, ' ')
-          .trim()
-          .split(' ')
-          .slice(0, 3)
-          .join(' ')
-          .slice(0, 32)
-          .trim()
+      ? sliceWhole(parsed.feature.replace(/\s+/g, ' ').trim().split(' ', 3).join(' '), 32).trim()
       : undefined
   return { ...result, title, summary, ...(feature ? { feature } : {}) }
 }
