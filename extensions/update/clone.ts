@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { Git } from '../../lib/git.ts'
@@ -133,7 +134,7 @@ export async function summaryFor(
   const cached = await readJson<{ range?: string; lines?: string[] }>(file, {})
   if (cached.range === range) return cached.lines?.length ? cached.lines : undefined
   if (!askWhenNotPolling) return undefined
-  const text = await askWhenNotPolling((await commitMessages()).slice(0, SUMMARY_INPUT_CAP)).catch(
+  const text = await askWhenNotPolling(sliceWhole(await commitMessages(), SUMMARY_INPUT_CAP)).catch(
     meansNone,
   )
   const attemptedSummaryLines = text === undefined ? [] : summaryLines(text)

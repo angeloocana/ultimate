@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { sideSession } from '../../lib/side-session.ts'
 import { randomUUID } from 'node:crypto'
 import { readFile, rm, rmdir } from 'node:fs/promises'
@@ -604,7 +605,7 @@ function signalLine(entry: EntryRecord, sourceName: string) {
       : message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' ')
   ).trim()
   if (!text) return undefined
-  return `${message.role === 'user' ? 'In' : sourceName}: ${text.slice(0, 400)}`
+  return `${message.role === 'user' ? 'In' : sourceName}: ${sliceWhole(text, 400)}`
 }
 
 async function sinceFork(tx: Tx, source: ConversationId, sourceName: string, after: EntryId) {
