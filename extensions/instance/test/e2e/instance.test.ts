@@ -54,18 +54,16 @@ async function assertProject(
   }
   expect((await fetch(`${preview.url}/api/models`)).status).toBe(200)
 }
-async function fixture({ foreign = false } = {}) {
-  const root = await temp('ultimate-preview-')
-  // Child hosts must sweep only this fixture, never the machine's real temporary directory.
-  vi.stubEnv('TMPDIR', root)
-  const checkout = resolve('.')
+const checkout = resolve('.')
+let previewTemplate: Promise<string> | undefined
+async function prepareTemplate() {
+  const root = await temp('ultimate-preview-template-')
   const source = join(root, 'source')
   await git(root, 'clone', '--no-hardlinks', checkout, source)
   await git(source, 'switch', '-c', 'preview-source')
   // The preview runs the clone's committed code: give it this checkout's preview and landing code.
   for (const path of ['extensions/instance', 'extensions/workspaces', 'lib'])
     await cp(join(checkout, path), join(source, path), { recursive: true })
-  await symlink(join(checkout, 'node_modules'), join(source, 'node_modules'))
   await writeFile(
     join(source, '.ultimate/settings.json'),
     JSON.stringify({
@@ -86,6 +84,17 @@ async function fixture({ foreign = false } = {}) {
     'lib',
   )
   await git(source, 'commit', '-m', 'Configure preview setup')
+  return source
+}
+
+async function fixture({ foreign = false } = {}) {
+  const template = await (previewTemplate ??= prepareTemplate())
+  const root = await temp('ultimate-preview-')
+  // Child hosts must sweep only this fixture, never the machine's real temporary directory.
+  vi.stubEnv('TMPDIR', root)
+  const source = join(root, 'source')
+  await git(root, 'clone', template, source)
+  await symlink(join(checkout, 'node_modules'), join(source, 'node_modules'))
   const project = foreign ? join(root, 'app') : source
   if (foreign) {
     await git(root, 'init', '-b', 'main', project)
