@@ -65,8 +65,9 @@ export const thumbOf = (frame: Frame) =>
     async () => {
       const full = await (await fetch(await sourceOf(frame))).blob()
       const bitmap = await createImageBitmap(full, { resizeWidth: THUMB_PX, resizeQuality: 'high' })
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      let canvas: OffscreenCanvas
       try {
+        canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
         canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
       } finally {
         bitmap.close()

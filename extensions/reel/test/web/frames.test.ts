@@ -23,12 +23,15 @@ const frameAt = (entry: number) => ({
   count: 1,
 })
 
-it('closes the thumbnail bitmap when drawing it fails', async () => {
+it.each(['allocate', 'draw'])('closes the thumbnail bitmap when %s fails', async (step) => {
   const close = vi.fn<() => void>()
   vi.stubGlobal('createImageBitmap', async () => ({ width: 4, height: 4, close }))
   vi.stubGlobal(
     'OffscreenCanvas',
     class {
+      constructor() {
+        if (step === 'allocate') throw new Error('allocate failed')
+      }
       getContext() {
         return {
           drawImage() {
@@ -39,7 +42,7 @@ it('closes the thumbnail bitmap when drawing it fails', async () => {
     },
   )
   const { thumbOf } = await import('../../frames.solid.tsx')
-  await expect(thumbOf(frameAt(1))).rejects.toThrow('draw failed')
+  await expect(thumbOf(frameAt(1))).rejects.toThrow(`${step} failed`)
   expect(close).toHaveBeenCalledOnce()
 })
 
