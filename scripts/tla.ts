@@ -73,7 +73,7 @@ function spec(config: string) {
 
 export function outcome(output: string) {
   if (output.includes('Model checking completed. No error has been found.')) return 'pass'
-  return /Invariant (\w+) is violated/.exec(output)?.[1] ?? 'error'
+  return /Invariant (\w+) is violated/.exec(output)?.[1]
 }
 
 async function check(javaPath: string, jarPath: string, config: string) {
@@ -107,7 +107,7 @@ async function check(javaPath: string, jarPath: string, config: string) {
       )
       return true
     }
-    console.error(`✗ ${name}: expected ${expected}, got ${got}\n${output.trim()}`)
+    console.error(`✗ ${name}: expected ${expected}, got ${got ?? 'a TLC error'}\n${output.trim()}`)
     return false
   } finally {
     await rm(meta, { recursive: true, force: true })

@@ -7,14 +7,15 @@ import { expectation, outcome } from '../scripts/tla.ts'
 let folder: string | undefined
 afterEach(() => folder && rmSync(folder, { recursive: true, force: true }))
 
-it('reads a pass, a violated invariant and anything else, such as a Java launch error, as an error', () => {
+it('distinguishes a violated invariant named error from a Java launch failure', () => {
   expect(
     outcome('1234 distinct states found\nModel checking completed. No error has been found.'),
   ).toBe('pass')
   expect(
     outcome('Error: Invariant OneReport is violated.\nThe behavior up to this point is:'),
   ).toBe('OneReport')
-  expect(outcome('undefined\n\nspawnSync java ENOENT')).toBe('error')
+  expect(outcome('Error: Invariant error is violated.')).toBe('error')
+  expect(outcome('Could not find or load main class tlc2.TLC')).toBeUndefined()
 })
 
 it('requires the expect header on a config', () => {
