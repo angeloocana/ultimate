@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -267,6 +267,7 @@ test('fails the web build when web/public cannot be listed for a reason other th
     expect(web.info().id).toBe('')
     expect(web.info().error).toMatch(/^The web UI did not build:.*ENOTDIR/)
     expect(notices).toEqual([expect.stringMatching(/^The web UI did not build:.*ENOTDIR/)])
+    expect(await readdir(join(home, 'web'))).toEqual(['next'])
 
     await rm(join(root, 'web/public'))
     await web.rebuild()

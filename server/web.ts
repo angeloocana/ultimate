@@ -1,5 +1,5 @@
 import { createReadStream, renameSync } from 'node:fs'
-import { mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { inExtensionTests } from '../shared/extension-api.ts'
@@ -236,7 +236,6 @@ export async function createWeb(options: {
       () => false,
     )
     if (identicalBundleExists) await rm(outDir, { recursive: true, force: true })
-    else await rename(outDir, bundlePath)
     const publicFiles = (
       (await readdir(join(webRoot, 'public'), { recursive: true }).catch(ignoring(isMissing))) ?? []
     ).map((file) => join(webRoot, 'public', file))
@@ -273,6 +272,7 @@ export async function createWeb(options: {
         stale = true
         return
       }
+      if (!identicalBundleExists) renameSync(outDir, bundlePath)
       renameSync(stagedManifest, manifestFile)
       manifest = next
     } finally {
