@@ -67,6 +67,8 @@ import type { CallSummary } from './refs.ts'
 import { PendingDoc, SummaryDoc } from './api.ts'
 import {
   fixedLine,
+  returnedHint,
+  shapeOf,
   parseSummary,
   SCRIPT_FAILED,
   SUMMARY_SYSTEM,
@@ -419,13 +421,13 @@ export default function codemode(host: ExtensionHost) {
     spread: true,
     execute: async (args, api, context) => {
       const values = Array.isArray(args) ? args : []
-      const record = (status: string) =>
+      const record = (status: string, shape?: string) =>
         helperCallsByTask
           .get(api.taskId)
-          ?.push({ name: `ultimate.${helper.name}`, args: values, status })
+          ?.push({ name: `ultimate.${helper.name}`, args: values, status, shape })
       try {
         const value = asJson(await helper.execute(values, api.conversationId, context)) ?? null
-        record('ok')
+        record('ok', shapeOf(value))
         return value
       } catch (error) {
         if (!context.abortSignal?.aborted) record('error')
@@ -628,8 +630,14 @@ export default function codemode(host: ExtensionHost) {
             : undefined
         },
         afterTool: async (call, result, api) => {
-          if (topLevelCodemode(call)) await summarize(api, call, result)
-          return undefined
+          if (!topLevelCodemode(call)) return undefined
+          const hint = result.isError
+            ? returnedHint(helperCallsByTask.get(api.taskId) ?? [])
+            : undefined
+          await summarize(api, call, result)
+          return hint
+            ? { ...result, output: [...(result.output ?? []), { type: 'text', text: hint }] }
+            : undefined
         },
       }),
     ],
