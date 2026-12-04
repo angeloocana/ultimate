@@ -18,15 +18,11 @@ const row = (...cells: string[]) =>
 console.log(row('area', 'files', 'tokens', 'share'))
 for (const area of areas) {
   const own = files.filter((file) => file.area === area)
-  if (own.length)
-    console.log(
-      row(
-        area,
-        String(own.length),
-        formatTokens(sum(own)),
-        `${Math.round((sum(own) / total) * 100)}%`,
-      ),
-    )
+  if (own.length) {
+    const tokens = sum(own)
+    const share = total ? Math.round((tokens / total) * 100) : 0
+    console.log(row(area, String(own.length), formatTokens(tokens), `${share}%`))
+  }
 }
 console.log(row('total', String(files.length), formatTokens(total), ''))
 

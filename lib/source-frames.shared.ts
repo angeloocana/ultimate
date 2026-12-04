@@ -1,6 +1,6 @@
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 
-const frame = /(https?:\/\/[^\s()]+?\.m?js):(\d+):(\d+)/g
+const frame = /(https?:\/\/[^\s()?#]+?\.m?js(?:\?[^\s()]*)?):(\d+):(\d+)/g
 
 export async function sourceFrames(
   text: string,

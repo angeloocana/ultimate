@@ -1,10 +1,18 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { prebuiltWeb, fauxServer, temp } from '../helpers.ts'
+import { writeJson } from '../../lib/json-file.ts'
+import { defaultOff } from '../../shared/extension-api.ts'
+import { fauxServer, sourceCopy, temp } from '../helpers.ts'
+import { buildWeb } from './prebuilt-web.ts'
 
-it('builds the production web UI with every facet', () => {
-  expect(prebuiltWeb().bundle).toBeTruthy()
+it('builds the production web UI with every facet', async () => {
+  const home = await temp('ultimate-web-all-facets-')
+  const ultimateRoot = await sourceCopy(home)
+  await writeJson(join(ultimateRoot, '.ultimate/settings.json'), {
+    extensions: { enable: defaultOff },
+  })
+  expect((await buildWeb(ultimateRoot, home, home)).bundle).toBeTruthy()
 })
 
 it('boots and serves a web bundle from a read-only source directory', async () => {
