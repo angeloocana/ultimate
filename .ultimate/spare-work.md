@@ -447,3 +447,6 @@ file pauses dispatches here.
 - [x] e3bd7e9f covered `lib/log-tail.ts`: 62.50% → 100% branch coverage (missing logs, read errors, and partial lines).
 - [x] e3bd7e9f covered `extensions/tasks/server.ts`: 33.96% → 43.39% branch coverage (first task start times).
 - [x] e3bd7e9f covered `lib/database-files.ts`: 66.66% → 66.66% branch coverage (new assertions for moving SQLite sidecars and dropping stale ones).
+- [x] 8ddcabf4 covered `lib/spawn-helper.ts`: 90.3% → 92.5% line coverage (macOS e2e, including the helper subprocess).
+- [x] 8ddcabf4 covered `lib/process-group.ts`: 84.0% → 85.7% line coverage (macOS e2e, including the launcher's failed PID-file write).
+- [x] 8ddcabf4 covered `lib/cgroup.ts`: 12.7% → 25.3% line coverage (macOS e2e; Linux cgroup v2 sweep skipped).
