@@ -136,12 +136,15 @@ export async function postAction(
     throw new Error(
       `${target.label} has an invalid URL ${JSON.stringify(target.url)}; fix it in its remote settings`,
     )
-  const response = await fetch(`${target.url}/api/extensions/${extension}/actions/${action}`, {
-    method: 'POST',
-    headers: { Origin: admittedOrigin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ args }),
-    signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]),
-  }).catch((error: unknown) => {
+  const response = await fetch(
+    `${target.url.replace(/\/+$/, '')}/api/extensions/${extension}/actions/${action}`,
+    {
+      method: 'POST',
+      headers: { Origin: admittedOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ args }),
+      signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]),
+    },
+  ).catch((error: unknown) => {
     throw new Error(`${target.label} did not answer at ${target.url}: ${String(error)}`)
   })
   const text = await response.text()
