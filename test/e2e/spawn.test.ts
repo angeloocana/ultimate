@@ -1,4 +1,5 @@
-import { execFileSync, spawn as nodeSpawn } from 'node:child_process'
+import { spawn as nodeSpawn } from 'node:child_process'
+import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -6,6 +7,7 @@ import { ignoring, isMissing } from '../../lib/errors.shared.ts'
 import { exec } from '../../lib/exec.ts'
 import { spawn } from '../../lib/spawn.ts'
 import { temp, until } from '../helpers.ts'
+import { running } from './process-helpers.ts'
 
 const parentOf = async (pid: number) =>
   Number((await exec('ps', ['-o', 'ppid=', '-p', String(pid)])).stdout.trim())
@@ -18,16 +20,6 @@ afterEach(() => {
   grandchildren.clear()
 })
 
-function running(pid: number) {
-  try {
-    const state = execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
-    return !state.trim().startsWith('Z')
-  } catch (error) {
-    if ((error as { status?: number }).status === 1) return false
-    throw error
-  }
-}
-
 async function startsGrandchild() {
   const pidFile = join(await temp(), 'grandchild')
   const script = `sleep 60 & echo $! > "$0"; wait`
@@ -35,6 +27,7 @@ async function startsGrandchild() {
     await until(
       async () =>
         (await readFile(pidFile, 'utf8').catch(ignoring(isMissing)))?.endsWith('\n') ?? false,
+      2000,
     )
     const pid = Number((await readFile(pidFile, 'utf8')).trim())
     grandchildren.add(pid)
@@ -43,7 +36,25 @@ async function startsGrandchild() {
   return { args: ['-c', script, pidFile], recorded }
 }
 
-const gone = (pid: number) => until(() => !running(pid))
+const gone = (pid: number) => until(() => !running(pid), 2000)
+
+it('stops a spawned group and does not signal it again after close', async () => {
+  const { args, recorded } = await startsGrandchild()
+  const child = spawn('sh', args, { stdio: 'ignore' })
+  const closed = once(child, 'close')
+  try {
+    const grandchild = await recorded()
+    expect(running(grandchild)).toBe(true)
+    expect(child.kill()).toBe(true)
+    await gone(grandchild)
+    expect(await closed).toEqual([null, 'SIGTERM'])
+    expect(running(child.pid!)).toBe(false)
+    expect(child.kill()).toBe(false)
+  } finally {
+    if (child.pid && running(child.pid)) process.kill(-child.pid, 'SIGKILL')
+    await closed
+  }
+})
 
 it('an aborted exec stops the whole process group, grandchildren included', async () => {
   const { args, recorded } = await startsGrandchild()
