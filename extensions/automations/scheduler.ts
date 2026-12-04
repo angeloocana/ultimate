@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { AgentDoc, defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -303,6 +304,6 @@ function finish(
   if (run) {
     run.status = status
     run.finishedAt = Date.now()
-    if (answer !== undefined) run.answer = answer.trim().split('\n')[0].slice(0, 200)
+    if (answer !== undefined) run.answer = sliceWhole(answer.trim().split('\n')[0], 200)
   }
 }

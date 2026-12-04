@@ -35,12 +35,13 @@ type Answer = {
 
 async function failure(response: Response) {
   const body = await response.text()
-  let message = body.slice(0, 1000) || response.statusText
   const parsed = parseJson(body)
-  if (parsed === undefined) message = `Google answered HTTP ${response.status}: ${message}`
-  else if (isObject(parsed) && isObject(parsed.error) && typeof parsed.error.message === 'string')
-    message = parsed.error.message.trim()
-  return new GeminiError(response.status, message)
+  return new GeminiError(
+    response.status,
+    isObject(parsed) && isObject(parsed.error) && typeof parsed.error.message === 'string'
+      ? parsed.error.message.trim()
+      : `Google answered HTTP ${response.status}: ${body.slice(0, 1000) || response.statusText}`,
+  )
 }
 
 function remoteOf(file: FileResource): RemoteFile {

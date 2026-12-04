@@ -98,6 +98,10 @@ it('omits the whole nested code block from speech', () => {
 
 it('reads the link label without leaking parentheses from the destination', () => {
   expect(plainSpeech('Read [the docs](https://example.com/a_(b)) now.')).toBe('Read the docs now.')
+  expect(plainSpeech('Read [the docs](<https://example.com/a(b>) now.')).toBe('Read the docs now.')
+  expect(plainSpeech('Read [the docs](<https://example.com/a)b> "t") now.')).toBe(
+    'Read the docs now.',
+  )
 })
 
 it('strips what does not work heard and keeps every point', () => {

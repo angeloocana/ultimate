@@ -2,7 +2,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { temp } from '../../../test/helpers.ts'
+import { matchesShortcut } from '@ui-sdk/core'
 import { actions } from '../server.ts'
+import {
+  keyNamesWithUiSdkAliases as keyNames,
+  namedKeyValuesBrowsersReportExceptModifiers as namedKeyValues,
+} from '../key-names.ts'
 
 async function home(settings?: object) {
   const userHome = await temp()
@@ -85,4 +90,26 @@ it('refuses empty keys and a "shortcuts" that is not an object, writing nothing'
     )
     expect(await settingsOf(broken)).toEqual({ shortcuts })
   }
+})
+
+// The typo check from 80f0ca9b dropped saved ContextMenu and MediaPlayPause shortcuts that the matcher still fired.
+it('keeps every key name the shortcut matcher fires on', async () => {
+  const saved = await home({
+    shortcuts: { 'ui.menu': 'shift+ContextMenu', 'read-aloud.toggle': 'MediaPlayPause' },
+  })
+  expect(await actions.list(null, saved)).toEqual({
+    'ui.menu': 'shift+ContextMenu',
+    'read-aloud.toggle': 'MediaPlayPause',
+  })
+  const press = (key: string) =>
+    ({ key, code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false }) as never
+  const pressed = [' ', ...namedKeyValues, ...Array.from({ length: 24 }, (_, i) => `F${i + 1}`)]
+  expect(
+    [...keyNames].filter(
+      (name) => !pressed.some((key) => matchesShortcut(press(key), name, false)),
+    ),
+  ).toEqual([])
+  expect(
+    namedKeyValues.filter((key) => !matchesShortcut(press(key), key.toLowerCase(), false)),
+  ).toEqual([])
 })

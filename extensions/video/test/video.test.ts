@@ -282,6 +282,19 @@ it('uploads each part once, waits for ACTIVE, asks with its file URI and replays
   ])
 })
 
+// A JSON null body lost the status: the error said only "null".
+it('keeps the HTTP status when Google answers an error without a message', async () => {
+  const { fake } = google({ fail: gemini(502, null) })
+  const f = await fixture(succeeds, fake)
+  const id = await f.upload(Buffer.from('original clip'))
+  await f.prepared(id)
+  await actions.ask({ id, question: 'One' }, f.action)
+  await actions.ask({ id, question: 'Two' }, f.action)
+  await expect(actions.ask({ id, question: 'Three' }, f.action)).rejects.toThrow(
+    'Google answered HTTP 502: null',
+  )
+})
+
 it('re-uploads an expiring part, deletes uploads on remove and passes on a 402', async () => {
   const depleted = gemini(402, {
     error: {

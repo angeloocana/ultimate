@@ -315,6 +315,7 @@ export const contains = (cwd: string, ancestor: string, descendant: string) =>
     () => false,
   )
 const lines = (text: string) => text.split('\n').filter(Boolean)
+const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const failure = (error: unknown) => {
   const output = error as Error & { stdout?: string; stderr?: string }
   return `${output.stdout ?? ''}${output.stderr ?? ''}${output.stdout || output.stderr ? '' : output.message}`
@@ -832,9 +833,7 @@ export function createLander(
               )
             const refs = touchedBy(
               staleRefs(path, await projectFiles(path)),
-              lines(
-                await git(path, '-c', 'core.quotePath=false', 'diff', '--name-only', base, 'HEAD'),
-              ),
+              nulRecords(await git(path, 'diff', '-z', '--name-only', base, 'HEAD')),
             ).map(formatStaleRef)
             checkedIntegration = await runtime.memo<CheckedIntegration>(
               `prepared:${id}:${attempt}`,
@@ -880,17 +879,7 @@ export function createLander(
             sha: integrated,
             base,
             commits: lines(await git(source, 'log', '--oneline', `${base}..${integrated}`)),
-            paths: lines(
-              await git(
-                source,
-                '-c',
-                'core.quotePath=false',
-                'diff',
-                '--name-only',
-                base,
-                integrated,
-              ),
-            ),
+            paths: nulRecords(await git(source, 'diff', '-z', '--name-only', base, integrated)),
             flaky,
             ...(refs?.length ? { refs } : {}),
             ...(weight ? { weight } : {}),

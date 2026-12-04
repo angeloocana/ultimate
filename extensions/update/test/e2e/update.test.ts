@@ -54,11 +54,12 @@ it('names the layers a range touches', () => {
   ).toEqual({ core: true, bin: true, lockfile: true, live: false })
 })
 
-// Git quotes non-ASCII paths ("server/caf\303\251.ts"), which no layer rule matched: a core change looked live.
-it('reads a non-ASCII core path as core', async () => {
+// Git quotes non-ASCII paths ("server/caf\303\251.ts"), and even with core.quotePath=false a tab or a double quote,
+// which no layer rule matched: a core change looked live.
+it('reads a core path with a non-ASCII character, tab or quote as core', async () => {
   const { clone, push } = await fixture()
   const run = gitIn(clone)
-  await push({ 'server/café.ts': 'x\n' })
+  await push({ 'server/café\t".ts': 'x\n' })
   await fetchIfDue(run, clone, Date.now(), true)
   expect((await cloneState(run, clone)).layers).toMatchObject({ core: true, live: false })
 })

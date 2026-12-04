@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { existsSync } from 'node:fs'
 import {
   AgentDoc,
@@ -19,7 +20,8 @@ import { MessageEntry, NoteEntry } from '../entries/api.ts'
 import { Profile, Standing } from './api.ts'
 import { ContinuedEntry } from './refs.ts'
 
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+const cut = (text: string, max: number) =>
+  text.length > max ? `${sliceWhole(text, max - 1)}…` : text
 const string = (value: unknown) => (typeof value === 'string' ? value : undefined)
 const titleOf = (metadata: { title?: unknown; inputTitle?: unknown } | undefined) =>
   string(metadata?.title ?? metadata?.inputTitle)

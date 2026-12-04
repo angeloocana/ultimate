@@ -803,3 +803,31 @@ it('names the next fire in UTC and from now in the tool receipt and list', async
   expect(list[1]).not.toContain('next:')
   expect(list[2]).toContain('next: 2026-11-22T19:00:00Z')
 })
+
+it('cuts a run answer and a script preview on whole characters', async () => {
+  const f = await fixture()
+  const a = (await f.action('create', {
+    name: 'Emoji',
+    prompt: `${'a'.repeat(191)}😀`,
+    schedule: 'every 1d',
+  })) as Automation
+  await f.action('run', { id: a.id })
+  await until(async () => (await f.records())[0].runs.at(-1)?.status === 'done')
+  expect((await f.records())[0].runs.at(-1)!.answer).toBe(`Answer: ${'a'.repeat(191)}`)
+  const caller = await f.opened.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  const watch = (await f.action(
+    'create',
+    { name: 'Watch', ask: 'Watch a PR' },
+    caller.id,
+  )) as Automation
+  const { path } = (await f.action('script', { id: watch.id })) as { path: string }
+  await mkdir(join(path, '..'), { recursive: true })
+  await writeFile(path, `${'a'.repeat(65535)}😀`)
+  expect(await f.action('script', { id: watch.id })).toEqual({
+    path,
+    text: `${'a'.repeat(65535)}\n…`,
+  })
+})

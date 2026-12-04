@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { Git } from '../../lib/git.ts'
@@ -89,7 +90,7 @@ export async function cloneState(
   if (!state.behind) return result
   const range = `HEAD..${state.remote}`
   const log = await git('log', '-5', '--format=%h%x09%s', range)
-  const files = await git('-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD', state.remote)
+  const files = await git('diff', '-z', '--name-only', 'HEAD', state.remote)
   return {
     ...result,
     remoteHead: await git('rev-parse', state.remote),
@@ -100,7 +101,7 @@ export async function cloneState(
         const [sha, ...subject] = line.split('\t')
         return { sha, subject: subject.join('\t') }
       }),
-    layers: layersOf(files.split('\n').filter(Boolean)),
+    layers: layersOf(files.split('\0').filter(Boolean)),
   }
 }
 
@@ -133,7 +134,7 @@ export async function summaryFor(
   const cached = await readJson<{ range?: string; lines?: string[] }>(file, {})
   if (cached.range === range) return cached.lines?.length ? cached.lines : undefined
   if (!askWhenNotPolling) return undefined
-  const text = await askWhenNotPolling((await commitMessages()).slice(0, SUMMARY_INPUT_CAP)).catch(
+  const text = await askWhenNotPolling(sliceWhole(await commitMessages(), SUMMARY_INPUT_CAP)).catch(
     meansNone,
   )
   const attemptedSummaryLines = text === undefined ? [] : summaryLines(text)

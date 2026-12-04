@@ -56,10 +56,14 @@ function linkLabels(text: string) {
     if (paren === '(') openings.push(index)
     else if (paren === ')' && openings.length) closings.set(openings.pop()!, index)
   }
+  const angleDestination = /<(?:[^<>\n\\]|\\.)*>[^()]*\)/y
   let plain = ''
   let from = 0
   for (const { 0: prefix, 1: label, index } of links) {
-    const end = closings.get(index + prefix.length - 1)
+    angleDestination.lastIndex = index + prefix.length
+    const end = angleDestination.test(text)
+      ? angleDestination.lastIndex - 1
+      : closings.get(index + prefix.length - 1)
     if (index < from || end === undefined) continue
     plain += text.slice(from, index) + label
     from = end + 1

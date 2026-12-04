@@ -5,6 +5,7 @@ import { readSettings, updateSettings, userSettingsPath } from '../../lib/settin
 import type { ExtensionAction } from '../../server/actions.ts'
 import { ListAction, ResetAction, SetAction } from './refs.ts'
 import type { Shortcuts } from './refs.ts'
+import { keyNamesWithUiSdkAliases as keyNames } from './key-names.ts'
 
 export const reloadOnSettings = true
 
@@ -32,32 +33,6 @@ const modifiers = new Set([
   'command',
 ])
 
-const keyNames = new Set([
-  'backspace',
-  'delete',
-  'del',
-  'enter',
-  'return',
-  'escape',
-  'esc',
-  'tab',
-  'space',
-  'up',
-  'down',
-  'left',
-  'right',
-  'arrowup',
-  'arrowdown',
-  'arrowleft',
-  'arrowright',
-  'home',
-  'end',
-  'pageup',
-  'pagedown',
-  'insert',
-  ...Array.from({ length: 24 }, (_, index) => `f${index + 1}`),
-])
-
 const keysProblem = (keys: string) => {
   const parts = keys.split('+')
   const key = parts.pop()!
@@ -68,7 +43,7 @@ const keysProblem = (keys: string) => {
   )
     return 'keys must be modifiers (mod, ctrl, alt, shift, meta) and one key, such as mod+shift+j, or null to turn it off'
   if (key.length > 1 && !keyNames.has(key.toLowerCase()))
-    return `"${key}" in ${keys} is not a key: use one character or a key name (${[...keyNames].filter((name) => !/^f\d/.test(name)).join(', ')}, f1–f24)`
+    return `"${key}" in ${keys} is not a key: use one character or a key name, such as enter, esc, space, up, pagedown, contextmenu or f1–f24`
   return undefined
 }
 

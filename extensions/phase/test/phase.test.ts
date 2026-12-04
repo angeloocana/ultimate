@@ -433,3 +433,8 @@ it('abandons a request on restart without resending and clears pending', async (
   expect(ask).toHaveBeenCalledTimes(1)
   expect((await f.snapshot())?.conversations).toEqual({})
 })
+
+it('clips the request on whole characters', () => {
+  const request = entry(1, { role: 'user', content: `${'a'.repeat(1499)}😀` }, true)
+  expect(phaseState([request], []).request).toBe('a'.repeat(1499))
+})

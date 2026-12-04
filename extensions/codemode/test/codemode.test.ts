@@ -1158,3 +1158,27 @@ it('keeps ultimate helper summary records in memory, so a replayed script does n
     await new Promise<void>((done) => remote.close(() => done()))
   }
 })
+
+it('names the shape of the last ultimate.* result when a script fails, never on success', async () => {
+  const { server } = await fixture()
+  await run(server, 'return 1', 'first prompt')
+  const failed = await run(
+    server,
+    `const entries = await ultimate.entries(1, { limit: 2 }); return entries.data.slice(0, 10)`,
+  )
+  expect(failed.data.isError).toBe(true)
+  const hint = failed.data.content.at(-1)!.text!
+  expect(hint).toMatch(
+    /^Last ultimate\.entries\(…\) returned: Array\(2\) of \{id: number, kind: string, /,
+  )
+  expect(hint).not.toContain('first prompt')
+  expect(hint.length).toBeLessThanOrEqual(200)
+
+  const plain = await run(server, `const value = 'x'; return value.data.slice(0)`)
+  expect(plain.data.isError).toBe(true)
+  expect(plain.text).not.toContain('returned:')
+
+  const ok = await run(server, `return (await ultimate.entries(1, { limit: 1 })).length`)
+  expect(ok.data.isError).toBe(false)
+  expect(ok.text).not.toContain('returned:')
+})

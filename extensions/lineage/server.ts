@@ -134,7 +134,7 @@ function contentText(content: Message['content']) {
 function transcriptLineWithoutThinking(message: Message) {
   if (message.role === 'user') return `[User]: ${contentText(message.content)}`
   if (message.role === 'toolResult')
-    return `[Tool result]: ${contentText(message.content).slice(0, TRANSCRIPT_TOOL_RESULT_CHARS)}`
+    return `[Tool result]: ${sliceWhole(contentText(message.content), TRANSCRIPT_TOOL_RESULT_CHARS)}`
   if (message.role !== 'assistant') return ''
   const said = message.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
   const calls = message.content.flatMap((part) =>
@@ -411,7 +411,7 @@ function lineage(host: ExtensionHost) {
                 ? {
                     text:
                       answer.text.length > FINISHED_CHARS
-                        ? `${answer.text.slice(0, FINISHED_CHARS)}…`
+                        ? `${sliceWhole(answer.text, FINISHED_CHARS)}…`
                         : answer.text,
                     answer: answer.id,
                   }

@@ -118,18 +118,19 @@ it('lists what the set-aside path touched, counted against the entry, and leaves
   expect(await readFile(join(f.repo, 'base.ts'), 'utf8')).toBe('written\n')
 })
 
-// Git quoted non-ASCII names, so the card showed "caf\303\251.ts" with no line counts.
-it('lists non-ASCII file names as they are, with their counts', async () => {
+// Git quoted non-ASCII names, so the card showed "caf\303\251.ts" with no line counts; a tab in the name then keyed
+// the counts by the part before it.
+it('lists non-ASCII and tab file names as they are, with their counts', async () => {
   const f = await fixture(true)
   await f.ask('one')
   const at = await f.tail()
-  const late = await f.commit('café.ts', 'a\nb\n', 'late')
+  const late = await f.commit('café\t.ts', 'a\nb\n', 'late')
   await f.recorded(late, 'late')
   await f.ask('EDIT naïve.md')
   const preview = (await f.call('rewindPreview', { conversation: f.conversation.id, at })).data
   expect(preview.result.files).toEqual([
     { path: 'naïve.md', untracked: true },
-    { path: 'café.ts', added: 2, removed: 0 },
+    { path: 'café\t.ts', added: 2, removed: 0 },
   ])
 })
 

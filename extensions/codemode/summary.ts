@@ -2,7 +2,7 @@ import { sliceWhole } from '../../lib/format.shared.ts'
 import { parseJson } from '../../lib/object.shared.ts'
 import type { CallSummary } from './refs.ts'
 
-export type Call = { name: string; args: unknown; status: string }
+export type Call = { name: string; args: unknown; status: string; shape?: string }
 
 const parsedArgs = (args: string) => {
   const parsed = parseJson(args)
@@ -45,6 +45,26 @@ const READ_TOOLS: Record<string, (args: Record<string, unknown>) => string> = {
 const argsOf = (call: Call) => (Array.isArray(call.args) ? call.args : [call.args])
 
 export const SCRIPT_FAILED = 'Script failed'
+
+const typeOf = (value: unknown) =>
+  value === null ? 'null' : Array.isArray(value) ? `Array(${value.length})` : typeof value
+
+const keysOf = (value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? `{${Object.entries(value)
+        .map(([key, item]) => `${key.replace(/\s+/g, ' ')}: ${typeOf(item)}`)
+        .join(', ')}}`
+    : typeOf(value)
+
+export const shapeOf = (value: unknown) =>
+  Array.isArray(value) && value.length ? `${typeOf(value)} of ${keysOf(value[0])}` : keysOf(value)
+
+export function returnedHint(calls: readonly Call[]) {
+  const last = calls.findLast((call) => call.shape !== undefined)
+  if (!last) return undefined
+  const line = `Last ${last.name}(…) returned: ${last.shape}`
+  return line.length > 200 ? `${sliceWhole(line, 199)}…` : line
+}
 
 export function fixedLine(
   calls: readonly Call[],
