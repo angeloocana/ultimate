@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { Metadata } from '../../../../server/metadata.ts'
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { JsonValue } from '@earendil-works/chord/json'
@@ -39,10 +39,12 @@ afterEach(async () => {
   await app?.close()
 })
 
-type FixtureOptions = { localSetup?: boolean; privateSource?: boolean }
+type FixtureOptions = { localSetup?: boolean; ultimateRoot?: string }
 
-async function prepareFixture({ localSetup = true, privateSource = false }: FixtureOptions = {}) {
-  const ultimateRoot = privateSource ? resolve('.') : linkedSource
+async function prepareFixture({
+  localSetup = true,
+  ultimateRoot = linkedSource,
+}: FixtureOptions = {}) {
   const root = await temp('ultimate-automations-')
   const projectRoot = join(root, 'project')
   const userHome = join(root, 'user')
@@ -546,7 +548,18 @@ it("keeps a later chapter's scripts in their own folder, apart from the first ch
 })
 
 it('keeps listing and supervising scripts after a reload bumps the ledger version', async () => {
-  const { app, folder } = await fixture({ privateSource: true })
+  const ultimateRoot = await linkServerSource(
+    await temp('ultimate-automations-reload-source-'),
+    automationsExtensions.filter((name) => name !== 'automations'),
+    { watch: true },
+  )
+  await Promise.all([
+    cp(resolve('extensions/automations'), join(ultimateRoot, 'extensions/automations'), {
+      recursive: true,
+    }),
+    ...['lib', 'server', 'shared'].map((name) => symlink(resolve(name), join(ultimateRoot, name))),
+  ])
+  const { app, folder } = await fixture({ ultimateRoot })
   const sub = await create(app)
   const get = async () =>
     (
@@ -559,8 +572,7 @@ it('keeps listing and supervising scripts after a reload bumps the ledger versio
     ).find((a) => a.id === sub.id)!
   await writeRun(folder(sub.id), 'sleep 60')
   const before = (await call(app, 'resume', sub.id)) as Automation
-  // ultimateRoot is an isolated source copy; never mutate the working checkout here.
-  const file = join(app.host.ultimateRoot, 'extensions/automations/server.ts')
+  const file = join(ultimateRoot, 'extensions/automations/server.ts')
   const source = await readFile(file, 'utf8')
   const loaded = () => app.extensions.info().find((e) => e.name === 'automations')!.server!.loadedAt
   const previous = loaded()
