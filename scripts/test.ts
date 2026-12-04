@@ -126,7 +126,9 @@ async function browserTests(cwd: string) {
     '-e',
     'launchTestBrowser',
     '--',
-    'test/e2e/*.test.ts',
+    ':(glob)test/e2e/**/*.test.ts',
+    ':(glob)extensions/*/test/e2e/**/*.test.ts',
+    ':(glob).ultimate/extensions/*/test/e2e/**/*.test.ts',
   )
 }
 

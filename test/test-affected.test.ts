@@ -39,4 +39,5 @@ it('treats a deleted project extension folder as empty', () => {
 it('selects browser tests that launch through launchTestBrowser for a core-tier change', async () => {
   const selected = await selectByPath(process.cwd(), ['extensions/agent/web.solid.tsx'])
   expect(selected).toContain('test/e2e/image-resize.test.ts')
+  expect(selected).toContain('extensions/browser/test/e2e/automated-page.test.ts')
 })
