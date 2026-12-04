@@ -197,10 +197,10 @@ it('names a check the kernel killed for memory as out of memory', async () => {
 it('keeps successful summaries and clears both timers', async () => {
   vi.useFakeTimers()
   vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
-    options.onOutput('first\nlast\n')
+    options.onOutput('first\n' + 'a'.repeat(199) + '😀\n')
     return { code: 0, outOfMemory: false }
   })
-  expect(await runLanderCheck('.', 'print', context)).toEqual({ summary: 'last' })
+  expect(await runLanderCheck('.', 'print', context)).toEqual({ summary: 'a'.repeat(199) })
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -244,5 +244,20 @@ it('names a failed test on the last output line even without a trailing newline'
   })
   expect(await runLanderCheck('.', 'pnpm test', context)).toMatchObject({
     cause: 'exit 1: test/last.test.ts > ends without newline',
+  })
+})
+
+it('keeps a split oversized failure at EOF and clips its name and tail to whole characters', async () => {
+  const prefix = 'FAIL ' + 'a'.repeat(294)
+  const tail = 'b'.repeat(2999)
+  vi.mocked(runGroup).mockImplementation(async (_program, _args, { onOutput }) => {
+    onOutput('FA')
+    onOutput(prefix.slice(2) + '😀' + 'x'.repeat(1100))
+    onOutput('😀' + tail)
+    return { code: 1, outOfMemory: false }
+  })
+  expect(await runLanderCheck('.', 'pnpm test', context)).toEqual({
+    cause: `exit 1: ${prefix.slice(5)}`,
+    failure: `exit 1\nFailed tests:\n${prefix}\n${tail}`,
   })
 })

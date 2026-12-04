@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
+import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { git } from '../../lib/git.ts'
 import { isMissing, overshadowed } from '../../lib/errors.shared.ts'
 
@@ -59,7 +60,7 @@ async function command(
     maxBuffer: 1024 * 1024,
   }).catch((error: Error & { stdout?: string; stderr?: string }) => {
     throw new Error(
-      `isolates.worktree.${key} failed: ${`${error.stdout ?? ''}${error.stderr ?? ''}${error.message}`.slice(-4000)}`,
+      `isolates.worktree.${key} failed: ${sliceWholeEnd(`${error.stdout ?? ''}${error.stderr ?? ''}${error.message}`, 4000)}`,
       { cause: error },
     )
   })

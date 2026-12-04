@@ -12,6 +12,7 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
+import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { checkedOutBranch, currentBranch, git, isolatable } from '../../lib/git.ts'
 import {
   errnoCode,
@@ -511,7 +512,7 @@ export function workspaces(host: Host) {
               String(task.input.id)
             ]
             saved.state = 'failed'
-            saved.error = errorMessage(error).slice(-4000)
+            saved.error = sliceWholeEnd(errorMessage(error), 4000)
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }, context)
         }

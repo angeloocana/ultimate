@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess, ExecFileOptions, SpawnOptions } from 'node:child_process'
+import { sliceUtf8 } from './format.shared.ts'
 import { signalGroup } from './process-group-signals.ts'
 import { deadline } from './timers.shared.ts'
 
@@ -116,7 +117,7 @@ function serve() {
         bytes += Buffer.byteLength(chunk)
         if (bytes <= maxBuffer) output[name] += chunk
         else {
-          output[name] += chunk.slice(0, maxBuffer - before)
+          output[name] += sliceUtf8(chunk, maxBuffer - before)
           failure = Object.assign(new RangeError(`${name} maxBuffer length exceeded`), {
             code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
           })

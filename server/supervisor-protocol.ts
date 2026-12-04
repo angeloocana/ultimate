@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { inProcess, settled } from '../lib/errors.shared.ts'
+import { sliceWholeEnd } from '../lib/format.shared.ts'
 import type { BuildInfo } from '../shared/protocol.ts'
 
 export type CoreReport =
@@ -38,7 +39,7 @@ const pendingSwaps = new Map<string, (error: string) => void>()
 let acknowledgedSwap: ((error: string) => void) | undefined
 
 export function settleReacquiredSwap(error: string) {
-  acknowledgedSwap?.(error.slice(-4096))
+  acknowledgedSwap?.(sliceWholeEnd(error, 4096))
 }
 
 export async function requestSwap(
@@ -85,7 +86,7 @@ export async function requestSwap(
     const listener = (message: SupervisorMessage) => {
       if (message.type !== 'swap-result' || message.requestId !== requestId) return
       if (!message.ok) {
-        const error = message.error.slice(-4096)
+        const error = sliceWholeEnd(message.error, 4096)
         if (!recording) return finish(error)
         pendingSwaps.delete(requestId)
         return inProcess(

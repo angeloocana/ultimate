@@ -75,6 +75,21 @@ it('an exec past its timeout stops the whole process group, grandchildren includ
 })
 
 it.each([
+  ['😀', 1, ''],
+  ['😀', 2, ''],
+  ['a😀b', 4, 'a'],
+  ['a😀b', 5, 'a😀'],
+] as const)(
+  'retains only whole characters from %s within an exec byte budget of %i',
+  async (text, maxBuffer, stdout) => {
+    await expect(exec('printf', ['%s', text], { maxBuffer })).rejects.toMatchObject({
+      code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+      stdout,
+    })
+  },
+)
+
+it.each([
   ['is killed', (pid: number) => process.kill(pid, 'SIGKILL')],
   ['gets Ctrl+C with its whole process group', (pid: number) => process.kill(-pid, 'SIGINT')],
 ])('a host that %s takes the children it started through the helper with it', async (_, stop) => {

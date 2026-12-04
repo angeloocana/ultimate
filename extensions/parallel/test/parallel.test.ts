@@ -191,6 +191,67 @@ it('uses environment fallback; defaults search settings, formats partial extract
     expect(output.split('\n').length).toBeLessThanOrEqual(2000)
   }
 })
+it('keeps whole characters at the search and fetch details limits', async () => {
+  const f = await fixture()
+  vi.stubEnv('PARALLEL_API_KEY', 'env-key')
+  const clipped = (size: number) => 'a'.repeat(size - 1)
+  const boundary = (size: number) => clipped(size) + '😀'
+  await fake((_body, path) => ({
+    data: {
+      ...(path === '/search' ? { search_id: 's' } : { extract_id: 'e' }),
+      session_id: 'session',
+      results: [
+        {
+          url: boundary(2048),
+          title: boundary(500),
+          publish_date: boundary(100),
+          excerpts: [boundary(2000)],
+          full_content: boundary(20000),
+        },
+      ],
+      errors: [{ url: boundary(2048), error_type: boundary(200) }],
+      warnings: [{ type: boundary(100), message: boundary(1000) }],
+    },
+  }))
+  await f.run('web_search', { query: 'question' })
+  await f.run('web_fetch', { url: 'https://example.com' })
+  const result = {
+    url: clipped(2048),
+    title: clipped(500),
+    publish_date: clipped(100),
+    excerpts: [clipped(2000)],
+  }
+  for (const [details] of f.details.mock.calls)
+    expect(details).toMatchObject({
+      results: [result],
+      warnings: [{ type: clipped(100), message: clipped(1000) }],
+    })
+  expect(f.details.mock.calls[1][0]).toMatchObject({
+    pages: [{ ...result, content: clipped(20000), contentTruncated: true }],
+    errors: [{ url: clipped(2048), error_type: clipped(200) }],
+  })
+})
+it('keeps whole characters in bounded HTTP error metadata', async () => {
+  const f = await fixture()
+  vi.stubEnv('PARALLEL_API_KEY', 'env-key')
+  const message = 'a'.repeat(499)
+  const reference = 'b'.repeat(199)
+  await fake(() => ({
+    status: 500,
+    data: { error: { message: message + '😀', ref_id: reference + '😀' } },
+  }))
+  const result = await f.run('web_search', { query: 'question' })
+  const text = `${message} (reference: ${reference})`
+  expect(result).toMatchObject({ isError: true, output: [{ text }] })
+  expect(f.details.mock.calls[0][0]).toMatchObject({ error: text, ref_id: reference })
+})
+it('drops a whole character if its UTF-8 bytes exceed the output budget', () => {
+  const notice = '\n[Output truncated to 50KB / 2000 lines.]'
+  const prefix = 'a'.repeat(50 * 1024 - Buffer.byteLength(notice) - 3)
+  const result = truncateToolOutput(prefix + '😀' + 'b'.repeat(100))
+  expect(result).toBe(prefix + notice)
+  expect(Buffer.byteLength(result)).toBeLessThanOrEqual(50 * 1024)
+})
 it('reports missing key or disabled secrets with one notice, even with environment credentials', async () => {
   vi.stubEnv('PARALLEL_API_KEY', '')
   const f = await fixture()

@@ -163,7 +163,7 @@ export default function debug(host: ExtensionHost) {
         if (!args.name) throw new Error('api: name is required')
         const source = await apiSource(host.extensions(), args.name)
         return source.length > MAX_RETURNED_TEXT_CHARS
-          ? `${source.slice(0, MAX_RETURNED_TEXT_CHARS)}\n[truncated]`
+          ? `${sliceWhole(source, MAX_RETURNED_TEXT_CHARS)}\n[truncated]`
           : source
       }
     }

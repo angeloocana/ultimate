@@ -16,6 +16,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@earendil-works/chord/context'
 import { int, nullable, obj, opt, str } from '@earendil-works/pi-schema'
@@ -31,6 +32,7 @@ import { WorkspacesApi } from '../workspaces/api.ts'
 import type { WorkspaceService } from '../workspaces/api.ts'
 import { cleanPreview, makeOwnerWritable, sweepPreviews } from './cleanup.ts'
 import { implementAction } from '../../lib/actions.ts'
+import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { git, isolatable } from '../../lib/git.ts'
 import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { readJson, updateJson } from '../../lib/json-file.ts'
@@ -581,35 +583,38 @@ export default function instanceExtension(
       pendingHome = undefined
       starts.pending--
       reserved = false
-      const append = (chunk: Buffer) => {
-        item.output = (item.output + chunk.toString())
-          .split('\n')
-          .slice(-200)
-          .join('\n')
-          .slice(-100000)
+      const append = (text: string) => {
+        if (!text) return
+        item.output = sliceWholeEnd((item.output + text).split('\n').slice(-200).join('\n'), 100000)
       }
       const notReady = () => new Error(`Instance did not become ready:\n${item.output}`)
       const { promise: serving, resolve, reject } = Promise.withResolvers<void>()
       let stdout = ''
-      child.stdout?.on('data', (chunk: Buffer) => {
-        append(chunk)
-        stdout += chunk.toString()
-        const lines = stdout.split('\n')
-        stdout = lines.pop()!.slice(-10000)
+      const readStdout = (text: string) => {
+        append(text)
+        const lines = (stdout + text).split('\n')
+        stdout = sliceWholeEnd(lines.pop()!, 10000)
         for (const line of lines) {
           const match = /^Ultimate: (http:\/\/127\.0\.0\.1:([1-9]\d*))\r?$/.exec(line)
-          if (match) {
+          if (match && live(item)) {
             item.url = match[1]
             resolve()
           }
         }
-      })
+      }
+      for (const [stream, consume] of [
+        [child.stdout, readStdout],
+        [child.stderr, append],
+      ] as const) {
+        const decoder = new StringDecoder('utf8')
+        stream?.on('data', (chunk: Buffer) => consume(decoder.write(chunk)))
+        stream?.once('end', () => consume(decoder.end()))
+      }
       child.on('error', (error) => {
-        item.output += String(error)
+        append(String(error))
         reject(notReady())
       })
-      child.on('exit', () => reject(notReady()))
-      child.stderr?.on('data', append)
+      child.on('close', () => reject(notReady()))
       const signal = context.abortSignal
       const abort = () => reject(signal?.reason)
       if (signal?.aborted) abort()

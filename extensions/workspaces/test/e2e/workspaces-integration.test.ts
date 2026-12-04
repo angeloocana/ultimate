@@ -1,6 +1,7 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import {
   cp,
+  chmod,
   mkdir,
   readdir,
   readFile,
@@ -35,6 +36,7 @@ import workspaceExtension, { actions, order as workspacesOrder } from '../../ser
 import { Workspaces, workspaces } from '../../workspaces.ts'
 import { git } from '../../../../lib/git.ts'
 import { setup } from '../../setup.ts'
+import { addCheckout } from '../../tree.ts'
 import type { LanderEntry, WorkspaceIndex } from '../../types.ts'
 import { createLander, landerCheckout, landerPath } from '../../lander.ts'
 import { CheckRan, SubmissionFailed, SubmissionLanded } from '../../api.ts'
@@ -529,12 +531,12 @@ it.concurrent('setup closes stdin so commands waiting for EOF finish', async () 
   expect(await readFile(join(paths.projectRoot, 'eof.txt'), 'utf8')).toBe('eof\n')
 })
 it.concurrent('failed setup keeps its output tail, removes its empty branch, and blocks tools rather than writing in the source', async () => {
-  const f = await fixture(['echo SETUP_OUTPUT_TAIL >&2; exit 1'])
+  const f = await fixture([`printf '😀%3982sSETUP_OUTPUT_TAIL' '' >&2; exit 1`])
   const id = await f.create()
   await f.service.ready(id, context)
   const workspace = (await f.service.get(id, context))!
   expect(workspace.state).toBe('failed')
-  expect(workspace.error).toContain('SETUP_OUTPUT_TAIL')
+  expect(workspace.error).toBe('\n' + ' '.repeat(3982) + 'SETUP_OUTPUT_TAIL')
   expect(await git(f.projectRoot, 'branch', '--list', workspace.branch)).toBe('')
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(true)
@@ -543,6 +545,33 @@ it.concurrent('failed setup keeps its output tail, removes its empty branch, and
   expect(f.writes).toBe(0)
   await expect(access(join(f.projectRoot, 'change.txt'))).rejects.toThrow('ENOENT')
 })
+it.concurrent('keeps whole characters in a configured checkout error tail', async () => {
+  const f = await fixture()
+  const path = join(f.directory, 'failed checkout')
+  const command = "printf '😀%3999s' '' >&2; exit 1"
+  await expect(
+    addCheckout({ isolates: { worktree: { add: command } } }, f.projectRoot, path, 'test', [
+      'HEAD',
+    ]),
+  ).rejects.toMatchObject({ message: 'isolates.worktree.add failed: ' + ' '.repeat(3999) })
+})
+
+it.concurrent('keeps whole characters in a Git checkout error saved on the workspace', async () => {
+  const f = await fixture()
+  const hooks = join(f.directory, 'test-hooks')
+  await mkdir(hooks)
+  const hook = join(hooks, 'post-checkout')
+  await writeFile(hook, "#!/bin/sh\nprintf '😀%3999s' '' >&2\nexit 1\n")
+  await chmod(hook, 0o755)
+  await git(f.projectRoot, 'config', 'core.hooksPath', hooks)
+  const id = await f.create()
+  await f.service.ready(id, context)
+  expect(await f.service.get(id, context)).toMatchObject({
+    state: 'failed',
+    error: ' '.repeat(3999),
+  })
+})
+
 it.concurrent('retries a failed setup on the next tool call, so a fixed environment takes effect without a new conversation', async () => {
   // The setup fails until the environment is fixed, as a unit PATH without pnpm did.
   const f = await fixture(['test -f "$ULTIMATE_SOURCE/fixed" || { echo NOT_FIXED >&2; exit 1; }'])

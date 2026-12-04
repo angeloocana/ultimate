@@ -58,6 +58,16 @@ export function sliceWholeEnd(text: string, max: number): string {
   return /^[\uDC00-\uDFFF]/.test(cut) ? cut.slice(1) : cut
 }
 
+export function sliceUtf8(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return ''
+  const whole = text.toWellFormed()
+  const { read } = utf8Encoder.encodeInto(
+    whole,
+    new Uint8Array(Math.min(maxBytes, whole.length * 3)),
+  )
+  return whole.slice(0, read)
+}
+
 export function shortenPath(path: string, options: { cwd?: string; home?: string } = {}): string {
   const { cwd, home } = options
   if (cwd && path.startsWith(cwd.replace(/\/$/, '') + '/'))

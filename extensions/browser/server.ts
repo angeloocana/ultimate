@@ -8,6 +8,7 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { fitImage } from '@earendil-works/pi-durable/images/fit'
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { groupTarget, identify } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { fetchAssets, sourceFrames } from '../../lib/source-frames.shared.ts'
@@ -131,7 +132,7 @@ async function namingMatches(page: Page, selector: string, error: unknown): Prom
       matches
         .nth(index)
         .ariaSnapshot()
-        .then((snapshot) => snapshot.split('\n')[0].replace(/^- /, '').slice(0, 120)),
+        .then((snapshot) => sliceWhole(snapshot.split('\n')[0].replace(/^- /, ''), 120)),
     ),
   )
   throw new Error(

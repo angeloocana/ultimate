@@ -106,12 +106,15 @@ it('applies the 10 s default timeoutMs to until steps and forwards explicit time
 })
 
 it('gives the selector range for ambiguous matches beyond the fifth', async () => {
+  const prefix = 'a'.repeat(119)
   const matches = {
     waitFor: async () => {
       throw new Error('strict mode violation')
     },
     count: async () => 7,
-    nth: (index: number) => ({ ariaSnapshot: async () => `- button "Save ${index + 1}"` }),
+    nth: (index: number) => ({
+      ariaSnapshot: async () => (index === 0 ? `- ${prefix}😀` : `- button "Save ${index + 1}"`),
+    }),
   }
   const tool = browserTool({ locator: () => matches as unknown as ReturnType<Page['locator']> })
 
@@ -122,6 +125,9 @@ it('gives the selector range for ambiguous matches beyond the fifth', async () =
   )
 
   expect(result.isError).toBe(true)
+  expect(result.output?.[0]).toMatchObject({
+    text: expect.stringContaining(`${prefix}: "button >> nth=0"`),
+  })
   expect(result.output?.[0]).toMatchObject({
     text: expect.stringContaining('… and 2 more: "button >> nth=5" to nth=6'),
   })

@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 
 const API_BASE_URL = 'https://api.parallel.ai/v1'
@@ -130,8 +131,8 @@ function redact(value: unknown, apiKey: string): unknown {
 }
 function createApiError(status: number, payload: unknown): ParallelApiError {
   const error = isObject(payload) && isObject(payload.error) ? payload.error : undefined
-  const referenceId = typeof error?.ref_id === 'string' ? error.ref_id.slice(0, 200) : undefined
-  const apiMessage = typeof error?.message === 'string' ? error.message.slice(0, 500) : undefined
+  const referenceId = typeof error?.ref_id === 'string' ? sliceWhole(error.ref_id, 200) : undefined
+  const apiMessage = typeof error?.message === 'string' ? sliceWhole(error.message, 500) : undefined
 
   if (status === 401 || status === 403) {
     return new ParallelApiError(

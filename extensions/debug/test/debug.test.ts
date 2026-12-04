@@ -49,7 +49,10 @@ export default (host) => {
 }`,
 }
 
-async function start() {
+const betaSource =
+  '/**\n * Beta: answers pings and says so with an event. Use it to test.\n */\nexport type Beta = { ping(): string }\n'
+
+async function start(contract = betaSource) {
   const root = await temp('ultimate-debug-')
   homes.push(root)
   await linkDependencies(root)
@@ -65,10 +68,7 @@ async function start() {
     await mkdir(join(root, 'extensions', name))
     await writeFile(join(root, 'extensions', name, 'server.ts'), source)
   }
-  await writeFile(
-    join(root, 'extensions/beta/api.ts'),
-    '/**\n * Beta: answers pings and says so with an event. Use it to test.\n */\nexport type Beta = { ping(): string }\n',
-  )
+  await writeFile(join(root, 'extensions/beta/api.ts'), contract)
   const server = await fauxServer({ ultimateRoot: root, home: join(root, 'home'), userHome: root })
   servers.push(server)
   for (const name of ['debug', ...Object.keys(extensions)])
@@ -165,6 +165,13 @@ it('lists extension contracts with summaries and returns one by name', async () 
   await expect(debug({ call: 'api', name: 'alpha' })).rejects.toThrow(
     'No enabled extension "alpha" with an api.ts or refs.ts; known: beta',
   )
+})
+
+it('keeps whole characters at the contract source limit', async () => {
+  const header = '// beta/api.ts: the server contract: services, extension points, documents\n'
+  const prefix = `${betaSource}// `.padEnd(15999 - header.length, 'a')
+  const { debug } = await start(prefix + '😀')
+  expect(await debug({ call: 'api', name: 'beta' })).toBe(header + prefix + '\n[truncated]')
 })
 
 it('summarises an api.ts by the first sentence of its opening doc comment, as the lint rule requires', () => {

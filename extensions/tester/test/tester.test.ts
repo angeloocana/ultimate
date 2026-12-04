@@ -11,6 +11,7 @@ import { createRegistry, defineExtension, Harness, MemoryStorage } from '@earend
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { expect, it, vi } from 'vitest'
+import { exec } from '../../../lib/exec.ts'
 import { runGroup } from '../../../lib/process-group.ts'
 import type { ActionContext } from '../../../server/actions.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
@@ -21,6 +22,7 @@ import type { TestResult } from '../refs.ts'
 import tester, { actions } from '../server.ts'
 
 vi.mock('node:fs', { spy: true })
+vi.mock('../../../lib/exec.ts', { spy: true })
 vi.mock('../../../lib/process-group.ts', async (original) => ({
   ...(await original<typeof import('../../../lib/process-group.ts')>()),
   runGroup: vi.fn<typeof runGroup>(),
@@ -52,6 +54,61 @@ async function runResult(home: string, settings: Record<string, unknown> = {}) {
   )
   return result
 }
+
+it('keeps whole characters in an invalid selector response and selector failure', async () => {
+  const home = await temp('ultimate-tester-')
+  const extension = tester(
+    createTestExtensionHost({
+      home,
+      onOpen: () => {},
+      projectSettings: async () => ({ tester: { select: 'selector' } }),
+    }),
+  )
+  const reuse = extension.tasks![0].definition.phases.reuse as (
+    task: unknown,
+    runtime: unknown,
+    ctx: typeof context,
+  ) => Promise<void>
+  const commit = vi.fn<(write: () => unknown) => Promise<unknown>>(async (write) => write())
+  const pass = {
+    key: 'old',
+    command: 'node --test',
+    node: process.version,
+    prefix: '',
+    commit: 'sha',
+  }
+  const call = () =>
+    reuse(
+      { input: { ...pass, key: 'new', cwd: home } },
+      { signal: new AbortController().signal, snapshot: async () => ({ passes: [pass] }), commit },
+      context,
+    )
+  const stdoutPrefix = '"' + 'a'.repeat(198)
+  vi.mocked(exec).mockResolvedValueOnce({ stdout: stdoutPrefix + '😀"', stderr: '' })
+  await call()
+  expect.soft(await commit.mock.results.at(-1)?.value).toMatchObject({
+    checkpoint: { note: expect.stringContaining(`it printed ${stdoutPrefix}, not`) },
+  })
+  const message = 'a'.repeat(499)
+  vi.mocked(exec).mockRejectedValueOnce(new Error(message + '😀'))
+  await call()
+  expect.soft(await commit.mock.results.at(-1)?.value).toMatchObject({
+    checkpoint: { note: `Not reused: the selector \`selector\` failed: ${message}` },
+  })
+})
+
+it('keeps whole characters in a Git snapshot diagnostic', async () => {
+  const home = await temp('ultimate-tester-')
+  const extension = tester(
+    createTestExtensionHost({ home, onOpen: () => {}, projectSettings: async () => ({}) }),
+  )
+  const prefix = 'a'.repeat(292)
+  vi.mocked(exec).mockRejectedValueOnce(new Error(prefix + '😀'))
+  const tool = extension.tools!.find(({ name }) => name === 'test')!
+  await expect(
+    tool.execute({ command: 'node --test' }, { env: { cwd: home } } as never, context),
+  ).rejects.toThrow(`failed (Error: ${prefix}); outside a Git checkout`)
+})
 
 it('records a failing test on the last line without a newline', async () => {
   const home = await temp('ultimate-tester-')

@@ -145,7 +145,7 @@ async function noAffectedTests(select: string, commit: string, cwd: string, sign
     !files.every((list) => Array.isArray(list))
   )
     throw new Error(
-      `it printed ${stdout.slice(0, 200)}, not {"whole": {"suites": [...]}, "files": {...}}`,
+      `it printed ${sliceWhole(stdout, 200)}, not {"whole": {"suites": [...]}, "files": {...}}`,
     )
   return !selected.whole.suites.length && files.every((list) => !list.length)
 }
@@ -336,7 +336,7 @@ export default function tester(
               return deliver(reused(earlier, run, earlier.commit.slice(0, 7)))
           } catch (error) {
             runtime.signal.throwIfAborted()
-            note = `Not reused: the selector \`${select}\` failed: ${error instanceof Error ? error.message.slice(0, 500) : String(error)}`
+            note = `Not reused: the selector \`${select}\` failed: ${error instanceof Error ? sliceWhole(error.message, 500) : String(error)}`
           }
         await runtime.commit(
           () => ({ status: 'running', checkpoint: { phase: 'run', ...(note ? { note } : {}) } }),
@@ -464,7 +464,7 @@ export default function tester(
       const { cwd } = api.env
       const { tree, commit, prefix } = await snapshot(cwd).catch((error: unknown) => {
         throw new Error(
-          `\`test\` keys its runs by a Git snapshot of ${cwd}, which failed (${String(error).slice(0, 300)}); outside a Git checkout with a commit, run it in bash with testReason.`,
+          `\`test\` keys its runs by a Git snapshot of ${cwd}, which failed (${sliceWhole(String(error), 300)}); outside a Git checkout with a commit, run it in bash with testReason.`,
           { cause: error },
         )
       })

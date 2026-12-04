@@ -18,7 +18,7 @@ import { debounce, deadline } from '../../lib/timers.shared.ts'
 import { git } from '../../lib/git.ts'
 import { errorMessage, overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
-import { formatDuration } from '../../lib/format.shared.ts'
+import { formatDuration, sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { landingWeight } from '../../lib/token-weight.ts'
 import { formatStaleRef, projectFiles, staleRefs, touchedBy } from '../../lib/stale-refs.ts'
@@ -147,6 +147,7 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
   check.timeout === undefined
     ? limits
     : { stall: Math.min(limits.stall, check.timeout), total: check.timeout }
+const partialLineLimit = 1000
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
 
 const checkPids = (home: string) => join(home, 'lander-checks')
@@ -175,7 +176,9 @@ export async function runLanderCheck(
   const tmp = createTempBeforeWatchdog(temp)
   let output = ''
   let partial = ''
+  let partialFull = false
   const failed = new Set<string>()
+  const firstFailedFiles = new Set<string>()
   let stoppedBy: WatchdogStop | undefined
   const watchdog = new AbortController()
   const signal = AbortSignal.any([
@@ -191,13 +194,13 @@ export async function runLanderCheck(
   stallDeadline()
   const cancelTotal = deadline(limits.total * 1000, () => stop('total'))
   const report = (reason: string, heading: string) => {
-    const tests = [...failed].slice(-20)
-    const failedFiles = [...failed]
-      .filter((test) => test.startsWith('FAIL'))
-      .map((test) => test.slice('FAIL'.length).replace(/\s+/g, ' ').trim())
+    const tests = [...failed]
+    const files = [...firstFailedFiles].map((test) =>
+      test.slice('FAIL'.length).replace(/\s+/g, ' ').trim(),
+    )
     return {
       failure: [reason, ...(tests.length ? [heading, ...tests] : []), output].join('\n').trim(),
-      cause: [reason, ...failedFiles.slice(0, 5)].join(': '),
+      cause: [reason, ...files].join(': '),
     }
   }
   const reportStoppedCheck = (reason: WatchdogStop, cleanupFailure?: string) => {
@@ -216,12 +219,19 @@ export async function runLanderCheck(
   }
   const recordFailure = (line: string) => {
     const plain = stripVTControlCharacters(line).trim()
-    if (vitestFailureLine.test(plain)) failed.add(plain.slice(0, 300))
+    if (!vitestFailureLine.test(plain)) return
+    const name = sliceWhole(plain, 300)
+    failed.add(name)
+    if (failed.size > 20) failed.delete(failed.values().next().value!)
+    if (name.startsWith('FAIL') && firstFailedFiles.size < 5) firstFailedFiles.add(name)
   }
   const onOutput = (text: string) => {
-    output = (output + text).slice(-3000)
-    const split = (partial + text).split('\n')
-    partial = split.pop()!.slice(-1000)
+    output = sliceWholeEnd(output + text, 3000)
+    const split = text.split('\n')
+    split[0] = partialFull ? partial : partial + split[0]
+    const last = split.pop()!
+    partialFull = (partialFull && !split.length) || last.length >= partialLineLimit
+    partial = sliceWhole(last, partialLineLimit)
     for (const line of split) recordFailure(line)
     stallDeadline()
   }
@@ -248,7 +258,7 @@ export async function runLanderCheck(
     if (exit.outOfMemory) return report(`Out of memory: exit ${exit.code}`, 'Failed tests so far:')
     if (exit.code !== 0) return report(`exit ${exit.code}`, 'Failed tests:')
     const last = lines(stripVTControlCharacters(output)).findLast((line) => line.trim())
-    return { summary: last?.trim().slice(0, 200) }
+    return { summary: last === undefined ? undefined : sliceWhole(last.trim(), 200) }
   } finally {
     stallDeadline.cancel()
     cancelTotal()
@@ -318,9 +328,10 @@ const lines = (text: string) => text.split('\n').filter(Boolean)
 const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const failure = (error: unknown) => {
   const output = error as Error & { stdout?: string; stderr?: string }
-  return `${output.stdout ?? ''}${output.stderr ?? ''}${output.stdout || output.stderr ? '' : output.message}`
-    .trim()
-    .slice(-3000)
+  return sliceWholeEnd(
+    `${output.stdout ?? ''}${output.stderr ?? ''}${output.stdout || output.stderr ? '' : output.message}`.trim(),
+    3000,
+  )
 }
 const remote = (cwd: string, signal: AbortSignal, ...args: string[]) =>
   git({ cwd, signal, timeout: 300000 }, ...args)
