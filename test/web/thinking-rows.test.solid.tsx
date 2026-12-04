@@ -44,6 +44,7 @@ it('folds adjacent thinking blocks into one row with the summed duration', () =>
 })
 
 it('shows the opening preview on a collapsed thought starting at 5,000 ms', () => {
+  const preview = 'a'.repeat(199)
   const thought = (thinking: string, durationMs: number) =>
     ({
       role: 'assistant',
@@ -65,7 +66,7 @@ it('shows the opening preview on a collapsed thought starting at 5,000 ms', () =
       />
       <AssistantView
         busy={false}
-        message={thought('Long enough for a collapsed preview.', 5000)}
+        message={thought(`${preview}😀`, 5000)}
         results={new Map()}
         slots={new Map()}
       />
@@ -76,7 +77,7 @@ it('shows the opening preview on a collapsed thought starting at 5,000 ms', () =
   const rows = [...container.querySelectorAll('.group\\/reasoning')]
   expect(rows).toHaveLength(2)
   expect(rows[0].textContent).not.toContain('Too short for a collapsed preview.')
-  expect(rows[1].textContent).toContain('Long enough for a collapsed preview.')
+  expect(rows[1].textContent).toMatch(new RegExp(`${preview}$`))
 })
 
 it('renders each text block of a final answer on its own when no extension wraps it', () => {

@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest'
-import { othersOf } from '../people.web.ts'
+import { initialsOf, othersOf } from '../people.web.ts'
+
+it('keeps presence initials whole within their existing length limits', () => {
+  expect(initialsOf('a😀')).toBe('A')
+  expect(initialsOf('😀a')).toBe('😀')
+  expect(initialsOf('al 😀')).toBe('A')
+})
 
 it('shows everyone but this view, where each is, and idle only when all their tabs are hidden', () => {
   const pages = [

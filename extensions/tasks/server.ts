@@ -3,6 +3,7 @@ import type { EntryId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AssistantEntry } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { AutomationsApi } from '../automations/api.ts'
 import type { Message } from '../messages/api.ts'
@@ -12,7 +13,7 @@ import type { RecentCall, TaskFacts } from './refs.ts'
 type Input = Record<string, unknown> | null | undefined
 const multilineGist = (text: string) => {
   const words = text.replace(/\s+/g, ' ').trim()
-  return words.length > 100 ? `${words.slice(0, 99)}…` : words
+  return words.length > 100 ? `${sliceWhole(words, 99)}…` : words
 }
 
 const conversationOf = (input: Input) => {

@@ -1,4 +1,5 @@
 import type { JsonValue } from '@earendil-works/chord/json'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { hashText } from '../../lib/hash.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import type { PresentPage } from '../../shared/protocol.ts'
@@ -20,7 +21,10 @@ export function initialsOf(name: string) {
     .split('@')[0]
     .split(/[\s._+-]+/)
     .filter(Boolean)
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)
+  const letters =
+    words.length > 1
+      ? sliceWhole(words[0], 1) + sliceWhole(words[1], 1)
+      : sliceWhole(words[0] ?? '?', 2)
   return letters.toUpperCase()
 }
 

@@ -37,6 +37,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 const agent = createAgent()
 
 it('shows the finished run with its calls and output', async () => {
+  const prefix = 'a'.repeat(159)
   const call: ToolCallView = {
     id: 'call-1',
     name: 'codemode',
@@ -48,7 +49,7 @@ it('shows the finished run with its calls and output', async () => {
     details: {
       calls: [
         { id: 1, name: 'read', args: '{"path":"a.md"}', status: 'ok', durationMs: 7 },
-        { id: 2, name: 'bash', args: '{"command":"ls"}', status: 'error', durationMs: 11 },
+        { id: 2, name: 'bash', args: `${prefix}😀`, status: 'error', durationMs: 11 },
       ],
     },
     result: {
@@ -79,6 +80,11 @@ it('shows the finished run with its calls and output', async () => {
   await settle()
   expect(container.textContent).toContain('Calls · 2')
   expect(container.textContent).toContain('7ms')
+  const preview = [...container.querySelectorAll<HTMLElement>('span[title]')].find((span) =>
+    span.title.startsWith(prefix),
+  )
+  expect(preview?.title).toBe(prefix)
+  expect(preview?.textContent).toBe(prefix)
   expect([...container.querySelectorAll('pre')].map((pre) => pre.textContent)).toContain(
     'Loaded two notes\n{"total":2}',
   )

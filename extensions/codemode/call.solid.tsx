@@ -22,6 +22,7 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { SummariesDoc } from './refs.ts'
 import type { CallSummary } from './refs.ts'
 
@@ -51,9 +52,10 @@ function useLiveCalls(call: () => ToolCallView) {
 }
 
 const argsPreview = (args: unknown) =>
-  (typeof args === 'string' ? args : (JSON.stringify(args) ?? ''))
-    .replace(/\s+/g, ' ')
-    .slice(0, 160)
+  sliceWhole(
+    (typeof args === 'string' ? args : (JSON.stringify(args) ?? '')).replace(/\s+/g, ' '),
+    160,
+  )
 
 const statuses = {
   ok: { icon: '✓', tone: 'text-success' },

@@ -717,14 +717,15 @@ describe('web replica store', () => {
     await tick()
 
     // Locally oversized doc.
-    const hugeDoc = 'd'.repeat(1024 * 1024)
+    const prefix = 'd'.repeat(104)
+    const hugeDoc = `${prefix}😀${'d'.repeat(1024 * 1024)}`
     const releaseHuge = store.watchDoc(hugeDoc)
     await tick()
     const hugeNotices = store
       .getState()
       .notices.filter((n) => n.message.includes('Subscription too large'))
     expect(hugeNotices).toHaveLength(1)
-    expect(hugeNotices[0].message.length).toBeLessThan(200)
+    expect(hugeNotices[0].message).toBe(`Subscription too large: shown:root:doc:${prefix}`)
 
     // Server-refused 413 on a single doc whose kind has a suffix matching another doc kind ('b').
     fetch.mockResolvedValueOnce(Response.json({ error: 'Request too large' }, { status: 413 }))

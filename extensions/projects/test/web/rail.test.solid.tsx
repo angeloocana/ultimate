@@ -395,6 +395,18 @@ it('gives way to another extension’s rail and to a phone', async () => {
   await registry.setLoaders({})
 })
 
+it('keeps collapsed machine initials whole when the next character does not fit', async () => {
+  const machine = 'ab😀long'
+  harness.projects.push({
+    name: 'my-app',
+    url: 'https://laptop.tail1234.ts.net:4747',
+    current: false,
+    machine,
+  })
+  const container = await mount()
+  expect(container.querySelector(`[title="${machine}"]`)?.textContent).toBe('AB')
+})
+
 it('groups other machines under their label, links them to their tailnet address, and dims an offline one', async () => {
   harness.projects = [
     ...harness.projects,

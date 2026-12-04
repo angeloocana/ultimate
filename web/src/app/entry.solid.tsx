@@ -4,6 +4,7 @@ import type { AssistantMessage, ThinkingContent, ToolCall } from '@earendil-work
 import { Check, ChevronRight, CircleAlert, CircleStop } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createMemo, For, Match, Show, Switch } from 'solid-js'
+import { sliceWhole } from '../../../lib/format.shared.ts'
 
 import { Message } from '@/components/ai/message.solid.tsx'
 import { Reasoning } from '@/components/ai/reasoning.solid.tsx'
@@ -341,11 +342,13 @@ function ThinkingBlock(props: { run: TimedThinking[]; streaming: boolean }) {
   const preview = () => {
     const first = props.run.find((thinking) => !thinking.redacted && thinking.thinking)
     return first && (elapsed() ?? 0) >= PREVIEW_AFTER_MS
-      ? first.thinking
-          .replace(/[*_`#>]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 200)
+      ? sliceWhole(
+          first.thinking
+            .replace(/[*_`#>]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+          200,
+        )
       : undefined
   }
   return (
