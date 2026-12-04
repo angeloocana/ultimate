@@ -3,10 +3,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { acquireLock } from '../../../lib/lock.ts'
 import { cleanPreview, sweepPreviews } from '../cleanup.ts'
 import { git } from '../../../lib/git.ts'
+
+vi.mock('../../../lib/git.ts', { spy: true })
 
 const roots: string[] = []
 afterEach(async () => {
@@ -214,6 +216,16 @@ it('cleans a home whose checkout points at a repository that no longer exists', 
   expect(notices).toEqual([])
   expect(await stat(home).catch(() => undefined)).toBeUndefined()
 })
+it('cleans a preview when Git reports that its gitfile no longer points to a repository', async () => {
+  const { home } = await fixture()
+  await mkdir(join(home, 'worktrees', '1'), { recursive: true })
+  const stderr = 'fatal: gitfile does not point to a valid repository: /gone\n'
+  vi.mocked(git).mockRejectedValueOnce(Object.assign(new Error(stderr), { stderr }))
+
+  expect(await cleanPreview(home)).toBe(true)
+  await expect(stat(home)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
 it.each(['feature-x', 'ultimate/foreign-1'])(
   'removes a preview checkout but preserves foreign branch %s and its unmerged commit',
   async (branch) => {

@@ -1,4 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { readFileSync } from 'node:fs'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -52,6 +53,20 @@ it('sweeps and reports earlier background commands despite a corrupt pid file', 
     expect.objectContaining({ conversation, pgid: null, command: 'pnpm dev' }),
   )
   expect(await readdir(directory)).toEqual([])
+})
+
+it('records the background command before its process group can start', async () => {
+  const home = await temp('ultimate-background-')
+  const command = 'pnpm dev'
+  const failed = new Error('Could not spawn the background command')
+  vi.mocked(spawnGroup).mockImplementationOnce((_program, _args, { pidFile }) => {
+    expect(readFileSync(pidFile!.replace(/\.pid$/, '.cmd'), 'utf8')).toBe(command)
+    throw failed
+  })
+
+  await expect(
+    startBackground({ home, notice: () => {} }, conversation, home, command),
+  ).rejects.toThrow(failed)
 })
 
 it('leaves no log or command file when the background command cannot spawn', async () => {
