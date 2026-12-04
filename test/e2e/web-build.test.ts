@@ -1,10 +1,10 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, inject, it } from 'vitest'
-import { fauxServer, temp } from '../helpers.ts'
+import { expect, it } from 'vitest'
+import { prebuiltWeb, fauxServer, temp } from '../helpers.ts'
 
 it('builds the production web UI with every facet', () => {
-  expect(inject('prebuiltWeb').bundle).toBeTruthy()
+  expect(prebuiltWeb().bundle).toBeTruthy()
 })
 
 it('boots and serves a web bundle from a read-only source directory', async () => {

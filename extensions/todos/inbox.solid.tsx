@@ -1,5 +1,6 @@
 import { ArrowLeft, Check, Ellipsis, Pencil, Play, Plus, RotateCcw } from '@lucide/solid'
 import { For, Show, createMemo, createSignal } from 'solid-js'
+import { MentionText } from '@/components/markdown/markdown.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog.solid.tsx'
 import {
@@ -24,7 +25,7 @@ export function TodoText(props: { text: string }) {
   return (
     <For each={props.text.split(webOrObsidianUrl)} keyed={false}>
       {(part, index) => (
-        <Show when={index % 2} fallback={part()}>
+        <Show when={index % 2} fallback={<MentionText text={part()} />}>
           <a
             class="wrap-anywhere text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
             href={part()}

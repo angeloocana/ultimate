@@ -1,8 +1,9 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import { mkdir, rm, writeFile, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, inject, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import {
+  prebuiltWeb,
   fauxServer as createServer,
   temp as tempDirectory,
   removeTemp,
@@ -60,7 +61,7 @@ it('survives invalid settings at boot and mid-run and clears errors after repair
   const file = join(config, 'settings.json')
   await writeFile(file, '{bad')
   const server = await createServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome,
     home: join(userHome, 'state'),
@@ -95,7 +96,7 @@ it('discovers late project and user roots and follows extension symlinks with br
   await mkdir(join(projectRoot, '.ultimate/extensions'), { recursive: true })
   await symlink(join(external, 'missing'), join(projectRoot, '.ultimate/extensions/broken-link'))
   const server = await createServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome,
     home: join(userHome, 'state'),
@@ -138,7 +139,7 @@ it('loads external project facets over user and built-in names, actions and tran
     JSON.stringify({ defaultSurface: 'workbench', custom: 1 }),
   )
   const server = await createServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome,
     home: join(userHome, 'state'),
@@ -239,7 +240,7 @@ it('discovers user/project agents and skills with provenance and hot config chan
     )
   }
   const server = await createServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome,
     home: join(userHome, 'state'),

@@ -46,9 +46,10 @@ async function recordHealth(
   userHome: string,
   provider: string,
   entry: HealthEntry,
-  announceHealthFlip: (flips: Flip[]) => Promise<void> = async () => {},
+  model: string,
+  announceHealthFlip: (flips: Flip[]) => Promise<void>,
 ) {
-  await announceHealthFlip([await record(userHome, provider, entry)])
+  await announceHealthFlip([await record(userHome, provider, entry, model)])
 }
 
 export default function health(host: ExtensionHost) {
@@ -89,6 +90,7 @@ export default function health(host: ExtensionHost) {
             host.userHome,
             message.provider,
             entry,
+            message.model,
             announceHealthFlip,
           )
           inProcess(

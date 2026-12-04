@@ -61,6 +61,10 @@ export const isNoRepository = (error: unknown) =>
 export const isNoCommit = (error: unknown) =>
   /does not have any commits yet/.test(errorMessage(error))
 
+export async function inWorkTree(cwd: string): Promise<boolean> {
+  return (await gitEntryAbove(cwd)) !== undefined
+}
+
 export const noRepository = 'Isolation needs a Git repository'
 export const noCommit = 'Isolation needs a first commit'
 

@@ -4,11 +4,11 @@ import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { configure } from '@earendil-works/pi-durable'
-import { afterAll, expect, inject, it } from 'vitest'
+import { afterAll, expect, it } from 'vitest'
 import { Committed } from '../../../coding-tools/refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { emit } from '../../../../server/events.ts'
-import { fauxServer, post, temp } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, post, temp } from '../../../../test/helpers.ts'
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterAll(async () => {
@@ -36,7 +36,7 @@ async function fixture(first: boolean) {
   }
   if (first) await commit('base.ts', 'base\n', 'base')
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot: repo,
     home,
     userHome: home,

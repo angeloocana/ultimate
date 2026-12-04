@@ -1,7 +1,7 @@
 import { cp, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterAll, expect, inject, it } from 'vitest'
-import { fauxServer, removeTemp, temp, until } from '../helpers.ts'
+import { afterAll, expect, it } from 'vitest'
+import { prebuiltWeb, fauxServer, removeTemp, temp, until } from '../helpers.ts'
 
 const homes: string[] = []
 afterAll(async () => {
@@ -13,7 +13,7 @@ it('builds outside project facets created while the host runs and rejects legacy
   homes.push(home)
   const projectRoot = join(home, 'project')
   await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
-  const { root, web, bundle } = inject('prebuiltWeb')
+  const { root, web, bundle } = prebuiltWeb()
   const stateWeb = join(home, 'state/web')
   await mkdir(stateWeb, { recursive: true })
   await cp(join(web, 'manifest.json'), join(stateWeb, 'manifest.json'))

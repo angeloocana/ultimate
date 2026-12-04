@@ -4,10 +4,10 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterAll, expect, inject, it } from 'vitest'
+import { afterAll, expect, it } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { Messages } from '../../api.ts'
-import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
@@ -69,7 +69,7 @@ async function ultimate(userHome: string, ultimateRoot: string, name: string) {
 it('tells another running Ultimate one-way, and its @ultimate answers with a tell of its own', async () => {
   const userHome = await temp('ultimate-remote-')
   homes.push(userHome)
-  const ultimateRoot = inject('prebuiltWeb').root
+  const ultimateRoot = prebuiltWeb().root
   const a = await ultimate(userHome, ultimateRoot, 'alpha')
   const b = await ultimate(userHome, ultimateRoot, 'beta')
   const tell = async (side: typeof a, code: string) =>

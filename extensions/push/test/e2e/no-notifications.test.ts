@@ -7,12 +7,12 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { afterEach, expect, inject, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { Started } from '../../../messages/addresses.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
 import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
-import { fauxServer, post, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, post, temp, until } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -30,7 +30,7 @@ it('runs through an answered question without an error where the Notifications a
     JSON.stringify({ extensions: { enable: ['push'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome,
     home: join(home, 'state'),

@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, inject, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { createBashTool } from '@earendil-works/pi-durable/tools'
@@ -11,7 +11,7 @@ import { sweepEarlierProcesses } from '../../background.ts'
 import { BackgroundEndedEntry } from '../../refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { groupAlive, groupTarget, spawnGroup, stopGroup } from '../../../../lib/process-group.ts'
-import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 let directory: string
@@ -34,7 +34,7 @@ async function boot() {
   const projectRoot = join(directory, 'project')
   await mkdir(projectRoot, { recursive: true })
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     home: join(directory, 'home'),
     userHome: directory,

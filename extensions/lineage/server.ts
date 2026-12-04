@@ -40,6 +40,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { isSideChat } from '../../lib/acting-as.ts'
+import { inWorkTree } from '../../lib/git.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -631,7 +632,8 @@ export const BranchReceipts = defineDoc<{ branches: Record<string, ConversationI
   initial: () => ({ branches: {} }),
 })
 
-function projectCheckoutTip(host: ExtensionHost) {
+async function projectCheckoutTip(host: ExtensionHost) {
+  if (!(await inWorkTree(host.projectRoot))) return undefined
   return host.need(WorkspacesApi).git(host.projectRoot, 'rev-parse', 'HEAD').catch(meansNone)
 }
 

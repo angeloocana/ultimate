@@ -1,4 +1,4 @@
-import type { ConversationId, TaskId, Tx } from '@earendil-works/pi-durable'
+import type { ConversationId, EntryId, TaskId, Tx } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -8,7 +8,7 @@ import type { Message, Question } from './api.ts'
 import type { Via } from './refs.ts'
 import { checkQuestions, gist, openQuestion } from './questions.ts'
 import { plural } from '../../lib/format.shared.ts'
-import { isOwed } from '../../lib/message-state.shared.ts'
+import { answerable, isOwed, replacedBy } from '../../lib/message-state.shared.ts'
 import { UserInputEvent, writerOf } from '../../shared/events.ts'
 import type { Device } from '../../shared/events.ts'
 import { resolveImages } from '../../lib/images.ts'
@@ -75,6 +75,7 @@ export async function send(
     device?: Device
     via?: Via
     report?: boolean
+    routed?: EntryId
     stillReports?: (tx: Tx) => Promise<boolean>
   } = {},
 ) {
@@ -135,12 +136,14 @@ export async function send(
     if (requestId !== undefined && requests?.ids[requestId] !== undefined)
       return requests.ids[requestId]
     if (callId !== undefined && receipt?.ids[callId] !== undefined) return receipt.ids[callId]
+    const stillTakes = (m: Message) => (input.dismiss ? openQuestion(m) : answerable(m))
+    let answersReplaced: number | undefined
     if (answerId !== undefined) {
       const original = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.find(
         (m) => m.id === answerId,
       )
-      if (!original || !openQuestion(original))
-        throw new Error('These questions are no longer open')
+      if (!original || !stillTakes(original)) throw new Error('These questions are no longer open')
+      answersReplaced = replacedBy(original)
     }
     let images: Message['images']
     if (input.images !== undefined) {
@@ -151,7 +154,7 @@ export async function send(
 
     if (from === 'user' && input.re !== undefined)
       for (const m of (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages)
-        if (openQuestion(m) && m.id === input.re) m.state = input.dismiss ? 'dismissed' : 'answered'
+        if (m.id === input.re && stillTakes(m)) m.state = input.dismiss ? 'dismissed' : 'answered'
     let re = input.re
     if (from !== 'user' && to === 'user') {
       const owedToUser = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.find(
@@ -178,11 +181,23 @@ export async function send(
       ...(images ? { images } : {}),
       ...(questions ? { questions } : {}),
       ...(report ? { report: true as const } : {}),
+      ...(options.routed === undefined ? {} : { routed: options.routed }),
       ...(via ? { via } : {}),
       ...(from === 'user' && !via && device ? writerOf(device) : {}),
     })
     if (to === 'user' && message.reply && typeof from === 'number' && callId !== undefined)
       (await tx.doc(AskedCalls, from)).calls.push(callId)
+    const askerKeepsOneCard =
+      to === 'user' &&
+      message.reply &&
+      typeof from === 'number' &&
+      !Object.values(standing ?? {}).includes(from)
+    if (askerKeepsOneCard)
+      for (const m of (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages)
+        if (m.from === from && m.id !== message.id && openQuestion(m)) {
+          m.state = 'dismissed'
+          m.closed = { replacedBy: message.id }
+        }
     if (watcherId !== undefined) {
       const asked = to === 'user' && message.reply && from !== watcherId && typeof from === 'number'
       const answered =
@@ -256,6 +271,7 @@ export async function send(
           note: note ?? starter === to,
           fromLabel,
           toLabel,
+          ...(answersReplaced === undefined ? {} : { answersReplaced }),
         },
         {
           conversationId: ROOT_CONVERSATION_ID,

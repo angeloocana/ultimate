@@ -351,6 +351,15 @@ export async function fauxServer(options: FixtureOptions) {
   }
   return server
 }
+export function prebuiltWeb() {
+  const prebuilt = inject('prebuiltWeb')
+  if (!prebuilt)
+    throw new Error(
+      'No prebuilt web UI: call prebuiltWeb or prebuiltServer from a test in the e2e project',
+    )
+  return prebuilt
+}
+
 /**
  * A faux server on the e2e run's shared source copy, its web UI already built (test/e2e/prebuilt-web.ts), for a test
  * that browses the built-ins without changing their files. Facets or settings of its own rebuild in its home.
@@ -358,7 +367,7 @@ export async function fauxServer(options: FixtureOptions) {
 export async function prebuiltServer(
   options: Omit<FixtureOptions, 'ultimateRoot' | 'projectRoot'>,
 ) {
-  const { root, web, bundle } = inject('prebuiltWeb')
+  const { root, web, bundle } = prebuiltWeb()
   const folder = join(options.home, 'web')
   await mkdir(folder, { recursive: true })
   await cp(join(web, 'manifest.json'), join(folder, 'manifest.json'))

@@ -29,6 +29,7 @@ it.each(['ready', 'error', 'exit', 'abort', 'already aborted'] as const)(
         userHome,
         ultimateRoot: home,
         projectRoot: join(home, 'project'),
+        system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
         need: () => ({ get: async () => ({ path: join(home, 'project'), state: 'ready' }) }),
         want: () => undefined,
         implement: () => {},

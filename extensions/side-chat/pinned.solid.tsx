@@ -14,6 +14,7 @@ import type { Reply } from '../questions/refs.ts'
 import { answered, cardKey, cardOf, CARDS_KEY, MessageQuestions } from '../questions/ui.solid.tsx'
 import type { CardState } from '../questions/ui.solid.tsx'
 import { AnswerAction } from './refs.ts'
+import { answerable, closedWord } from '../../lib/message-state.shared.ts'
 
 export function PinnedQuestion(props: { message: number; fork: ConversationId; folded?: boolean }) {
   const log = useDocOf(() => ROOT, MessagesDoc)
@@ -24,7 +25,16 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
   const questions = () => message()?.questions ?? []
   const ready = () =>
     answered(questions(), cardOf(cards(), cardKey(props.message), questions()).drafts).length
-  const waits = () => message()?.state === 'delivered'
+  const waits = () => {
+    const asked = message()
+    return !!asked && answerable(asked)
+  }
+  const settled = () => {
+    const asked = message()
+    return asked && closedWord(asked) === 'closed'
+      ? 'closed · the asker was concluded'
+      : 'answered · the asker has your answer'
+  }
   const lead = createMemo(() => markdownText(message()?.text ?? '', true))
   const answerWith =
     (source: ConversationId, fork: ConversationId, messageId: number) =>
@@ -50,9 +60,7 @@ export function PinnedQuestion(props: { message: number; fork: ConversationId; f
             class="group/question flex w-full shrink-0 items-center justify-start gap-2 rounded-none px-3 py-1.5 text-left font-mono text-[11px] font-normal whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <MessageCircleQuestionIcon class="size-3.5 shrink-0 text-brand" />
-            <span class="min-w-0 flex-1 truncate">
-              {waits() ? lead() : 'answered · the asker has your answer'}
-            </span>
+            <span class="min-w-0 flex-1 truncate">{waits() ? lead() : settled()}</span>
             <Show when={waits() && !open()}>
               <span class="shrink-0 text-brand">
                 {questions().length

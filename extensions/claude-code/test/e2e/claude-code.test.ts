@@ -4,13 +4,21 @@
 // permanent failure and worker cleanup.
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { expect, inject, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels,
   isModelType,
 } from '@earendil-works/pi-ai/models'
-import { fauxServer, temp, until, attach, post, sourceCopy } from '../../../../test/helpers.ts'
+import {
+  prebuiltWeb,
+  fauxServer,
+  temp,
+  until,
+  attach,
+  post,
+  sourceCopy,
+} from '../../../../test/helpers.ts'
 import { createServer } from '../../../../server/main.ts'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { context } from '../../../../server/harness.ts'
@@ -301,7 +309,7 @@ if (process.argv.includes('status')) {
   )
   new ProjectTrustStore(join(home, '.ultimate')).set(projectRoot, true)
   const server = await createServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     home: join(home, 'state'),
     userHome: home,
@@ -417,7 +425,7 @@ if (process.argv.includes('status')) {
     )
     new ProjectTrustStore(join(home, '.ultimate')).set(projectRoot, true)
     // Only the reload case edits the source; the others share the run's prebuilt copy.
-    const root = lifecycle === 'reload' ? await sourceCopy(home) : inject('prebuiltWeb').root
+    const root = lifecycle === 'reload' ? await sourceCopy(home) : prebuiltWeb().root
     const facetFile = join(root, 'extensions/claude-code/server.ts')
     const facetSource = await readFile(facetFile, 'utf8')
     // Expose the retained resource, so the reload case can give it the shape an older load built.

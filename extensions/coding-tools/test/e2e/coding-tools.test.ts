@@ -1,10 +1,10 @@
 import { access, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
-import { expect, inject, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { sweepEarlierProcesses } from '../../background.ts'
-import { fauxServer, temp, removeTemp, until } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, temp, removeTemp, until } from '../../../../test/helpers.ts'
 
 it("runs foreground and background commands without the host's NODE_ENV", async () => {
   vi.stubEnv('NODE_ENV', 'development')
@@ -12,7 +12,7 @@ it("runs foreground and background commands without the host's NODE_ENV", async 
   const projectRoot = join(directory, 'project')
   await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     home: join(directory, 'home'),
     userHome: directory,
@@ -49,7 +49,7 @@ it('stops default bash at the tripwire, kills its process, and preserves explici
   const projectRoot = join(directory, 'project')
   await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     home: join(directory, 'home'),
     userHome: directory,

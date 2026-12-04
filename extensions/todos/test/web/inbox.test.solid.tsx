@@ -5,7 +5,8 @@ import { expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { ExtensionName, definePoint, provide } from '@/sdk/solid'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
-import type { SystemInfo } from '../../../../shared/protocol.ts'
+import type { SystemInfo, UiUpdateRequest } from '../../../../shared/protocol.ts'
+import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
@@ -14,6 +15,7 @@ import type { Todo } from '../../refs.ts'
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   actions: [] as { name: string; args: unknown; source: string | null }[],
+  writes: [] as { key: string; value: unknown; source: string | null }[],
   subscriptions: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -28,6 +30,11 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = input as string
     const source = new Headers(init?.headers).get(SOURCE_HEADER)
+    if (path === '/api/ui') {
+      const { ops } = JSON.parse(init!.body as string) as UiUpdateRequest
+      for (const { key, value } of ops) harness.writes.push({ key, value, source })
+      return Response.json({ ok: true, rev: 1 })
+    }
     if (path === '/api/extensions/inbox/actions/submitFollowUp') {
       const { args, conversationId } = JSON.parse(init!.body as string)
       harness.actions.push({ name: 'submitFollowUp', args: { ...args, conversationId }, source })
@@ -68,7 +75,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { registry, store } from '../../../../web/src/sdk/client.ts'
+import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
 import { InboxTodoControls, TodoPane, TodoText } from '../../inbox.solid.tsx'
 
 const agent = createAgent()
@@ -129,6 +136,39 @@ it('links web and Obsidian URLs in a to-do without enclosing punctuation', () =>
   )
 })
 
+it('opens a conversation mentioned in a to-do, beside its URL links', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const { default: conversations } = await import('../../../conversations/web.solid.tsx')
+  await registry.setLoaders({
+    'extensions/conversations/web.solid.tsx': async () => ({ default: conversations }),
+  })
+  onTestFinished(() => registry.setLoaders({}))
+  store.start()
+  onTestFinished(() => store.stop())
+  const source = harness.sources.at(-1)!
+  source.open()
+  source.send('conversations', [
+    { id: parseConversationId(123), title: 'Fix the sidebar', busy: false },
+  ])
+  const container = renderSolid(() => <TodoText text="Check #123 and https://example.com" />)
+  await settle()
+  flush()
+  const chip = container.querySelector<HTMLAnchorElement>('a[data-conversation-mention="123"]')
+  expect(chip).not.toBeNull()
+  expect(container.querySelector<HTMLAnchorElement>('a[target="_blank"]')?.href).toBe(
+    'https://example.com/',
+  )
+  harness.writes.length = 0
+  chip!.click()
+  await uiState.flush()
+  expect(harness.writes).toContainEqual({ key: 'shell.conversation', value: 123, source: 'person' })
+})
+
 it('adds, edits, acts on and follows up Inbox to-dos as the agent that pressed the control', async ({
   onTestFinished,
 }) => {
@@ -139,9 +179,10 @@ it('adds, edits, acts on and follows up Inbox to-dos as the agent that pressed t
   }))
   store.start()
   onTestFinished(() => store.stop())
-  harness.sources[0].open()
+  const source = harness.sources.at(-1)!
+  source.open()
   const showChapter = async (path: string, generation: number) => {
-    harness.sources[0].send('system', {
+    source.send('system', {
       process: { pid: 10, generation },
       persistence: { path },
     } as unknown as SystemInfo)

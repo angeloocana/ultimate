@@ -5,7 +5,7 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { markdownText } from '@/components/markdown/parse.ts'
 import { dueStatus } from '../../lib/calendar-day.shared.ts'
-import { openQuestion } from '../../lib/message-state.shared.ts'
+import { closedWord, openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
 import type { InboxItem } from './points.web.ts'
 
@@ -105,7 +105,7 @@ export function selectionAfterChange(
 export type CardMention = {
   message: Message
   from: ConversationId
-  state: 'waiting' | 'answered' | 'dismissed' | undefined
+  state: 'waiting' | 'answered' | 'dismissed' | 'replaced' | 'closed' | undefined
 }
 
 export function cardMention(messages: readonly Message[], id: number): CardMention | undefined {
@@ -114,7 +114,7 @@ export function cardMention(messages: readonly Message[], id: number): CardMenti
   const state = openQuestion(message)
     ? 'waiting'
     : message.state === 'answered' || message.state === 'dismissed'
-      ? message.state
+      ? (closedWord(message) ?? message.state)
       : undefined
   return { message, from: message.from, state }
 }

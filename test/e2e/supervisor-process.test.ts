@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, inject, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { request } from 'node:http'
 import { connect } from 'node:net'
-import { temp, sourceCopy, cleanEnv, until, post } from '../helpers.ts'
+import { prebuiltWeb, temp, sourceCopy, cleanEnv, until, post } from '../helpers.ts'
 import { children, copies, launch, fixture, attach } from './supervisor-helpers.ts'
 it('starts past stale lock sidecars without killing an unrelated live pid', async () => {
   const home = await temp('ultimate-stale-supervisor-')
@@ -13,7 +13,7 @@ it('starts past stale lock sidecars without killing an unrelated live pid', asyn
   children.push(unrelated)
   await writeFile(join(home, 'ultimate.lock'), JSON.stringify({ pid: 2147483647 }))
   await writeFile(join(home, 'storage.lock'), JSON.stringify({ pid: unrelated.pid }))
-  const running = await launch(home, { ultimateRoot: inject('prebuiltWeb').root })
+  const running = await launch(home, { ultimateRoot: prebuiltWeb().root })
   await until(() => running.output().includes('Ultimate: http://'))
   // Without Tailscale there is no remote origin and nothing about one.
   expect(running.output()).not.toContain('(remote)')
@@ -159,7 +159,7 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
   }, 60000)
 
   it('owns its public port, checks Origin, refuses a second instance and ignores outside SIGTERM', async () => {
-    const first = await fixture({ ultimateRoot: inject('prebuiltWeb').root })
+    const first = await fixture({ ultimateRoot: prebuiltWeb().root })
     const second = await launch(first.home)
     const [code] = await once(second.child, 'exit')
     expect(code).not.toBe(0)
@@ -193,7 +193,7 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
     expect(() => process.kill(pid, 0)).not.toThrow()
   }, 60000)
   it('terminates an orphaned storage owner before booting a new supervisor', async () => {
-    const running = await fixture({ ultimateRoot: inject('prebuiltWeb').root })
+    const running = await fixture({ ultimateRoot: prebuiltWeb().root })
     const stream = await attach(running.url)
     const pid = stream.system().process.pid
     await stream.close()
@@ -210,7 +210,7 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
   }, 60000)
   it('terminates a live detached core when taking over a stale supervisor lock', async () => {
     const home = await temp('ultimate-orphan-')
-    const ultimateRoot = inject('prebuiltWeb').root
+    const ultimateRoot = prebuiltWeb().root
     const core = spawn(process.execPath, [join(ultimateRoot, 'server/main.ts')], {
       cwd: ultimateRoot,
       env: cleanEnv({
@@ -242,7 +242,7 @@ process.on('message',(message:{type:string})=>{ if(message.type==='go'){process.
   it('takes over a dead lock and recovers after the core is killed', async () => {
     const home = await temp('ultimate-supervisor-')
     await writeFile(join(home, 'ultimate.lock'), JSON.stringify({ pid: 2147483647, port: 4747 }))
-    const running = await launch(home, { ultimateRoot: inject('prebuiltWeb').root })
+    const running = await launch(home, { ultimateRoot: prebuiltWeb().root })
     await until(() => running.output().includes('Ultimate: http://'))
     const url = /Ultimate: (http:\/\/[^\s]+)/.exec(running.output())![1]
     const stream = await attach(url)

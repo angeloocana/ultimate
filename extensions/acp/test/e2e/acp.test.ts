@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process'
 import { lstat, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, inject, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
-import { fauxServer, post, temp, until } from '../../../../test/helpers.ts'
+import { prebuiltWeb, fauxServer, post, temp, until } from '../../../../test/helpers.ts'
 import { Session } from '../../updates.ts'
 
 it('streams the fake ACP agent, binds approval to the request, and saves output before shutdown or conclusion', async () => {
@@ -32,7 +32,7 @@ it('streams the fake ACP agent, binds approval to the request, and saves output 
   )
   const open = () =>
     fauxServer({
-      ultimateRoot: inject('prebuiltWeb').root,
+      ultimateRoot: prebuiltWeb().root,
       projectRoot,
       home: join(home, 'state'),
       userHome: home,
@@ -138,7 +138,7 @@ it('refuses the browser agent source and the in-process agent action', async () 
     JSON.stringify({ extensions: { enable: ['acp'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot: await temp(),
     home,
     userHome,

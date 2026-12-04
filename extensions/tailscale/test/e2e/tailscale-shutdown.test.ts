@@ -2,15 +2,15 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, inject, it } from 'vitest'
-import { cleanEnv, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { expect, it } from 'vitest'
+import { prebuiltWeb, cleanEnv, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 // systemd stops a unit by sending SIGTERM to its whole control group: the server child gets it too, starts closing,
 // and the supervisor's `exit` reaches it while the Tailscale teardown still runs. The mapping must still go.
 it('removes the Tailscale mapping when SIGTERM reaches the supervisor and its child at once', async () => {
   const home = await temp('ultimate-tailscale-stop-')
   try {
-    const root = inject('prebuiltWeb').root
+    const root = prebuiltWeb().root
     const project = join(home, 'project')
     await mkdir(project)
     await mkdir(join(home, '.ultimate'), { recursive: true })

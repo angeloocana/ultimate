@@ -1,7 +1,7 @@
 import { chmod, mkdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, inject, it } from 'vitest'
-import { fauxServer, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { afterEach, expect, it } from 'vitest'
+import { prebuiltWeb, fauxServer, removeTemp, temp, until } from '../../../../test/helpers.ts'
 import { readSecret, secretMetadata, validateValue } from '../../../../lib/secrets.ts'
 import { writeSecret } from '../../store.ts'
 
@@ -47,7 +47,7 @@ it('surfaces valid declarations, metadata including declaredBy, and never leaks 
     JSON.stringify({ extensions: { enable: ['secrets', 'parallel'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot: root,
     userHome: root,
     home: join(root, 'state'),

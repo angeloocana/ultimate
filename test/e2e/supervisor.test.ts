@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, inject, it } from 'vitest'
-import { cleanEnv, until, post } from '../helpers.ts'
+import { describe, expect, it } from 'vitest'
+import { prebuiltWeb, cleanEnv, until, post } from '../helpers.ts'
 import { children, fixture, attach, activationFailure, transcript } from './supervisor-helpers.ts'
 describe('supervisor restart', () => {
   it('replays a memoed restart in generation 2 and reconnects SSE to the finished transcript', async () => {
-    const running = await fixture({ ultimateRoot: inject('prebuiltWeb').root })
+    const running = await fixture({ ultimateRoot: prebuiltWeb().root })
     const stream = await attach(running.url)
     const oldBuild = stream.system().build
     expect(

@@ -1,14 +1,20 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
-import { afterAll, beforeAll, expect, inject, it } from 'vitest'
+import { afterAll, beforeAll, expect, it } from 'vitest'
 import browserExtension from '../../server.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { context } from '../../../../server/harness.ts'
 import { EventFeed } from '../../../../server/events.ts'
 import { ChangedEvent } from '../../../../shared/events.ts'
 import { UiState } from '../../../../shared/ui-state.ts'
-import { fauxServer, removeTemp, temp, createTestExtensionHost } from '../../../../test/helpers.ts'
+import {
+  prebuiltWeb,
+  fauxServer,
+  removeTemp,
+  temp,
+  createTestExtensionHost,
+} from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterAll(async () => {
@@ -68,7 +74,7 @@ async function boot() {
   await writeFile(join(folder, 'digest.solid.tsx'), panel)
   await writeFile(join(folder, 'web.solid.tsx'), web)
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: prebuiltWeb().root,
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
