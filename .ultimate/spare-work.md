@@ -15,6 +15,7 @@ file pauses dispatches here.
 
 ## Backlog
 
+- [x] 274f281f Cut setup in `extensions/automations/test/e2e/automations-scripts.test.ts` (17.79 s → 17.09 s median, three runs each).
 - [x] c3866533 Cut setup in `test/e2e/disable-each.test.ts` (14.06 s → 9.55 s median, three runs each).
 - [x] aa3f0911 Leaner tests: cut setup in conversation summaries and both supervisor test files without dropping checks.
 - [x] 96425bad Fix the one-shot restart race behind "resets a script when an update changes its ask or once".
