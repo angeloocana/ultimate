@@ -26,7 +26,9 @@ export function createUiAgent() {
     const exact = Array.isArray(found)
       ? found.filter((item) => !item.offPage && item.label && agentNameKey(item.label) === key)
       : []
-    return exact.length === 1 ? exact[0] : undefined
+    if (exact.length === 1) return exact[0]
+    const controls = exact.filter((item) => item.component !== 'tooltip')
+    return controls.length === 1 ? controls[0] : undefined
   }
 
   async function act({ steps }: Parameters<UiAgent['act']>[0]) {

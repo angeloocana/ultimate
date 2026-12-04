@@ -5,6 +5,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible.solid.tsx'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
 import { createUiAgent } from '../../web/src/sdk/agent.ts'
 import type { Api } from '../../web/src/sdk/api.ts'
 import { createStore } from '../../web/src/sdk/store.ts'
@@ -67,4 +68,33 @@ it('a timed-out control wait lists the close labels, and says when a label names
   } finally {
     vi.useRealTimers()
   }
+})
+
+// 7 browser-tool waits this week failed on "duplicate: 2 controls are named Toggle sidebar" (and System): ui-sdk
+// registers a TooltipTrigger and the Button it renders as two components with one label.
+it('waits on a tooltip-wrapped button by its label', async () => {
+  allowAgentNameCollisions('ui-sdk registers both TooltipTrigger and its Button', 'Toggle sidebar')
+  renderSolid(() => (
+    <Tooltip>
+      <TooltipTrigger
+        aria-label="Toggle sidebar"
+        render={(trigger) => <Button {...trigger} size="icon" />}
+      >
+        side
+      </TooltipTrigger>
+      <TooltipContent>Toggle sidebar</TooltipContent>
+    </Tooltip>
+  ))
+  const hook = createTestHook(
+    createStore(),
+    {} as Api,
+    createUiAgent(),
+    { flush: async () => undefined },
+    Promise.resolve(),
+    () => Promise.resolve(),
+  )
+  expect(await hook.until({ ui: 'Toggle sidebar' }, { timeoutMs: 1000 })).toMatchObject({
+    component: 'button',
+    label: 'Toggle sidebar',
+  })
 })

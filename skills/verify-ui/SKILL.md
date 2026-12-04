@@ -20,7 +20,7 @@ Never claim a UI change works without an image of it.
 - `browser {url, steps}` to drive a state with `ui` steps: every control is a ui-sdk component with a label.
   `{ui: 'query', text: 'warm'}` finds controls with their ref, state and actions; `{ui: 'act', steps: [{ref: 'System',
   action: 'press'}]}` switches surface; the composer is `{ref: 'Prompt for conversation #2', action: 'setValue', args:
-  ['hi']}`; the ⌘K palette is `Command palette` then `{ref: 'Search commands', action: 'run', args:
+  ['hi']}`; the ⌘K palette is `Command palette` (1024 px and wider; `Show commands` from 768 px, `More in the top bar` then `Open commands` on a phone) then `{ref: 'Search commands', action: 'run', args:
   ['theme.toggle']}`. `act` returns what changed and what appeared: that proves the state, the screenshot shows the
   look. Prefer `query` over `snapshot`, which stops at 100 controls on a long transcript. The result lists console
   errors and failed requests: read them.
@@ -31,7 +31,7 @@ Never claim a UI change works without an image of it.
   what it saw: a control, state or event that takes longer is a bug to report, not a wait to raise. Only a model turn
   (`idle`, `quiet` or `{entry: 'pi.assistant'}` after a `send`; `entry` takes the exact kind) passes `timeoutMs`, at most `120000`. Never sleep in an
   `eval` (`setTimeout`): wait with `until`.
-- After a load, a reload or an open, wait for the control you need (`{until: {ui: 'Command palette'}}`) before acting on
+- After a load, a reload or an open, wait for the control you need (`{until: {ui: 'Prompt for conversation #2'}}`) before acting on
   it or calling anything stuck: a control that is not there yet is a read too early, not a bug. Only a failed `until`
   is evidence.
 - `click`, `fill` and `press` only when that interaction itself is under test, scoped to its card:
