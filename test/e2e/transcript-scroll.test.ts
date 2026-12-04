@@ -257,9 +257,11 @@ it('lets go of history far above the end while it follows, and pages it back in'
   await until(async () => (await distance()) <= 1, 10_000)
   expect(await turn(120).isVisible()).toBe(true)
 
-  // Scrolling up pages it all back in.
+  // Scrolling up pages it all back in. The pointer rests on the scroll viewport, whose box stays put: hovering the
+  // growing transcript made Playwright scroll it into view by its end, which brought the follow back.
+  const view = (await page.locator('[data-ui="transcript"] >> xpath=..').boundingBox())!
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2)
   await until(async () => {
-    await page.locator('[data-ui="transcript"]').hover()
     await page.mouse.wheel(0, -100_000)
     return (await turn(0).count()) > 0
   }, 20_000)
