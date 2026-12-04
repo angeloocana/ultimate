@@ -11,6 +11,7 @@ import {
 import type { SubmissionDraft, SubmissionId } from '@earendil-works/pi-durable'
 import { defineEffect } from '../../lib/effect.ts'
 import { locate, postAction } from '../../lib/remote.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
 import { answerText } from './answer.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -54,7 +55,7 @@ async function reportToRemoteSender(
     {
       remote: m.remote,
       delivered,
-      ...(error === undefined ? {} : { error: error.slice(0, REMOTE_ERROR_LIMIT) }),
+      ...(error === undefined ? {} : { error: sliceWhole(error, REMOTE_ERROR_LIMIT) }),
     },
     { conversationId: ROOT_CONVERSATION_ID, ownership: { kind: 'conversation' }, background: true },
   )

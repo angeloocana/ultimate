@@ -325,6 +325,20 @@ it('re-uploads an expiring part, deletes uploads on remove and passes on a 402',
   expect((await f.state())?.videos[id]).toBeUndefined()
 })
 
+it('passes on a non-JSON Gemini error without splitting its last character', async () => {
+  const prefix = 'a'.repeat(999)
+  const { fake } = google({ fail: new Response(`${prefix}😀`, { status: 502 }) })
+  const f = await fixture(succeeds, fake)
+  const id = await f.upload(Buffer.from('original clip'))
+  await f.prepared(id)
+  await actions.ask({ id, question: 'One' }, f.action)
+  await actions.ask({ id, question: 'Two' }, f.action)
+  await expect(actions.ask({ id, question: 'Three' }, f.action)).rejects.toHaveProperty(
+    'message',
+    `The Gemini API refused the request (HTTP 502): Google answered HTTP 502: ${prefix}`,
+  )
+})
+
 it('serves the thumbnail preparation saved next to the parts', async () => {
   let seek: string | undefined
   const f = await fixture(async (command, args, options) => {

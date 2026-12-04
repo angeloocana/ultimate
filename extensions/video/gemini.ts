@@ -1,4 +1,5 @@
 import { openAsBlob } from 'node:fs'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isObject, parseJson } from '../../lib/object.shared.ts'
 import { secretsAuthContext } from '../../lib/secrets.ts'
 import { pace } from '../../lib/timers.shared.ts'
@@ -40,7 +41,7 @@ async function failure(response: Response) {
     response.status,
     isObject(parsed) && isObject(parsed.error) && typeof parsed.error.message === 'string'
       ? parsed.error.message.trim()
-      : `Google answered HTTP ${response.status}: ${body.slice(0, 1000) || response.statusText}`,
+      : `Google answered HTTP ${response.status}: ${sliceWhole(body, 1000) || response.statusText}`,
   )
 }
 

@@ -5,6 +5,7 @@ import { access, mkdir } from 'node:fs/promises'
 import { constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { exec } from '../../lib/exec.ts'
 import { isMissing, meansNone } from '../../lib/errors.shared.ts'
 import { readJson, writeJson, writeTarget } from '../../lib/json-file.ts'
@@ -319,7 +320,7 @@ export default function tailscale(host: ExtensionHost) {
         fail('not-operator', 'Grant operator rights: sudo tailscale set --operator=$USER')
       else if (/not running|logged out|failed to connect|needslogin/i.test(stderr))
         fail('not-running', 'Start Tailscale and log in (tailscale up).')
-      else fail('error', message.slice(0, 500))
+      else fail('error', sliceWhole(message, 500))
     }
   }
   function startOrJoinCurrentRepair() {

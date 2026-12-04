@@ -19,7 +19,11 @@ export async function logTail(path: string, lines = 20, chars = 4000) {
       size - start,
       start,
     )
-    const kept = buffer.subarray(0, bytesRead).toString('utf8').trimEnd().split('\n')
+    let first = 0
+    if (start > 0) {
+      while (first < bytesRead && (buffer[first] & 0xc0) === 0x80) first++
+    }
+    const kept = buffer.toString('utf8', first, bytesRead).trimEnd().split('\n')
     if (start > 0 && kept.length > 1) kept.shift()
     return sliceWholeEnd(kept.slice(-lines).join('\n'), chars)
   } finally {

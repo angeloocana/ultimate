@@ -11,7 +11,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
 import { meansNone } from '../../lib/errors.shared.ts'
-import { formatDuration } from '../../lib/format.shared.ts'
+import { formatDuration, sliceWholeEnd } from '../../lib/format.shared.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -169,7 +169,7 @@ export default function antigravity(
               signal: runtime.signal,
               onStderr: (text) => {
                 write(text)
-                stderr = (stderr + text).slice(-4000)
+                stderr = sliceWholeEnd(stderr + text, 4000)
               },
               onOutput: (text) => {
                 write(text)

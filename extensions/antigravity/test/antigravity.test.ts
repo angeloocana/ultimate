@@ -85,3 +85,17 @@ it('reports a failed run when it cannot create the log directory', async () => {
     ),
   })
 })
+
+it('keeps a whole-character stderr tail in a failed run', async () => {
+  const home = await temp('ultimate-antigravity-')
+  const tail = 'a'.repeat(3999)
+  vi.mocked(runGroup).mockImplementationOnce(async (_program, _args, { onStderr }) => {
+    onStderr?.(`😀${tail}`)
+    return { code: 1, outOfMemory: false }
+  })
+
+  expect(await runResult(home)).toMatchObject({
+    status: 'failed',
+    error: expect.stringContaining(`agy exited 1: ${tail}.`),
+  })
+})

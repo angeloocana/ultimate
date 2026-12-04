@@ -5,6 +5,7 @@ import {
   inboxItems,
   keyOf,
   lead,
+  questionContext,
   selectionAfterChange,
   shown,
   sortForSurface,
@@ -188,4 +189,10 @@ it('uses inline Markdown text for rows and answered labels, without link URLs or
       today,
     ).title,
   ).toBe('Remove the throttle now: PR 1784')
+})
+
+it('keeps whole characters in the question excerpt sent with a follow-up', () => {
+  const prefix = 'a'.repeat(159)
+  const context = questionContext({ id: 1, text: `${prefix}😀right after the limit` })
+  expect(context).toContain(`“${prefix}”`)
 })

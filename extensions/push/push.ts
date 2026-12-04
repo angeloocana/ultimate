@@ -6,6 +6,7 @@ import {
   randomBytes,
   sign,
 } from 'node:crypto'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import type { Subscription } from './refs.ts'
 
 const P256_SCALAR_HEX_DIGITS = 64
@@ -117,7 +118,7 @@ export async function sendPush(
     redirect: 'error',
   })
   const gone = response.status === 404 || response.status === 410
-  const error = !response.ok && !gone ? (await response.text()).slice(0, 200) : undefined
+  const error = !response.ok && !gone ? sliceWhole(await response.text(), 200) : undefined
   if (error === undefined) await response.body?.cancel()
   return { status: response.status, gone, error }
 }

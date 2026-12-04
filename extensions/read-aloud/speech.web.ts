@@ -1,6 +1,7 @@
 import { untrack } from 'solid-js'
 import { cell } from '../../lib/cell.web.ts'
 import { inProcess, overshadowed } from '../../lib/errors.shared.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { MAX_SPOKEN } from './voices.shared.ts'
 
 const CHARS_PER_SECOND = 14.5
@@ -187,8 +188,9 @@ function atMost(text: string) {
   while (rest.length > MAX_SPOKEN) {
     const space = rest.slice(0, MAX_SPOKEN).search(/\s\S*$/)
     const cut = space >= 0 ? space + 1 : MAX_SPOKEN
-    parts.push(rest.slice(0, cut))
-    rest = rest.slice(cut)
+    const part = sliceWhole(rest, cut)
+    parts.push(part)
+    rest = rest.slice(part.length)
   }
   return [...parts, rest].filter((part) => part.trim())
 }

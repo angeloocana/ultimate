@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events'
+import type { PassThrough } from 'node:stream'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { JsonObject } from '@earendil-works/pi-durable'
@@ -9,7 +10,9 @@ import { apis, createTestExtensionHost, temp } from '../../../test/helpers.ts'
 import { ReadAloudApi } from '../../read-aloud/api.ts'
 import type { ReadAloudService } from '../../read-aloud/api.ts'
 
-const children = vi.hoisted(() => [] as { kill: () => void }[])
+const children = vi.hoisted(
+  () => [] as (EventEmitter & { kill: () => void; stderr: PassThrough })[],
+)
 vi.mock('../../../lib/spawn.ts', async () => {
   const { EventEmitter } = await import('node:events')
   const { PassThrough } = await import('node:stream')
@@ -172,9 +175,21 @@ it('speaks through read-aloud only with a selected voice and an available servic
 it('a failed narrator command leaves no abort listener: a later abort does not kill it again', async () => {
   const controller = new AbortController()
   const speaking = command.speakCommand(['missing-narrator'], 'Hi.', controller.signal)
-  const child = children.at(-1) as unknown as EventEmitter & { kill: ReturnType<typeof vi.fn> }
+  const child = children.at(-1)!
   child.emit('error', new Error('spawn missing-narrator ENOENT'))
   await expect(speaking).rejects.toThrow('ENOENT')
   controller.abort(new Error('later'))
   expect(child.kill).toHaveBeenCalledTimes(1)
+})
+
+it('keeps split UTF-8 characters in stderr and drops characters that straddle the cap', async () => {
+  const speaking = command.speakCommand(['narrator'], 'Hi.', new AbortController().signal)
+  const child = children.at(-1)!
+  const emoji = Buffer.from('😀')
+  const filler = 'a'.repeat(4093)
+  child.stderr.write(emoji.subarray(0, 2))
+  child.stderr.write(emoji.subarray(2))
+  child.stderr.end(`${filler}😀`)
+  child.emit('close', 1)
+  await expect(speaking).rejects.toHaveProperty('message', `Narrator command exited 1: 😀${filler}`)
 })

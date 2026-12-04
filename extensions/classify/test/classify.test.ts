@@ -286,12 +286,14 @@ it('names the missing key and Secrets panel without sending a request', async ()
 
 it('includes the HTTP status and truncated response body without retrying', async () => {
   const { service } = await fixture()
+  const prefix = 'x'.repeat(999)
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValue(new Response('x'.repeat(2000), { status: 429 }))
+    .mockResolvedValue(new Response(`${prefix}😀more`, { status: 429 }))
   vi.stubGlobal('fetch', fetch)
-  await expect(service.ask(request, new AbortController().signal)).rejects.toThrow(
-    `TypeSafe 429: ${'x'.repeat(1000)}`,
+  await expect(service.ask(request, new AbortController().signal)).rejects.toHaveProperty(
+    'message',
+    `TypeSafe 429: ${prefix}`,
   )
   expect(fetch).toHaveBeenCalledTimes(1)
 })

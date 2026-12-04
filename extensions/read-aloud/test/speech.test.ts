@@ -358,3 +358,8 @@ it('next paragraph at the end of what is queued waits while the reply streams an
   expect(player.state.get()).toMatchObject({ playing: false, paused: false })
   vi.useRealTimers()
 })
+
+it('moves a whole emoji to the next clause when an unbroken word hits the speech limit', () => {
+  const word = 'a'.repeat(1999)
+  expect(clauses(`${word}😀b`)).toEqual([word, '😀b'])
+})

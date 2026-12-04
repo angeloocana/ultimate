@@ -2,7 +2,7 @@ import { arr, bool, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId, Tx } from '@earendil-works/pi-durable'
-import { formatAgo } from '../../lib/format.shared.ts'
+import { formatAgo, sliceWhole } from '../../lib/format.shared.ts'
 import { openQuestion } from '../../lib/message-state.shared.ts'
 import { Messages } from './api.ts'
 import { Standing } from '../subagents/api.ts'
@@ -108,7 +108,7 @@ export const gist = (message: Pick<Message, 'text' | 'questions'>) => {
         .map((line) => line.replace(/\*\*/g, '').trim())
         .filter(Boolean)
   const line = lines.find((candidate) => candidate.includes('?')) ?? lines[0] ?? ''
-  return line.length > 100 ? `${line.slice(0, 99)}…` : line
+  return line.length > 100 ? `${sliceWhole(line, 99)}…` : line
 }
 
 export async function openQuestionsNote(tx: Tx, conversationId: ConversationId, now: number) {

@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isObject, parseJson } from '../../lib/object.shared.ts'
 import type { GeminiVoice } from './refs.ts'
 
@@ -15,7 +16,7 @@ function errorReason(body: string) {
       return error.message.trim()
     if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim()
   }
-  return body.slice(0, 200)
+  return sliceWhole(body, 200)
 }
 
 export async function geminiSpeech(

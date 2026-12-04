@@ -3,6 +3,7 @@ import type { JsonValue } from '@earendil-works/chord/json'
 import { cloudConfig, fetchRegister } from './cloud.ts'
 import type { Register } from './cloud.ts'
 import { isObject, parseJson } from './object.shared.ts'
+import { sliceWhole } from './format.shared.ts'
 import { meansNone } from './errors.shared.ts'
 import { projectIdentity } from './project-identity.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
@@ -158,9 +159,9 @@ export async function postAction(
     )
   if (!response.ok)
     throw new Error(
-      `${target.label}: ${typeof body?.error === 'string' ? body.error : text.slice(0, 200) || response.status}`,
+      `${target.label}: ${typeof body?.error === 'string' ? body.error : sliceWhole(text, 200) || response.status}`,
     )
   if (!body)
-    throw new Error(`${target.label} answered without a JSON object: ${text.slice(0, 200)}`)
+    throw new Error(`${target.label} answered without a JSON object: ${sliceWhole(text, 200)}`)
   return body.result
 }

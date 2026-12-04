@@ -37,3 +37,16 @@ it('returns the result of a JSON object and rejects any other answer', async () 
   answer('Bad gateway', 502)
   await expect(postAction(target, 'x', 'y', null)).rejects.toThrow('my-app on peer: Bad gateway')
 })
+
+it.each([200, 502])(
+  'keeps whole characters in a non-JSON remote reply (HTTP %i)',
+  async (status) => {
+    const prefix = 'a'.repeat(199)
+    answer(`${prefix}😀`, status)
+    const lead = status === 200 ? 'my-app on peer answered without a JSON object' : 'my-app on peer'
+    await expect(postAction(target, 'x', 'y', null)).rejects.toHaveProperty(
+      'message',
+      `${lead}: ${prefix}`,
+    )
+  },
+)

@@ -57,12 +57,13 @@ it('keeps escaped quotes in Google error messages and falls back to raw text on 
     'Gemini voice: HTTP 400: Voice "Kore" is not supported in this region',
   )
 
+  const body = 'a'.repeat(199)
   const plain = geminiSpeech(
     'key',
     'Hi.',
     'Kore',
     new AbortController().signal,
-    async () => new Response('Bad Gateway', { status: 502 }),
+    async () => new Response(`${body}😀`, { status: 502 }),
   )
-  await expect(plain).rejects.toThrow('Gemini voice: HTTP 502: Bad Gateway')
+  await expect(plain).rejects.toHaveProperty('message', `Gemini voice: HTTP 502: ${body}`)
 })

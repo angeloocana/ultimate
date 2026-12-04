@@ -10,6 +10,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { typesafeProvider } from '@earendil-works/pi-ai/providers/typesafe'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { ClassifyApi } from './api.ts'
@@ -161,7 +162,7 @@ export default function classify(host: ExtensionHost) {
         signal,
       })
       if (!response.ok) {
-        const error = `TypeSafe ${response.status}: ${(await response.text()).slice(0, 1000)}`
+        const error = `TypeSafe ${response.status}: ${sliceWhole(await response.text(), 1000)}`
         await pause(key, response.status)
         throw new Error(error)
       }

@@ -18,3 +18,9 @@ it('keeps only complete final lines when a bounded read starts in an earlier lin
   await writeFile(log, `${'😀'.repeat(64)}\nnew\nok\n`)
   expect(await logTail(log, 20, 10)).toBe('new\nok')
 })
+
+it('drops incomplete UTF-8 at the beginning of a bounded log read', async () => {
+  const log = join(await temp('ultimate-log-tail-'), 'command.log')
+  await writeFile(log, `😀a${' '.repeat(6)}`)
+  expect(await logTail(log, 1, 2)).toBe('a')
+})

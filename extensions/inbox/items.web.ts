@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { markdownText } from '@/components/markdown/parse.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { dueStatus } from '../../lib/calendar-day.shared.ts'
 import { closedWord, openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
@@ -87,7 +88,7 @@ export const withContext = (context: string, text: string) =>
   text.trim() ? `${context}\n\n${text.trim()}` : context
 
 export const questionContext = (message: Pick<Message, 'id' | 'text'>) =>
-  `About your question #${message.id} (“${questionTitle(message.text).slice(0, 160)}”), sent from the Inbox. This is not an answer: the question stays open.`
+  `About your question #${message.id} (“${sliceWhole(questionTitle(message.text), 160)}”), sent from the Inbox. This is not an answer: the question stays open.`
 
 export function selectionAfterChange(
   entries: readonly Anchor[],
