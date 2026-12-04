@@ -2,23 +2,15 @@ import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it } from 'vitest'
-import {
-  attach,
-  fauxServer,
-  notices,
-  post,
-  prepareFauxServer,
-  sourceCopy,
-  temp,
-  until,
-} from './helpers.ts'
+import { attach, fauxServer, notices, post, prepareFauxServer, temp, until } from './helpers.ts'
 import { projects, conversationIndex } from '../server/project.ts'
+import { linkServerSource } from './server-source.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import { context } from '../server/harness.ts'
 
 let ultimateRoot: string
 beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
+  ultimateRoot = await linkServerSource(await temp(), ['conversations'])
 })
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
