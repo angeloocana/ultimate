@@ -443,3 +443,7 @@ file pauses dispatches here.
 - [ ] `scripts/weigh.ts:18-31` prints `NaN%` for an area when the repository's estimated token total rounds to zero. In a temp Git repo with only an empty tracked `empty.ts`, `node /path/to/scripts/weigh.ts` printed `other 1 0 NaN%`. Choose a zero-total display and extend the CLI test in `test/e2e/weigh.test.ts`. Changes CLI output: needs Angelo. Small.
 - [x] 082a11ae removed 9 lines: share malformed user settings notice handling between Fast mode and conversation summaries; keep each extension's notice history separate (33 deletions, 24 additions).
 - [ ] `extensions/conversations/ui.solid.tsx:54` exports `useConcluded`, but `rg -w useConcluded` finds only its declaration in the repo and no uses in installed personal or project extensions. Leave it until deciding whether to retire the documented browser export for other consumers. Contract removal: needs Angelo.
+- [x] e3bd7e9f covered `lib/api-files.ts`: 35.29% → 76.47% branch coverage (event discovery and missing contracts).
+- [x] e3bd7e9f covered `lib/log-tail.ts`: 62.50% → 100% branch coverage (missing logs, read errors, and partial lines).
+- [x] e3bd7e9f covered `extensions/tasks/server.ts`: 33.96% → 43.39% branch coverage (first task start times).
+- [x] e3bd7e9f covered `lib/database-files.ts`: 66.66% → 66.66% branch coverage (new assertions for moving SQLite sidecars and dropping stale ones).
