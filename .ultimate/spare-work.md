@@ -450,3 +450,4 @@ file pauses dispatches here.
 - [x] 8ddcabf4 covered `lib/spawn-helper.ts`: 90.3% → 92.5% line coverage (macOS e2e, including the helper subprocess).
 - [x] 8ddcabf4 covered `lib/process-group.ts`: 84.0% → 85.7% line coverage (macOS e2e, including the launcher's failed PID-file write).
 - [x] 8ddcabf4 covered `lib/cgroup.ts`: 12.7% → 25.3% line coverage (macOS e2e; Linux cgroup v2 sweep skipped).
+- [x] 38efc57a fixed `postAction` (`lib/remote.ts`): a `remotes` URL ending in `/` posted to `//api/...`, which the peer answered 405, so `tell`, project reads and the projects rail failed for that remote.
