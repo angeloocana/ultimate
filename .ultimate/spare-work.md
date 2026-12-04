@@ -15,6 +15,7 @@ file pauses dispatches here.
 
 ## Backlog
 
+- [x] 8f7956fa Cut setup in `test/e2e/supervisor.test.ts` (37.85 s → 37.25 s median, three runs each).
 - [x] a294c5ab Cut setup in `extensions/instance/test/e2e/instance.test.ts` (31.42 s → 31.30 s median, three runs each).
 - [x] 274f281f Cut setup in `extensions/automations/test/e2e/automations-scripts.test.ts` (17.79 s → 17.09 s median, three runs each).
 - [x] c3866533 Cut setup in `test/e2e/disable-each.test.ts` (14.06 s → 9.55 s median, three runs each).
