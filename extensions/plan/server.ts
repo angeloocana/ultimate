@@ -15,6 +15,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { Branch } from '../lineage/api.ts'
 import { SubmissionLanded } from '../workspaces/api.ts'
 import { PlanApi } from './api.ts'
+import { criteriaBeforeFenceFix } from './body.shared.ts'
 import { confirmed, criteriaCounts, criteriaOfBody, currentEpic, raise } from './progress.shared.ts'
 import { PlanDoc, ProgressDoc, TaskIndexDoc } from './refs.ts'
 import type { EpicProgress, Estimate } from './refs.ts'
@@ -42,14 +43,26 @@ type Epic = {
   revision?: number
   tasks: Record<string, Task>
 }
-export const Plan = defineDoc<{ next: number; epics: Record<string, Epic> }>({
+type PlanLedger = { next: number; epics: Record<string, Epic> }
+export const Plan = defineDoc<PlanLedger>({
   kind: PlanDoc.kind,
   checkpointWhen: checkpointEvery(100),
-  version: 1,
+  version: 2,
   scope: 'conversation',
   history: 'rewindable',
   fork: 'asOf',
   initial: () => ({ next: 1, epics: {} }),
+  migrate: (value) => {
+    const ledger = value as unknown as PlanLedger
+    for (const epic of Object.values(ledger.epics)) {
+      const before = criteriaBeforeFenceFix(epic.body) ?? []
+      const after = criteriaOfBody(epic.body) ?? []
+      if (before.join('\n') === after.join('\n')) continue
+      if (epic.met) epic.met = keepConfirmations(before, after, epic.met)
+      epic.revision = (epic.revision ?? 0) + 1
+    }
+    return ledger
+  },
 })
 type TaskLink = {
   coordinator: number
