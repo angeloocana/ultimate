@@ -79,9 +79,13 @@ const extensionOf = (filename: string) => {
   const [directory, extension] = parts[0] === '.ultimate' ? parts.slice(1) : parts
   return directory === 'extensions' ? extension : undefined
 }
+const isLocalSpecifier = (source: unknown): source is string =>
+  typeof source === 'string' && (source.startsWith('.') || source.startsWith('@/'))
 /** The repository-relative path segments an import `source` of `filename` resolves to. */
 const resolved = (filename: string, source: string) =>
-  path.relative(process.cwd(), path.resolve(path.dirname(filename), source)).split(path.sep)
+  path
+    .relative(process.cwd(), path.resolve(path.dirname(filename), webModule(process.cwd(), source)))
+    .split(path.sep)
 /**
  * An extension's contract files: `api.ts` for server code, `refs.ts` for the documents and actions the browser reads
  * and calls, and `ui.solid.tsx` for what other extensions' browser code imports.
@@ -971,7 +975,7 @@ export default {
           : 'its api.ts (a service, document or event token)'
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (typeof source !== 'string' || !source.startsWith('.')) return
+          if (!isLocalSpecifier(source)) return
           if (node.importKind === 'type' || node.exportKind === 'type') return
           const target = resolved(context.filename, source)
           const [directory, extension, ...file] =
@@ -999,7 +1003,7 @@ export default {
         // reaches the core through a point the core declares (a web point, an extension point or an event).
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (typeof source !== 'string' || !source.startsWith('.')) return
+          if (!isLocalSpecifier(source)) return
           const [directory, extension] = resolved(context.filename, source)
           if (directory === 'extensions' && extension !== own && !coreExtension(extension))
             context.report({
@@ -1024,7 +1028,7 @@ export default {
         const declared = declaredExtensions(apiText(folder), path.join(folder, 'api.ts'))
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (typeof source !== 'string' || !source.startsWith('.')) return
+          if (!isLocalSpecifier(source)) return
           if (node.importKind === 'type' || node.exportKind === 'type') return
           const target = resolved(context.filename, source)
           const [directory, extension, file] = target[0] === '.ultimate' ? target.slice(1) : target

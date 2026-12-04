@@ -3,10 +3,11 @@ work, and changes its own code while you talk to it.
 
 ## What it adds
 
-Every built-in is already on; this setup adds how the repository is landed and reviewed:
+The [built-ins that run by default](../docs/settings.md) are already on. This setup adds how the repository is landed
+and reviewed:
 
-- `settings.json`: each worktree isolate installs its dependencies, and the lander runs `pnpm check`, then
-  `pnpm test:affected` (the tests the landing reaches, whole suites when a shared layer changed), and pushes to `origin`.
+- `settings.json`: each worktree isolate installs its dependencies. The lander runs `pnpm check`, `pnpm tla` and
+  `pnpm test:affected` (the tests the landing reaches, whole suites when a shared layer changed), then pushes to `origin`.
   Each check runs under `hold-heavy.sh`, which holds the Mac-wide landing marker (`~/.ultimate/heavy/landing`) so
   other projects' `heavy.sh` starts no new heavy job while it runs.
 - `agents/{worker,designer,coordinator}.md`: project overlays list only the skills these roles need in their system
@@ -19,7 +20,7 @@ onboarding offers it too.
 
 ## How to work with it
 
-See [the work model](../AGENTS.md#how-work-is-organised-a-forest-of-conversation-trees) for coordination and
+See [the work model](../README.md#how-work-is-organised-a-forest-of-conversation-trees) for coordination and
 [Surfaces](../README.md#surfaces) for apps beside the conversation.
 
 ## How it runs

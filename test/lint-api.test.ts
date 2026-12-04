@@ -579,6 +579,22 @@ import { Changed } from '../health/refs.ts'`
   expect(diagnose('declared-requires', 'extensions/conversations/rows.solid.tsx', dock)).toEqual([])
 })
 
+it('checks contracts and declared dependencies on clone aliases used by project facets', () => {
+  const file = '.ultimate/extensions/mail-bridge/web.solid.tsx'
+  const contract = "import { InboxItems } from '@/../../extensions/inbox/ui.solid.tsx'"
+  expect(diagnose('declared-requires', file, contract)).toEqual([
+    expect.stringContaining("mail-bridge runs inbox's browser code"),
+  ])
+  expect(diagnose('api-only-imports', file, contract)).toEqual([])
+  expect(
+    diagnose(
+      'api-only-imports',
+      file,
+      "import Inbox from '@/../../extensions/inbox/web.solid.tsx'",
+    ),
+  ).toEqual([expect.stringContaining('mail-bridge imports inbox/web.solid.tsx at runtime')])
+})
+
 it('exempts only a core built-in from declared-requires, not a project extension whose api.ts says core', () => {
   // Before fd5f0629, any extension whose own api.ts said `tier = 'core'` skipped the check, project extensions included.
   const project = mkdtempSync(join(tmpdir(), 'lint-core-claim-'))
@@ -607,7 +623,7 @@ it('keeps a core-tier extension to core-tier imports, runtime and type alike, an
   // The tiers come from the repository's api.ts files: conversations, lineage and messages are core; phase and plan not.
   const source = `import { LineageApi } from '../lineage/api.ts'
 import type { MessagesData } from '../messages/refs.ts'
-import { usePhase } from '../phase/ui.tsx'
+import { usePhase } from '@/../../extensions/phase/ui.tsx'
 import type { TaskLink } from '../plan/refs.ts'
 export { TaskChip } from '../plan/ui.tsx'
 import { git } from '../../lib/git.ts'

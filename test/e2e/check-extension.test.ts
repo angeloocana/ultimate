@@ -12,13 +12,16 @@ it("type-checks a project's extensions against the clone, outside the clone", as
   const project = await temp('ultimate-check-extension-project-')
   const extension = join(project, '.ultimate', 'extensions', 'hello')
   await mkdir(extension, { recursive: true })
+  await mkdir(join(project, 'src'))
+  await writeFile(join(project, 'src', 'counter.ts'), 'export type Count = number\n')
   await writeFile(
     join(extension, 'web.solid.tsx'),
     [
       "import { createSignal } from 'solid-js'",
       "import { Button } from '@/components/ui/button.solid.tsx'",
+      "import type { Count } from '../../../src/counter.ts'",
       'export function Hello() {',
-      '  const [count, setCount] = createSignal(0)',
+      '  const [count, setCount] = createSignal<Count>(0)',
       '  return <Button onClick={() => setCount(count() + 1)}>{count()}</Button>',
       '}',
     ].join('\n'),
