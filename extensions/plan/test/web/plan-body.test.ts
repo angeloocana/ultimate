@@ -41,6 +41,31 @@ it('keeps example headings inside the plan section that contains the fence', () 
   ])
 })
 
+it.each(['Request: Document the syntax\n```x```', 'Request: ```md\n# Example\n```'])(
+  'finds the criteria after %s',
+  (request) => {
+    expect(criteriaOfBody(`${request}\nAcceptance criteria:\n1. The real item`)).toEqual([
+      'The real item',
+    ])
+  },
+)
+
+it('keeps a fenced list within the criterion it illustrates', () => {
+  const withExample = [
+    'Acceptance criteria:',
+    '1. Document this example:',
+    '```md',
+    'Risks:',
+    '- An example risk',
+    '```',
+    '2. Report the result',
+  ].join('\n')
+  expect(criteriaOfBody(withExample)).toEqual([
+    'Document this example: ```md Risks: - An example risk ```',
+    'Report the result',
+  ])
+})
+
 it('keeps tags and line breaks as written, outside code', () => {
   expect(verbatim('a <projects>\nb `<x>`\n\n```\n<y>\n```')).toBe(
     'a &lt;projects>  \nb `<x>`\n\n```\n<y>\n```',

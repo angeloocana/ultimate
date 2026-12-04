@@ -18,12 +18,15 @@ const canonical = (label: string) =>
   labels.find((known) => known.toLowerCase() === label.toLowerCase()) ?? label
 
 type Section = { label?: string; text: string }
+const item = /^\s*(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?(.*)$/
+const itemContent = (line: string) => item.exec(line)?.[1] ?? line
+const sectionContent = (line: string) => itemContent(sectionHeading.exec(line)?.[3] ?? line)
 
-export function sectionsOf(body: string): Section[] | undefined {
+export function sectionsOf(body: string, lines = markdownLines): Section[] | undefined {
   const sections: Section[] = []
   let current: Section = { text: '' }
-  for (const { line: text, kind } of markdownLines(body)) {
-    const match = kind === 'prose' && sectionHeading.exec(text)
+  for (const { line: text, kind } of lines(body, sectionContent)) {
+    const match = kind !== 'code' && kind !== 'close' && sectionHeading.exec(text)
     if (!match) {
       current.text += `${text}\n`
       continue
@@ -60,16 +63,26 @@ export function verbatim(text: string) {
     .join('\n')
 }
 
-const item = /^\s*(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?(.*)$/
-
-export function criteriaOf(text: string): string[] | undefined {
+export function criteriaOf(text: string, lines = markdownLines): string[] | undefined {
   const items: string[] = []
-  for (const row of text.split('\n')) {
+  for (const { line: row, kind } of lines(text, itemContent)) {
     if (!row.trim()) continue
-    const match = item.exec(row)
+    const match = kind !== 'code' && kind !== 'close' && item.exec(row)
     if (match) items.push(match[1].trim())
     else if (items.length > 0) items[items.length - 1] += ` ${row.trim()}`
-    else return undefined
+    else if (kind === 'prose') return undefined
   }
   return items.length > 0 ? items : undefined
+}
+
+function* unfencedLines(body: string) {
+  for (const [index, line] of body.split('\n').entries())
+    yield { index, line, kind: 'prose' } as const
+}
+
+export function criteriaBeforeFenceFix(body: string) {
+  const section = sectionsOf(body, unfencedLines)?.find(
+    (part) => part.label === 'Acceptance criteria',
+  )
+  return section ? criteriaOf(section.text, unfencedLines) : undefined
 }
