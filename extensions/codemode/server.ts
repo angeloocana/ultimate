@@ -67,10 +67,10 @@ import type { CallSummary } from './refs.ts'
 import { PendingDoc, SummaryDoc } from './api.ts'
 import {
   fixedLine,
-  returnedHint,
-  shapeOf,
   parseSummary,
+  returnedHint,
   SCRIPT_FAILED,
+  shapeOf,
   SUMMARY_SYSTEM,
   summaryCalls,
   summaryInput,

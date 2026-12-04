@@ -52,7 +52,7 @@ const typeOf = (value: unknown) =>
 const keysOf = (value: unknown) =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? `{${Object.entries(value)
-        .map(([key, item]) => `${key}: ${typeOf(item)}`)
+        .map(([key, item]) => `${key.replace(/\s+/g, ' ')}: ${typeOf(item)}`)
         .join(', ')}}`
     : typeOf(value)
 
