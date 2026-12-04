@@ -46,7 +46,7 @@ export async function workMemoryMax(projectRoot: string, userHome: string) {
 
 export const ownerAlive = (leaf: string) => {
   const pid = /^[1-9]\d*-/.test(leaf) ? Number.parseInt(leaf) : undefined
-  if (pid === undefined) return false
+  if (pid === undefined || pid > 0x7fff_ffff) return false
   try {
     process.kill(pid, 0)
     return true
