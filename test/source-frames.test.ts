@@ -45,6 +45,15 @@ it('maps bundled frames to their source files and keeps the rest', async () => {
   ])
 })
 
+it('maps a frame whose script URL includes a cache-busting query', async () => {
+  const url = 'http://host/assets/web-1.js?v=1'
+  expect(
+    await sourceFrames(`at Crash (${url}:1:17)`, async (asset) =>
+      asset === url ? script : files[asset],
+    ),
+  ).toBe('at Crash (/repo/extensions/a/web.tsx:3:9)')
+})
+
 it.each([
   ['invalid map URL', 'http://[bad]/map', undefined],
   ['HTML in place of the map', 'bad.js.map', '<!doctype html>'],

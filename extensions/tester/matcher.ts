@@ -3,7 +3,16 @@ import type { Command, CompoundList, PipelineNode, Statement } from 'unbash'
 
 const wrappers = new Set(['timeout', 'sudo', 'env', 'nice', 'nohup', 'command', 'exec', 'stdbuf'])
 const packageManagers = new Set(['pnpm', 'npm', 'yarn', 'bun'])
-const flagsWithValue = new Set(['-C', '--dir', '--prefix', '--cwd', '-F', '--filter', '-w'])
+const flagsWithValue = new Set([
+  '-C',
+  '--dir',
+  '--prefix',
+  '--cwd',
+  '-F',
+  '--filter',
+  '-w',
+  '--workspace',
+])
 
 const literal = (word: Command['args'][number] | Command['name']) =>
   word?.type === 'Word' ? word.value : (word?.text ?? '')
@@ -39,9 +48,16 @@ function runsTests(command: Command) {
   if (name === 'vitest') return true
   if (name === 'vp') return operands(name, args)[0] === 'test'
   if (name === 'node') {
-    const script = args.findIndex((arg) => !arg.startsWith('-'))
-    const flags = script === -1 ? args : args.slice(0, script)
-    return flags.includes('--test') || /(^|\/)scripts\/test\.ts$/.test(args[script] ?? '')
+    let index = 0
+    for (; args[index]?.startsWith('-'); index++) {
+      if (args[index] === '--test') return true
+      if (args[index] === '--import') index++
+      else if (args[index] === '--') {
+        index++
+        break
+      }
+    }
+    return /(^|\/)scripts\/test\.ts$/.test(args[index] ?? '')
   }
   return false
 }

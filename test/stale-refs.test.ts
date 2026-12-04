@@ -58,6 +58,14 @@ it('ignores references in nested fence examples and still checks the prose that 
   ])
 })
 
+it('checks the full path in an angle-bracket link destination with spaces', async () => {
+  const { root, files } = await project({
+    'AGENTS.md': '[Documentation](<docs/with spaces.md>)\n[Old](<docs/old docs.md>)',
+    'docs/with spaces.md': 'Current documentation.',
+  })
+  expect(staleRefs(root, files).map(({ ref }) => ref)).toEqual(['docs/old docs.md'])
+})
+
 it('accepts a reference or a whole file listed in the ignore file', async () => {
   const { root, files } = await project({
     'AGENTS.md': 'Write `.ultimate/worktree-setup.sh` and `agents/gone.md`.\n',

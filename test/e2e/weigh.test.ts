@@ -22,3 +22,15 @@ it('prints a tracked filename containing a newline on one ranked row', async () 
     '10  smaller.ts',
   ])
 })
+
+it('prints zero percent for a tracked area with no estimated tokens', async () => {
+  const repo = await temp('ultimate-weigh-')
+  await git(repo, 'init', '-q', '-b', 'main')
+  await writeFile(join(repo, 'empty.ts'), '')
+  await git(repo, 'add', '-A')
+  await git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'empty')
+
+  const cli = fileURLToPath(new URL('../../scripts/weigh.ts', import.meta.url))
+  const { stdout } = await exec(process.execPath, [cli], { cwd: repo })
+  expect(stdout).toMatch(/^other\s+1\s+0\s+0%$/m)
+})

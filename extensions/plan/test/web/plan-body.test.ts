@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { criteriaOf, sectionsOf, verbatim } from '../../body.shared.ts'
-import { criteriaCounts, raise } from '../../progress.shared.ts'
+import { criteriaCounts, criteriaOfBody, raise } from '../../progress.shared.ts'
 
 const body = [
   'Request: pick 1a.',
@@ -29,6 +29,41 @@ it('splits a coordinator body at its section labels', () => {
     'pnpm check passes, with tests.',
   ])
   expect(sectionsOf('Just *Markdown*\n\n- a list')).toBeUndefined()
+})
+
+it('keeps example headings inside the plan section that contains the fence', () => {
+  const example = '```md\nAcceptance criteria:\n- This is an example.\n```'
+  const withExample = `Request: Document the syntax\n${example}\nRisks: None`
+  expect(criteriaOfBody(withExample)).toBeUndefined()
+  expect(sectionsOf(withExample)).toEqual([
+    { label: 'Request', text: `Document the syntax\n${example}` },
+    { label: 'Risks', text: 'None' },
+  ])
+})
+
+it.each(['Request: Document the syntax\n```x```', 'Request: ```md\n# Example\n```'])(
+  'finds the criteria after %s',
+  (request) => {
+    expect(criteriaOfBody(`${request}\nAcceptance criteria:\n1. The real item`)).toEqual([
+      'The real item',
+    ])
+  },
+)
+
+it('keeps a fenced list within the criterion it illustrates', () => {
+  const withExample = [
+    'Acceptance criteria:',
+    '1. Document this example:',
+    '```md',
+    'Risks:',
+    '- An example risk',
+    '```',
+    '2. Report the result',
+  ].join('\n')
+  expect(criteriaOfBody(withExample)).toEqual([
+    'Document this example: ```md Risks: - An example risk ```',
+    'Report the result',
+  ])
 })
 
 it('keeps tags and line breaks as written, outside code', () => {

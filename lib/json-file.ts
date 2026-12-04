@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, open, readFile, readlink, realpath, rename, rm } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { errnoCode, isMissing, settled } from './errors.shared.ts'
 
 export async function readJson<T>(path: string, fallback: T): Promise<T> {
@@ -19,12 +19,14 @@ export async function writeTarget(path: string): Promise<string> {
   } catch (error) {
     if (!isMissing(error)) throw error
   }
+  const parent = await writeTarget(dirname(path))
+  const target = join(parent, basename(path))
   try {
-    return await writeTarget(resolve(dirname(path), await readlink(path)))
+    return await writeTarget(resolve(parent, await readlink(target)))
   } catch (error) {
     const code = errnoCode(error)
     const missingOrNotSymlink = code === 'ENOENT' || code === 'EINVAL'
-    if (missingOrNotSymlink) return path
+    if (missingOrNotSymlink) return target
     throw error
   }
 }
@@ -83,17 +85,19 @@ export async function updateJson<T>(
   readAndValidate: (path: string) => Promise<T>,
   modify: (value: T) => void,
 ) {
-  const readModifyWrite = settled(writesSerializedByPath.get(path) ?? Promise.resolve()).then(
+  const target = await writeTarget(path)
+  const readModifyWrite = settled(writesSerializedByPath.get(target) ?? Promise.resolve()).then(
     async () => {
-      const value = await readAndValidate(path)
+      const value = await readAndValidate(target)
       modify(value)
-      await writeJson(path, value)
+      await writeJson(target, value)
     },
   )
-  writesSerializedByPath.set(path, readModifyWrite)
+  writesSerializedByPath.set(target, readModifyWrite)
   try {
     await readModifyWrite
   } finally {
-    if (writesSerializedByPath.get(path) === readModifyWrite) writesSerializedByPath.delete(path)
+    if (writesSerializedByPath.get(target) === readModifyWrite)
+      writesSerializedByPath.delete(target)
   }
 }

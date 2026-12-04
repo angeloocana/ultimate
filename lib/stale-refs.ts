@@ -10,7 +10,7 @@ export type StaleRef = { file: string; line: number; ref: string; resolved: stri
 const scope =
   /^(AGENTS\.md|\.ultimate\/README\.md|(\.ultimate\/)?(agents|skills)\/.+\.md|(\.ultimate\/)?extensions\/[^/]+\/(README\.md|(agents|skills)\/.+\.md))$/
 
-const link = /\[[^\]]*\]\(([^)\s]+)[^)]*\)/g
+const link = /\[[^\]]*\]\((?:<([^>\n]*)>|([^)\s<]+))[^)]*\)/g
 const code = /`([^`\s]+)`/g
 const notAPath = /[<>{}*$|[\]()=,;'"]|:\/\/|^[@~/-]/
 
@@ -55,7 +55,7 @@ export function staleRefs(root: string, files: string[]): StaleRef[] {
     )) {
       if (kind !== 'prose') continue
       const links = [...text.replace(code, '').matchAll(link)]
-        .map((match) => strip(match[1]))
+        .map((match) => strip(match[1] ?? match[2]))
         .filter((ref) => ref && !/^[a-z][\w+.-]*:|^[/~]/i.test(ref))
       const paths = [...text.matchAll(code)]
         .map((match) => strip(match[1]))

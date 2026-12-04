@@ -23,10 +23,35 @@ async function needed(project: TestProject) {
   return sources.some((source) => usesBuild.test(source))
 }
 
+export async function buildWeb(root: string, home: string, userHome: string) {
+  const notices: string[] = []
+  const web = await createWeb({
+    ultimateRoot: root,
+    projectRoot: root,
+    userHome,
+    home,
+    watch: () => () => {},
+    before: async () => {},
+    held: () => false,
+    pages: () => 1,
+    changed: () => {},
+    notice: (message) => notices.push(message),
+  })
+  try {
+    await web.rebuild()
+    const bundle = web.info().id
+    if (notices.length || !bundle)
+      throw new Error(`The web UI did not build: ${notices.join('\n')}`)
+    return { root, web: join(home, 'web'), bundle }
+  } finally {
+    await web.close()
+  }
+}
+
 /**
- * Build the web UI once per run. Each fixture home otherwise ran its own 5 s production build on its first page load,
+ * Build the default web UI once per run. Each fixture home otherwise ran its own 5 s production build on its first page load,
  * and under load (25 s and more) that build alone overran browser steps and 60 s tests. Vitest has collected the run's
- * files before a global setup runs, so a run whose files never call `prebuiltServer` or `prebuiltWeb` builds nothing; a watch session
+ * files before a global setup runs, so a run whose files never call `prebuiltServer` or `prebuiltWeb` skips this build; a watch session
  * can select files its first run did not collect, so it always builds.
  */
 export default async function buildOnce(project: TestProject) {
@@ -36,23 +61,6 @@ export default async function buildOnce(project: TestProject) {
   const userHome = join(folder, 'user')
   await copySource(root)
   new ProjectTrustStore(join(userHome, '.ultimate')).set(root, true)
-  const notices: string[] = []
-  const web = await createWeb({
-    ultimateRoot: root,
-    projectRoot: root,
-    userHome,
-    home: folder,
-    watch: () => () => {},
-    before: async () => {},
-    held: () => false,
-    pages: () => 1,
-    changed: () => {},
-    notice: (message) => notices.push(message),
-  })
-  await web.rebuild()
-  await web.close()
-  if (notices.length || !web.info().id)
-    throw new Error(`The web UI did not build: ${notices.join('\n')}`)
-  project.provide('prebuiltWeb', { root, web: join(folder, 'web'), bundle: web.info().id })
+  project.provide('prebuiltWeb', await buildWeb(root, folder, userHome))
   return () => rm(folder, { recursive: true, force: true })
 }

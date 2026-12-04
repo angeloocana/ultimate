@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -105,6 +106,23 @@ it('serialises concurrent updates of one file, and a failed update does not bloc
     ...Array.from({ length: 10 }, increment),
   ])
   expect(await readCounter(path)).toEqual({ count: 20 })
+})
+
+it('serialises concurrent updates through a symlink and its target', async () => {
+  const dir = await temp('ultimate-lib-')
+  const path = join(dir, 'counter.json')
+  const alias = join(dir, 'alias.json')
+  await writeJson(path, { count: 0 })
+  await symlink('counter.json', alias)
+  const read = async (file: string): Promise<{ count: number }> =>
+    JSON.parse(readFileSync(file, 'utf8'))
+  const increment = (file: string) =>
+    updateJson(file, read, (value) => {
+      value.count++
+    })
+  await Promise.all([increment(path), increment(alias)])
+  expect(await readCounter(path)).toEqual({ count: 2 })
+  expect(await readlink(alias)).toBe('counter.json')
 })
 
 it('keeps other settings keys and refuses a settings file that is not an object', async () => {

@@ -50,9 +50,6 @@ export function useOverview() {
 }
 const noOverview: Record<string, import('./types.ts').OverviewRow> = {}
 
-/** Conversations that are currently concluded, excluding those that have been resumed. */
-export const useConcluded = () => useUiState<ConversationId[]>('ext.conversations.concluded', [])[0]
-
 export function useAgentTitle(name: () => string) {
   const marks = useDocOf(() => ROOT, MarksDoc)
   return createMemo(() => agentTitle(name(), marks()))

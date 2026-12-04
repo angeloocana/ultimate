@@ -224,9 +224,17 @@ it('matches test runners wherever they run in a command, alone only as one plain
     'rg "pnpm test" docs',
     'npm run build',
     'node server.ts',
+    'node --import tsx server.ts --test',
   ])
     expect(testCommand(command)).toBeUndefined()
 })
+
+it.each(['npm --workspace pkg test', 'node --import tsx --test a.ts'])(
+  'matches %s with a separate option value',
+  (command) => {
+    expect(testCommand(command)).toEqual({ matched: command, alone: true })
+  },
+)
 
 it('refuses a test command in bash, and runs it with testReason, logging the reason for the overrides action', async () => {
   const cwd = await temp('ultimate-tester-')
