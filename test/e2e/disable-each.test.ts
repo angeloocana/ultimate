@@ -1,10 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { expect, inject, it, vi } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 import { context } from '../../server/harness.ts'
 import { extensionGraph } from '../../scripts/deps.ts'
 import { defaultOff } from '../../shared/extension-api.ts'
 import { fauxServer, removeTemp, temp } from '../helpers.ts'
+import { linkServerSource } from '../server-source.ts'
 
 // Each case boots its own server on its own home; a few at a time keep the machine responsive.
 vi.setConfig({ maxConcurrency: 6 })
@@ -14,6 +15,11 @@ const optional = [...graph].filter(([, entry]) => !entry.core).map(([name]) => n
 const defaultOn = optional.filter((name) => !defaultOff.includes(name))
 const core = [...graph].filter(([, entry]) => entry.core).map(([name]) => name)
 const enabledByDefault = [...core, ...defaultOn].toSorted()
+
+let source: string
+beforeAll(async () => {
+  source = await linkServerSource(await temp('ultimate-disable-each-source-'), [...graph.keys()])
+})
 
 /** A faux server on the built-ins with `disable` in the user's settings, and what it reports. */
 async function boot(disable: readonly string[]) {
@@ -25,7 +31,7 @@ async function boot(disable: readonly string[]) {
     JSON.stringify({ extensions: { disable } }),
   )
   const server = await fauxServer({
-    ultimateRoot: inject('prebuiltWeb').root,
+    ultimateRoot: source,
     projectRoot: join(home, 'project'),
     userHome: home,
     home: join(home, 'state'),
