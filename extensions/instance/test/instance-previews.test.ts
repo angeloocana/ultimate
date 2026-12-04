@@ -383,7 +383,7 @@ it('remembers stopped previews across restarts, one per port, the last 50', asyn
   const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
   homes.push(home)
   const host = hostOver(home)
-  await Promise.all(Array.from({ length: 52 }, (_, i) => remember(host, preview(40000 + i))))
+  for (let i = 0; i < 52; i++) await remember(host, preview(40000 + i))
   await remember(host, preview(40051, 7))
 
   const kept = await readStopped(join(home, 'previews.json'))
