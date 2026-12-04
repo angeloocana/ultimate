@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import type {
   ConversationId,
   Agent,
@@ -96,7 +97,7 @@ function manifest(value: unknown): Manifest | undefined {
   )
     return undefined
   return {
-    name: name?.trim() ?? ask.trim().slice(0, 80),
+    name: name?.trim() ?? sliceWhole(ask.trim(), 80),
     ask: ask.trim(),
     once: once ?? true,
     ...(secrets?.length ? { secrets: secrets as string[] } : {}),
@@ -788,7 +789,7 @@ export function supervisor(
         sub.updatedAt = Date.now()
         return sub.id
       }
-      const said = answer.trim().split('\n')[0].slice(0, 200)
+      const said = sliceWhole(answer.trim().split('\n')[0], 200)
       await escalate(
         tx,
         sub,

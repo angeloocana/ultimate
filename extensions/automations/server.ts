@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { parseConversationId, parseTaskId } from '../../lib/ids.shared.ts'
 import type { TaskId, Tx, ConversationId } from '@earendil-works/pi-durable'
 import { constants } from 'node:fs'
@@ -809,7 +810,7 @@ export const actions = {
     const path = api.runPath(a)
     try {
       const text = await readFile(path, 'utf8')
-      return { path, text: text.length > 65536 ? `${text.slice(0, 65536)}\n…` : text }
+      return { path, text: text.length > 65536 ? `${sliceWhole(text, 65536)}\n…` : text }
     } catch (error) {
       if (isMissing(error)) return { path, text: '' }
       throw error
