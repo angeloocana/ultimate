@@ -35,7 +35,7 @@ function sentencesWithin(block: string): string[] {
     if (item.length <= firstSectionChars) return [item]
     const pieces: string[] = []
     let current = ''
-    for (const sentence of item.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [item]) {
+    for (const sentence of item.match(/(?:^[.!?]*)?[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) ?? [item]) {
       if (current && current.length + sentence.length > firstSectionChars) {
         pieces.push(current.trim())
         current = ''

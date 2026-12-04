@@ -1,3 +1,4 @@
+import { isCalendarDay } from '../../lib/calendar-day.shared.ts'
 import type { Automation } from './refs.ts'
 
 export type Mode = 'cron' | 'at' | 'every'
@@ -21,6 +22,7 @@ export interface Draft {
   cron: string
   tz: string
   at: string
+  savedAt?: { local: string; time: string }
   every: string
   agent: string
 }
@@ -82,12 +84,9 @@ export function draftOf(automation?: Automation): Draft {
     return { ...draft, mode: 'cron', cron: schedule.expr, tz: schedule.tz }
   if (schedule.kind === 'every') return { ...draft, mode: 'every', every: interval(schedule.ms) }
   const date = new Date(schedule.time)
-  const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-  return {
-    ...draft,
-    mode: 'at',
-    at: date.getSeconds() ? `${local}:${pad(date.getSeconds())}` : local,
-  }
+  const minutes = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const local = date.getSeconds() ? `${minutes}:${pad(date.getSeconds())}` : minutes
+  return { ...draft, mode: 'at', at: local, savedAt: { local, time: schedule.time } }
 }
 
 function interval(ms: number) {
@@ -106,8 +105,12 @@ export function scheduleOf(draft: Draft): string | undefined {
   if (draft.mode === 'every') return draft.every.trim() ? `every ${draft.every.trim()}` : undefined
   const at = draft.at.trim()
   if (!at) return undefined
+  if (draft.savedAt?.local === at) return `at ${draft.savedAt.time}`
   if (/^in\s/.test(at)) return at.replace(/^in\s+/, 'in ')
-  const local = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(at) && new Date(at.replace(' ', 'T'))
+  const local =
+    /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(at) &&
+    isCalendarDay(at.slice(0, 10)) &&
+    new Date(at.replace(' ', 'T'))
   return `at ${local && Number.isFinite(local.getTime()) ? local.toISOString() : at}`
 }
 

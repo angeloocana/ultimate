@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { criteriaOf, sectionsOf, verbatim } from '../../body.shared.ts'
-import { criteriaCounts, raise } from '../../progress.shared.ts'
+import { criteriaCounts, criteriaOfBody, raise } from '../../progress.shared.ts'
 
 const body = [
   'Request: pick 1a.',
@@ -29,6 +29,16 @@ it('splits a coordinator body at its section labels', () => {
     'pnpm check passes, with tests.',
   ])
   expect(sectionsOf('Just *Markdown*\n\n- a list')).toBeUndefined()
+})
+
+it('keeps example headings inside the plan section that contains the fence', () => {
+  const example = '```md\nAcceptance criteria:\n- This is an example.\n```'
+  const withExample = `Request: Document the syntax\n${example}\nRisks: None`
+  expect(criteriaOfBody(withExample)).toBeUndefined()
+  expect(sectionsOf(withExample)).toEqual([
+    { label: 'Request', text: `Document the syntax\n${example}` },
+    { label: 'Risks', text: 'None' },
+  ])
 })
 
 it('keeps tags and line breaks as written, outside code', () => {

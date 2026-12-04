@@ -85,6 +85,13 @@ it('keeps a nested code block together when splitting sections', () => {
   expect(sections(nestedFence)).toEqual([nestedFence])
 })
 
+it('keeps leading punctuation when splitting a long paragraph for narration', () => {
+  const paragraph = '... ' + 'Wait... Then go. '.repeat(20)
+  const parts = sections(paragraph)
+  expect(parts.length).toBeGreaterThan(1)
+  expect(parts[0]).toMatch(/^\.\.\. Wait/)
+})
+
 it('omits the whole nested code block from speech', () => {
   expect(plainSpeech(nestedFence)).toBe('Before.\n\nAfter.')
 })

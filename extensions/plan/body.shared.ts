@@ -1,3 +1,5 @@
+import { markdownLines } from '../../lib/markdown.shared.ts'
+
 const labels = [
   'Request',
   'Selected approach',
@@ -20,8 +22,8 @@ type Section = { label?: string; text: string }
 export function sectionsOf(body: string): Section[] | undefined {
   const sections: Section[] = []
   let current: Section = { text: '' }
-  for (const text of body.split('\n')) {
-    const match = sectionHeading.exec(text)
+  for (const { line: text, kind } of markdownLines(body)) {
+    const match = kind === 'prose' && sectionHeading.exec(text)
     if (!match) {
       current.text += `${text}\n`
       continue
