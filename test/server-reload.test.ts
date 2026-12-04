@@ -134,6 +134,26 @@ describe('server reload', () => {
     expect(entry().server!.loadedAt).toBe(successful)
     expect(server.host.registry.snapshot().extension('counter')).toBe(installed)
   })
+  it('publishes a replacement action before closing the old facet', async () => {
+    const source = (version: number) => `
+import { writeFile } from 'node:fs/promises'
+export default (host) => {
+  if (${version} === 1) host.onClose(async () => {
+    const seen = await host.invoke('reload-order', 'version', null, new AbortController().signal)
+    await writeFile(host.home + '/version-on-close.txt', String(seen))
+  })
+  return { name: 'reload-order' }
+}
+export const actions = { version: () => ${version} }
+`
+    const { server } = await fixture(false, { 'reload-order': source(1) })
+    const before = server.host.build().extensions['reload-order']
+    const file = join(server.host.ultimateRoot, 'extensions/reload-order/server.ts')
+    await writeFile(file, source(2))
+    server.vite.watcher.emit('change', file)
+    await until(() => server.host.build().extensions['reload-order'] !== before)
+    expect(await readFile(join(server.host.home, 'version-on-close.txt'), 'utf8')).toBe('2')
+  })
   it('closes the rejected resource and runs the corrected shared opener once', async () => {
     const source = (version: string, invalid = false) => `
 import { appendFile } from 'node:fs/promises'

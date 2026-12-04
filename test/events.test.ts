@@ -112,7 +112,7 @@ it("a reactor taking over a retired one's events starts at its cursor, so its pe
   }
 })
 
-it('retries a failed reactor on its timer, not on a matching event during backoff', async () => {
+it('retries a failed reactor on its timer, not on events queued before or during backoff', async () => {
   const { harness, log, land } = await reactorFixture()
   const seen: string[] = []
   const failure = new Error('try again')
@@ -121,23 +121,42 @@ it('retries a failed reactor on its timer, not on a matching event during backof
     throw failure
   })
   const reactor = log.reactor('retry', [Landed], (_tx, event) => handler(event.data.sha))
+  const rolledBack = Promise.withResolvers<void>()
+  const observeFailure = Promise.withResolvers<void>()
+  const commit = harness.commit.bind(harness)
+  const spy = vi.spyOn(harness, 'commit').mockImplementation(async (work, ...args) => {
+    try {
+      return await commit(work, ...args)
+    } catch (error) {
+      if (error === failure) {
+        rolledBack.resolve()
+        await observeFailure.promise
+      }
+      throw error
+    }
+  })
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     await reactor.start()
     const emitted = await land('once')
+    await rolledBack.promise
+    await land('before backoff')
+    observeFailure.resolve()
     await until(async () => !!(await log.eventLog.reactors())[0].failure)
     const next = await land('during backoff')
     await vi.advanceTimersByTimeAsync(999)
     expect(handler).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
-    expect(seen).toEqual(['once', 'during backoff'])
+    expect(seen).toEqual(['once', 'before backoff', 'during backoff'])
     const [status] = await log.eventLog.reactors()
     expect(status).toMatchObject({ cursor: next.id, lag: 0 })
     expect(status.failure).toBeUndefined()
     expect(error).toHaveBeenCalledWith(expect.stringContaining('retry'), emitted.id, failure)
   } finally {
+    observeFailure.resolve()
     await reactor.stop()
+    spy.mockRestore()
     vi.useRealTimers()
     error.mockRestore()
     await harness.close(context)

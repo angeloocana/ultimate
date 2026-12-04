@@ -48,6 +48,7 @@ test('repeated stale page loads get the last bundle and start a rebuild without 
     return { stdout: '', stderr: '' }
   })
   const watcher = fakeWatcher()
+  let held = false
   const web = await createWeb({
     ultimateRoot,
     projectRoot: join(root, 'project'),
@@ -55,7 +56,7 @@ test('repeated stale page loads get the last bundle and start a rebuild without 
     home: join(root, 'state'),
     watch: watcher.watch,
     before: async () => {},
-    held: () => false,
+    held: () => held,
     pages: () => 0,
     changed: () => {},
     notice: (message) => expect.fail(message),
@@ -64,7 +65,11 @@ test('repeated stale page loads get the last bundle and start a rebuild without 
     expect(await page(web)).toContain('build 1')
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    held = true
     await watcher.change(source)
+    expect(await page(web)).toContain('build 1')
+    expect(web.info().building).toBeUndefined()
+    held = false
     expect(await page(web)).toContain('build 1')
     await vi.advanceTimersByTimeAsync(100)
     expect(await page(web)).toContain('build 1')
