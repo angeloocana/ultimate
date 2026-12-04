@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, inject, it } from 'vitest'
 import { cleanEnv, until, post } from '../helpers.ts'
 import { children, fixture, attach, activationFailure, transcript } from './supervisor-helpers.ts'
 describe('supervisor restart', () => {
   it('replays a memoed restart in generation 2 and reconnects SSE to the finished transcript', async () => {
-    const running = await fixture()
+    const running = await fixture({ ultimateRoot: inject('prebuiltWeb').root })
     const stream = await attach(running.url)
     const oldBuild = stream.system().build
     expect(
@@ -44,7 +44,14 @@ describe('supervisor restart', () => {
     ).not.toContain('interrupted')
   }, 60000)
   it('keeps generation 1 serving and returns a failed preparation to the tool', async () => {
-    const running = await fixture()
+    const running = await fixture({
+      prepare: async (root) => {
+        await writeFile(
+          join(root, 'tsconfig.swap.json'),
+          JSON.stringify({ compilerOptions: { types: [] }, files: ['server/invalid.ts'] }),
+        )
+      },
+    })
     await writeFile(
       join(running.ultimateRoot, 'server/invalid.ts'),
       'export const invalid: string = 7\n',
