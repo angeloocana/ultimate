@@ -22,7 +22,13 @@ async function path() {
 }
 it('does not probe the process group for an invalid owner PID', () => {
   const kill = vi.spyOn(process, 'kill')
-  expect([alive(NaN), alive(0), alive(-1), alive(1.5)]).toEqual([false, false, false, false])
+  expect([alive(NaN), alive(0), alive(-1), alive(1.5), alive(2 ** 31)]).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+  ])
   expect(kill).not.toHaveBeenCalled()
 })
 it('refuses to signal an unverified owner of a held storage lock', async () => {

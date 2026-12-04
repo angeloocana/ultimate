@@ -6,7 +6,7 @@ import { pace } from './timers.shared.ts'
 import { ignoring, isMissing, isNoProcess, sqliteCode } from './errors.shared.ts'
 import { writeTextAtomically } from './json-file.ts'
 export function alive(pid: number) {
-  if (!isPositiveSafeInteger(pid)) return false
+  if (!isPositiveSafeInteger(pid) || pid > 0x7fff_ffff) return false
   try {
     process.kill(pid, 0)
     return true
