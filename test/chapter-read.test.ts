@@ -16,12 +16,22 @@ it('replays a document from its latest base and later revisions, and throws with
   })
   const opened = await prepared.open(false)
   let id: number
+  let retiredId: number
   try {
     const conversation = await opened.harness.createConversation(
       { ownership: { kind: 'ownerless' } },
       context,
     )
     id = conversation.id
+    const retired = await opened.harness.createConversation(
+      { ownership: { kind: 'ownerless' } },
+      context,
+    )
+    retiredId = retired.id
+    await retired.commit(async (tx) => {
+      ;(await tx.doc(Metadata, retired.id)).title = 'Retired title'
+    }, context)
+    await retired.commit((tx) => tx.retireDoc(Metadata, retired.id), context)
     for (let n = 1; n <= 120; n++)
       await conversation.commit(async (tx) => {
         ;(await tx.doc(Metadata, conversation.id)).title = `Title ${n}`
@@ -38,7 +48,7 @@ it('replays a document from its latest base and later revisions, and throws with
     expect(Number(bases?.n)).toBeGreaterThan(1)
     using chapter = openChapter(prepared.database)
     expect(chapter.document(Metadata.definition.kind, id)).toMatchObject({ title: 'Title 120' })
-    expect(chapter.document(Metadata.definition.kind, id + 1)).toBeUndefined()
+    expect(chapter.document(Metadata.definition.kind, retiredId)).toBeUndefined()
   }
 
   {
