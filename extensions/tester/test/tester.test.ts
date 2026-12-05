@@ -229,12 +229,27 @@ it('matches test runners wherever they run in a command, alone only as one plain
     expect(testCommand(command)).toBeUndefined()
 })
 
-it.each(['npm --workspace pkg test', 'node --import tsx --test a.ts'])(
-  'matches %s with a separate option value',
-  (command) => {
-    expect(testCommand(command)).toEqual({ matched: command, alone: true })
-  },
-)
+it.each([
+  'npm --workspace pkg test',
+  'node --import tsx --test a.ts',
+  'node --require ts-node/register --test a.test.js',
+  'node -r ts-node/register --test a.test.js',
+  'node --loader tsx --test a.test.ts',
+  'node --experimental-loader tsx --test a.test.ts',
+  'node --conditions development --test a.mjs',
+  'node -C development --test a.mjs',
+  'node --env-file .env.test --test a.mjs',
+  'node --env-file-if-exists .env.test --test a.mjs',
+  'node --test-concurrency 1 --test a.mjs',
+  'node --test-name-pattern "adds a row" --test a.mjs',
+  'node --test-reporter spec --test a.mjs',
+  'node --test-reporter-destination stdout --test a.mjs',
+  'node --test-shard 1/2 --test a.mjs',
+  'node --test-skip-pattern slow --test a.mjs',
+  'node --test-timeout 5000 --test a.mjs',
+])('matches %s with a separate option value', (command) => {
+  expect(testCommand(command)).toEqual({ matched: command, alone: true })
+})
 
 it('refuses a test command in bash, and runs it with testReason, logging the reason for the overrides action', async () => {
   const cwd = await temp('ultimate-tester-')

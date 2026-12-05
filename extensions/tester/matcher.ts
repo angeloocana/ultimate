@@ -14,6 +14,25 @@ const flagsWithValue = new Set([
   '--workspace',
 ])
 
+const nodeFlagsWithValue = new Set([
+  '--import',
+  '--require',
+  '-r',
+  '--loader',
+  '--experimental-loader',
+  '--conditions',
+  '-C',
+  '--env-file',
+  '--env-file-if-exists',
+  '--test-concurrency',
+  '--test-name-pattern',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-shard',
+  '--test-skip-pattern',
+  '--test-timeout',
+])
+
 const literal = (word: Command['args'][number] | Command['name']) =>
   word?.type === 'Word' ? word.value : (word?.text ?? '')
 
@@ -51,7 +70,7 @@ function runsTests(command: Command) {
     let index = 0
     for (; args[index]?.startsWith('-'); index++) {
       if (args[index] === '--test') return true
-      if (args[index] === '--import') index++
+      if (nodeFlagsWithValue.has(args[index])) index++
       else if (args[index] === '--') {
         index++
         break
