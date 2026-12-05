@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { formatStaleRef, ignoreFile, staleRefs, touchedBy } from '../lib/stale-refs.ts'
+import { missingActionExtensions } from '../scripts/refs.ts'
 
 async function project(files: Record<string, string>) {
   const root = await mkdtemp(join(tmpdir(), 'stale-refs-'))
@@ -36,6 +37,27 @@ it('warns about the lander definition cfd0e93b deleted while skills and READMEs 
   expect(touchedBy(stale, ['agents/lander.md'])).toHaveLength(2)
   expect(touchedBy(stale, ['extensions/workspaces/README.md'])).toHaveLength(1)
   expect(touchedBy(stale, ['agents/worker.md'])).toEqual([])
+})
+
+it('rejects the outside-PR skill’s reference to pr-triage from before ec3b902c1', async () => {
+  const { root, files } = await project({
+    '.ultimate/skills/assess-outside-pr/SKILL.md': [
+      "Store the draft on the PR's record with codemode `tools.action({extension: 'pr-triage', action: 'set', args: {number,",
+      'draft}})`.',
+    ].join('\n'),
+    'agents/ultimate.md': [
+      'Use `tools.action({ extension: "update", action: "update" })`.',
+      'Use `tools.action({extension: "project-app", action: "status"})`.',
+      '```js',
+      'tools.action({extension: "example", action: "run"})',
+      '```',
+    ].join('\n'),
+    'extensions/update/server.ts': '',
+    '.ultimate/extensions/project-app/server.ts': '',
+  })
+  expect(missingActionExtensions(root, files)).toEqual([
+    '.ultimate/skills/assess-outside-pr/SKILL.md:1: tools.action names pr-triage, which has no server facet in this repository; use an existing extension or remove the stale call',
+  ])
 })
 
 it('ignores references in nested fence examples and still checks the prose that follows', async () => {
