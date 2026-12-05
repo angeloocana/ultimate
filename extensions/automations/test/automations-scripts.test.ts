@@ -408,6 +408,8 @@ it('creates a project automation in the checkout with a committed manifest', asy
     name: 'Updated',
     ask: 'Watch merged PRs',
     once: true,
+    prompt: 'Summarize',
+    to: '@ultimate',
   })
   expect((await list()).find((a) => a.id === sub.id)).toMatchObject({
     name: 'Updated',

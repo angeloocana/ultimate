@@ -325,26 +325,18 @@ export const actions = { state: async () => state }`
   it('ignores late notices from disposed facets without losing the replacement’s notices', async () => {
     const source = `import { defineExtension } from '@earendil-works/pi-durable'
 export default host => {
-  globalThis.raiseLateNotice = message => host.notice(message)
+  globalThis.lateNoticeRaise = message => host.notice(message)
   return defineExtension({ name: 'late-notice' })
 }`
+    const raised = () =>
+      (globalThis as { lateNoticeRaise?: (message: string) => void }).lateNoticeRaise!
     const { server, options } = await fixture(false, { 'late-notice': source })
     const path = join(options.ultimateRoot, 'extensions/late-notice/server.ts')
-    const raise = () =>
-      (globalThis as { raiseLateNotice?: (message: string) => void }).raiseLateNotice!
-    const previous = raise()
-    const initial = server.extensions.info().find((entry) => entry.name === 'late-notice')!
-      .server!.loadedAt
+    const previous = raised()
     await writeFile(path, source + '\n')
-    await until(
-      () =>
-        server.extensions.info().find((entry) => entry.name === 'late-notice')!.server!.loadedAt !==
-        initial,
-    )
+    await until(() => raised() !== previous)
     expect(() => previous('retired notice')).not.toThrow()
-    for (const module of server.vite.moduleGraph.getModulesByFile(path)!)
-      server.vite.moduleGraph.invalidateModule(module)
-    const current = raise()
+    const current = raised()
     current('current notice')
     expect(await server.extensions.info.diagnostics()).toContain('current notice')
     expect(await server.extensions.info.diagnostics()).not.toContain('retired notice')

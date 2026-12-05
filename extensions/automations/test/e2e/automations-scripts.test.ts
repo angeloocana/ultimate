@@ -684,6 +684,71 @@ it('discovers a committed project automation by slug only in a chosen project, a
   expect(await list(app)).toEqual([])
 })
 
+it("runs a committed manifest's prompt on FIRE, again after a chapter switch", async () => {
+  const first = await fixture()
+  const dir = join(first.root, '.ultimate/automations/notes')
+  await mkdir(dir, { recursive: true })
+  const profile = {
+    prompt: 'File the notes',
+    model: { provider: 'faux', modelId: 'faux-1' },
+    thinking: 'low',
+  }
+  await writeFile(
+    join(dir, 'automation.json'),
+    JSON.stringify({ name: 'Notes', ask: 'Watch for notes', once: false, ...profile }),
+  )
+  await writeFile(join(dir, 'run'), '#!/bin/sh\necho FIRE notes; sleep 60\n')
+  await chmod(join(dir, 'run'), 0o700)
+  // An invalid profile field makes the whole manifest invalid, as any other field does.
+  await mkdir(join(first.root, '.ultimate/automations/bad'), { recursive: true })
+  await writeFile(
+    join(first.root, '.ultimate/automations/bad/automation.json'),
+    JSON.stringify({ ask: 'x', thinking: 'loud' }),
+  )
+  // Discovered once per chapter with the committed profile; with a prompt and no `to`, it wakes nobody.
+  async function firesThePrompt(app: NonNullable<typeof server>) {
+    app.host.faux!.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage('Filed')))
+    const [found, ...others] = await list(app)
+    expect(others).toEqual([])
+    expect(found).toMatchObject({ id: 'notes', enabled: false, subscribers: [], ...profile })
+    expect(found.script).toMatchObject({ state: 'stopped' })
+    expect(found.script!.to).toBeUndefined()
+    await call(app, 'resume', 'notes')
+    const record = async () => (await app.harness.snapshot(Automations, context))!.automations.notes
+    await until(async () => (await record()).runs[0]?.status === 'done')
+    const run = (await app.harness.conversation((await record()).runs[0].conversationId!, context))!
+    const asked = (await run.context(context)).entries.find((e) => e.kind === 'pi.user')!
+    expect(asked.model![0].content).toContain('File the notes')
+    expect(asked.model![0].content).toContain('Fired: notes')
+    await call(app, 'pause', 'notes')
+  }
+  await firesThePrompt(first.app)
+  await first.app.close()
+  server = undefined
+  await prepareChapterRequest(first.home, 'next')()
+  server = await fauxServer({ ...first.options, home: first.home, userHome: first.userHome })
+  await firesThePrompt(server)
+  // Removing the prompt writes it out of the manifest, and `to` falls back to @ultimate.
+  await server.extensions.invoke(
+    'automations',
+    'update',
+    { id: 'notes', prompt: '' },
+    new AbortController().signal,
+  )
+  expect(JSON.parse(await readFile(join(dir, 'automation.json'), 'utf8'))).toEqual({
+    name: 'Notes',
+    ask: 'Watch for notes',
+    once: false,
+    model: profile.model,
+    thinking: 'low',
+  })
+  expect((await list(server))[0]).toMatchObject({
+    subscribers: ['@ultimate'],
+    script: { to: '@ultimate' },
+  })
+  expect((await list(server))[0].prompt).toBeUndefined()
+})
+
 it('waits for a SIGTERM-ignoring script to die before stop returns and removes its pid file', async () => {
   const { app, folder } = sharedFixture()
   const sub = await create(app)

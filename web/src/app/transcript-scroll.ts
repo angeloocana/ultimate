@@ -225,12 +225,12 @@ export function createScrollKeeper(options: {
     },
   )
   createEffect(
-    () => ({
-      historyWhileFollowing: following() && !options.loading() ? history.history() : undefined,
-      pressed: pressed(),
-    }),
-    ({ historyWhileFollowing }) => {
-      if (!historyWhileFollowing?.length || scroller()?.selecting()) return
+    () =>
+      following() && !options.loading()
+        ? { rows: history.history(), pressed: pressed() }
+        : undefined,
+    (whileFollowing) => {
+      if (!whileFollowing?.rows.length || scroller()?.selecting()) return
       const keptFrom =
         content.getBoundingClientRect().bottom - (screensKeptAboveTheEnd + 1) * scroll.clientHeight
       if (content.getBoundingClientRect().top >= keptFrom) return

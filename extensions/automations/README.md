@@ -26,7 +26,7 @@ Exactly one per automation:
 - **Script.** `ask` instead of a schedule: a `watcher` agent writes an executable `run` and tests one check with samples
   that should and should not fire, without starting the watch loop. The supervisor starts `run` when the setup turn
   ends. After a repair, the watcher uses the `automation` tool to resume it.
-  Stdout `FIRE [text]` fires; stderr and other stdout are progress. `once` (default true)
+  Stdout `FIRE [text]` fires with that one line; stderr and other stdout, including later lines, are progress. `once` (default true)
   makes the first FIRE finish the automation. A recurring script may print `DONE [text]` and exit 0 to stop cleanly.
   Any other unplanned exit wakes only the watcher, to repair or escalate. The third failure in a row (a FIRE or an hour
   of running resets the count), or a watcher whose turn ends mid-repair, escalates instead: the script stops as
@@ -41,11 +41,13 @@ Each automation has one or both:
 
 - `prompt` starts a fresh run conversation per fire, labelled `automation`, titled with the name and local fire time; a
   nonempty FIRE text is appended as `\n\nFired: <text>`. Runs record status and the first answer line; the ledger keeps
-  the last 50 per automation, and a run that is still going until it ends.
+  the last 50 per automation, and a run that is still going until it ends. A failed run whose conversation answers
+  later (a watchdog continuation after a provider error, or a message) becomes `done` with that answer and keeps its
+  failure as `firstTurnFailure`; on open, answers missed while the host was down are caught up the same way.
 - `subscribers` wakes existing conversations with an `automations.fired` input `{id, name, text}`. A subscriber is
   `#12` or a standing agent's `@name`, resolved at delivery, so `@ultimate` follows it across chapters. With a
   `prompt`, subscribers are woken when each run ends instead, with an `automations.finished` input whose text is the
-  run's answer (or `Run failed: …`); an aborted run wakes no one. A subscriber that is a branch is told where its final
+  run's answer (or `Run failed: …`, then the answer again if it recovers); an aborted run wakes no one. A subscriber that is a branch is told where its final
   answer goes (its starter, through `workspaces.branches`) and that an empty answer sends nothing, so a monitor with
   nothing to report ends its turn quietly.
 
@@ -103,7 +105,12 @@ Commit shared scripts as:
 ```
 
 `ask` is required; `name` defaults to its first 80 characters, `once` to true, `to` (the standing agent woken on every
-machine) to `@ultimate`. Slugs match `^[a-z][a-z0-9-]*$`, at most 63 characters. Runtime state stays machine-local.
+machine) to `@ultimate`. The manifest may also hold the run profile, `prompt` with optional `agent`, `model`
+(`{"provider":"…","modelId":"…"}`) and `thinking`, so each FIRE starts a prompt run in every chapter and on every
+machine; a profile set by `create` or `update` is written there. A field of the wrong shape makes the manifest invalid;
+an unknown `agent` or model fails each run at FIRE. With a `prompt`, `to` defaults to no one: name it to wake that
+agent with each run's answer. Slugs match `^[a-z][a-z0-9-]*$`, at most 63 characters. Runtime state stays
+machine-local.
 Discovery runs only in a project chosen as local: a new manifest becomes a stopped record with an idle watcher, never
 starting itself; changed manifests update it; a removed folder or revoked trust forgets it. `delete` forgets the record,
 not the folder. `run` executes from the host checkout; a watcher's repairs edit the committed file, and a branch's

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeJson } from '../../lib/json-file.ts'
 import { settled } from '../../lib/errors.shared.ts'
+import { expiredCredential, httpsOrigin } from '../../lib/expired-credential.ts'
 import { parseJson } from '../../lib/object.shared.ts'
 import type { ProviderHealth } from './refs.ts'
 
@@ -11,6 +12,7 @@ export interface HealthEntry {
   lastOk?: EpochMilliseconds
   lastFail?: EpochMilliseconds
   error?: string
+  renew?: string
   lastUsed?: EpochMilliseconds
   lastAuth?: EpochMilliseconds
   billing?: EpochMilliseconds[]
@@ -53,6 +55,7 @@ const SAFE_ERROR_WORDS = new Set([
   'forbidden',
   'expired',
   'revoked',
+  'token_expired',
   'overloaded',
   'timeout',
   'aborted',
@@ -103,6 +106,7 @@ const AUTH = new Set([
   'forbidden',
   'expired',
   'revoked',
+  'token_expired',
 ])
 const CAPACITY = new Set([
   '429',
@@ -187,6 +191,8 @@ export function merge(a: HealthEntry, b: HealthEntry): HealthEntry {
   const newestFailure = (b.lastFail ?? -Infinity) >= (a.lastFail ?? -Infinity) ? b : a
   const error = newestFailure.error ?? (newestFailure === b ? a.error : b.error)
   if (merged.lastFail !== undefined && error !== undefined) merged.error = error
+  if (merged.lastFail !== undefined && newestFailure.renew !== undefined)
+    merged.renew = newestFailure.renew
   return merged
 }
 
@@ -222,6 +228,8 @@ async function readFileHealth(userHome: string): Promise<HealthFile> {
       }
       if (typeof fields.error === 'string')
         entry.error = sanitize(fields.error, /^stalled (\S+)$/.exec(fields.error)?.[1])
+      const renew = typeof fields.renew === 'string' ? httpsOrigin(fields.renew) : undefined
+      if (renew) entry.renew = renew
       const billing = readStreak(fields.billing)
       if (billing) entry.billing = billing
       const transient = readStreak(fields.transient)
@@ -258,10 +266,15 @@ export async function record(
   update: HealthEntry,
   model?: string,
 ): Promise<Flip> {
+  const renew = update.error === undefined ? undefined : expiredCredential(update.error)?.renewAt
   const clean =
     update.error === undefined
       ? update
-      : { ...update, error: sanitize(update.error, model && `${provider}/${model}`) }
+      : {
+          ...update,
+          error: sanitize(update.error, model && `${provider}/${model}`),
+          ...(renew ? { renew } : {}),
+        }
   let flip: Flip = { provider, from: 'unknown', to: 'unknown' }
   await serializeHealthWrite(userHome, (file) => {
     const before = file.providers[provider] ?? {}

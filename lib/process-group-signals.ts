@@ -17,7 +17,7 @@ function darwinEnded(pid: number, originalPermissionFailure: unknown) {
       if (!row) return false
       if (Number(row[1]) !== pid) continue
       found = true
-      if (!row[2].startsWith('Z')) return false
+      if (!row[2].startsWith('Z') && !row[2].includes('E')) return false
     }
     if (found) return true
     try {

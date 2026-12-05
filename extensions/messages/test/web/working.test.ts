@@ -1,7 +1,7 @@
 import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { expect, it } from 'vitest'
 import type { ConversationSummary } from '../../../../shared/protocol.ts'
-import { underwayOf } from '../../working.web.ts'
+import { underwayOf } from '../../../../lib/underway.shared.ts'
 
 const row = (id: number, extra: Partial<ConversationSummary> = {}): ConversationSummary => ({
   id: id as ConversationId,
@@ -21,8 +21,10 @@ it('counts a branch queued for landing, and a parent whose owned child is busy, 
     }),
     row(5),
   ]
-  const underway = underwayOf(conversations, { 5: { runState: 'working' } as never }, [
-    { conversationId: 2 },
-  ])
-  expect([1, 2, 3, 4, 5].filter(underway)).toEqual([2, 3, 5])
+  const underway = underwayOf(conversations, {
+    overview: { 5: { runState: 'working' } },
+    queue: [{ conversationId: 2 }],
+    live: {},
+  })
+  expect([1, 2, 3, 4, 5].map(underway)).toEqual([undefined, 'self', 'below', 'self', 'self'])
 })

@@ -7,21 +7,26 @@ export type Git = (...args: string[]) => Promise<string>
 
 type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
 
+export const slowGitTimeoutMs = 300_000
+
 export async function git(cwd: string | GitOptions, ...args: string[]) {
-  const options = typeof cwd === 'string' ? { cwd } : cwd
-  const { stdout } = await exec('git', args, {
-    timeout: 30000,
-    maxBuffer: 1024 * 1024,
-    ...options,
-  }).catch(async (error: unknown) => {
-    const broken = isNoRepository(error) && (await gitEntryAbove(options.cwd))
-    throw broken
-      ? new Error(
+  const { timeout = 30000, ...options } = typeof cwd === 'string' ? { cwd } : cwd
+  const { stdout } = await exec('git', args, { maxBuffer: 1024 * 1024, ...options, timeout }).catch(
+    async (error: Error & { killed?: boolean }) => {
+      if (error.killed)
+        throw new Error(
+          `git ${args[0]} timed out after ${timeout / 1000} s in ${options.cwd}; run it there by hand to see how long it takes`,
+          { cause: error },
+        )
+      const broken = isNoRepository(error) && (await gitEntryAbove(options.cwd))
+      if (broken)
+        throw new Error(
           `git ${args[0]}: ${broken} is not a valid repository (missing HEAD or objects); repair or remove it`,
           { cause: error },
         )
-      : error
-  })
+      throw error
+    },
+  )
   return stdout.trim()
 }
 

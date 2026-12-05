@@ -14,6 +14,7 @@ import { prebuiltWeb, fauxServer, post, removeTemp, temp, until } from '../../..
 
 let directory: string
 let server: Awaited<ReturnType<typeof fauxServer>>
+// The run's shared source copy: a copy of its own made this hook overrun its 10 s on a loaded 2-worker CI.
 beforeAll(async () => {
   directory = await temp('ultimate-bash-interrupt-')
   const projectRoot = join(directory, 'project')
