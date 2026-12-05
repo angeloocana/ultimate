@@ -5,10 +5,9 @@ Read-only audit: no corpus file is changed by this ledger.
 
 ## Scope and method
 
-- **Corpus:** 139 tracked Markdown files at the baseline: `AGENTS.md`, `README.md`, `docs/**`, extension READMEs,
-  skill Markdown (`skills/`, `.ultimate/skills/`), agent definitions (`agents/`, `.ultimate/agents/`) and
-  `extensions/dream/DREAM.md`. Excluded: `.ultimate/README.md` (adjacent), `.ultimate/spare-work.md`, machine-wide
-  overlays under `~/.ultimate/`.
+- **Corpus:** 139 tracked Markdown files at the baseline. Match `git ls-tree -r --name-only <baseline>` against
+  `^(AGENTS\.md|README\.md|docs/.*\.md|extensions/[^/]+/README\.md|extensions/dream/DREAM\.md|(\.ultimate/)?(skills|agents)/.*\.md|extensions/[^/]+/agents/.*\.md)$`.
+  Excluded: `CLAUDE.md` (symlink), `.ultimate/README.md` (adjacent), `.ultimate/spare-work.md` and machine overlays.
 - **Fork-owned text:** 31 files differ from upstream: 2 fork-only skills and 29 shared files with fork hunks. The 108
   byte-identical files are upstream-owned and out of this ledger.
 - **Spans:** the union of current-side hunks of `git diff -U0 <upstream> <baseline>` over the corpus: **67 spans,
@@ -141,7 +140,7 @@ are RN2's duplicate clause; RN1 and RN3 carry information not stated elsewhere o
 | CV1 | `extensions/conversations/README.md:59-66`  | yes   | `conclude {ids, force?}`: agent skips busy trees in `refused`, browser need not force; holds external sessions through cleanup, returns `refused`         | D     | `extensions/conversations/server.ts:169-170,222-239`; `test/conversations.test.ts:718`                        |
 | DB1 | `extensions/debug/README.md:8`              | yes   | `kinds`, `errors` filters; dream's `stats` reads the whole retained trace                                                                                 | D     | `extensions/debug/server.ts:64-65,140,209`; `server/trace.ts:117`                                             |
 | DR1 | `extensions/dream/DREAM.md:15-18`           | yes   | pass `kinds` to drop polls or `errors` for failures; other apparent claims only reflow upstream wording                                                   | J     | options as DB1                                                                                                |
-| DR2 | `extensions/dream/DREAM.md:72-75`           | 72-74 | never delete or replace shared `~/.ultimate/` resources without approval; name dependents first                                                           | J     | permission against data loss; not enforced in code; keep                                                      |
+| DR2 | `extensions/dream/DREAM.md:72-75`           | no    | never delete or replace shared `~/.ultimate/` resources without approval; name dependents first                                                           | J     | permission against data loss; not enforced in code; keep                                                      |
 | IN1 | `extensions/inbox/README.md:1`              | yes   | urgency order                                                                                                                                             | D     | `extensions/inbox/items.web.ts:61-67`; `test/web/inbox.test.ts:60`                                            |
 | IN2 | `…/inbox/README.md:3-4`                     | yes   | reflow plus removed "browser only" sentence; no added claim                                                                                               | N     | inbox now has `server.ts`, so the deletion is correct                                                         |
 | IN3 | `…/inbox/README.md:8-18`                    | yes   | `InboxItems` shape with `heading`, `priority`, `due`; `undefined` until loaded; waits for sources                                                         | D     | `items.web.ts`, `points.web.ts`                                                                               |
@@ -209,16 +208,13 @@ Claims (one row each above; mixed R/J rows counted once under R):
 | X out of scope by range          |                0 |                 3 |       3 |
 | **Rows**                         |           **33** |            **72** | **105** |
 
-Word diff over the corpus: 265 changed current lines carry fork words; 136 of them are mixed with unchanged upstream
-words, 129 are fork-only lines (mostly the two fork-only skills).
-
 ## Gaps (G)
 
 1. `AGENTS.md:60` exact pins: an upstream line with no fork change. A manifest check (exact versions or commit pins
    for `@earendil-works/*`) would enforce it; history shows no range ever committed, so no regression evidence.
-2. `daily-fork-sync` 14 (exact tip) and 24-25 (temporary ref cleanup): enforceable by comparing cloud-run's printed
-   commit to the local tip and checking `git ls-remote` afterwards. The recorded runs did both by hand and were
-   correct; no recorded miss was found in #43995 and #119483, so the manual procedure stays.
+2. `daily-fork-sync` 14 (exact tip) and 24-25 (temporary ref cleanup): enforceable by comparing the checkout SHA
+   to the local tip and checking `git ls-remote` afterwards. #43995 logged tested SHAs and branch deletions;
+   #119483 also compared the tip and checked that the remote ref was absent. No miss was found in those runs.
 3. `verify-lander-checks` 36-39 (Last checked): staleness could be flagged from the diff of the covered files since
    the recorded commit. Today it is a manual step.
 
