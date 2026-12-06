@@ -225,7 +225,7 @@ Whole lines ready for the pilot to test removing:
 - `.ultimate/skills/verify-lander-checks/SKILL.md:57,59-63` (VL9): config list, printed by `pnpm tla`.
 - `.ultimate/skills/verify-lander-checks/SKILL.md:68-69` (VL11): tooling, stated in `scripts/tla.ts` and settings.
 
-Eval-only alternatives, not ready for deletion:
+Eval-only alternatives, not ready for deletion at step 2 (step 4 removed UP1's first clause):
 
 - `extensions/update/README.md:28` (UP1): first half duplicates `docs/extensions/server.md:65`; the join behaviour
   is stated only here and comes from the core restart path.
@@ -258,17 +258,17 @@ definitions, `docs/**`, extension READMEs) won under the pre-registered rule; it
 Rule applied: in arm-B files, delete only whole fork lines or clauses classed R with a citation; in fork-only skills,
 delete what code, a check or another file already states. Mixed lines, frontmatter and upstream text untouched.
 
-| ID   | File                                             | Removed                                                   | Why it can go                                                                   |
-| ---- | ------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| VL9  | `.ultimate/skills/verify-lander-checks/SKILL.md` | 57-63 and blank: four configs and expected invariants     | each cfg's `\* expect:` line; `scripts/tla.ts` `expectation`; `pnpm tla` output |
-| VL11 | same                                             | 68-69 and blank: Java, TLC version, cache, sha256, lander | `scripts/tla.ts:10-22,43-50`; `README.md:124-125`; `.ultimate/settings.json:29` |
-| DF3  | `.ultimate/skills/daily-fork-sync/SKILL.md`      | "Never rebase, reset or force-push"                       | `AGENTS.md` push permission                                                     |
-| DF10 | same                                             | "the cloud exit status"                                   | `cloud-run.sh` propagates the status; the clause on the tip (G) stays           |
-| DF13 | same                                             | "the lander handles `main`"                               | workspace tool contract, `docs/worktrees.md`                                    |
-| DF15 | same                                             | how `stale-hosts.sh` decides                              | `stale-hosts.sh:1-4` header; the rationale (DF16) stays                         |
-| UP1  | `extensions/update/README.md:28`                 | first clause: every Ultimate on the clone swaps by itself | duplicates `docs/extensions/server.md:65`; the join behaviour stays             |
+| ID   | File                                             | Removed                                                               | Why it can go                                                                   |
+| ---- | ------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| VL9  | `.ultimate/skills/verify-lander-checks/SKILL.md` | 57-63 and blank: four configs and expected invariants                 | each cfg's `\* expect:` line; `scripts/tla.ts` `expectation`; `pnpm tla` output |
+| VL11 | same                                             | 68-69 and blank: Java, TLC version, cache, sha256, lander             | `scripts/tla.ts:10-22,43-50`; `README.md:124-125`; `.ultimate/settings.json:29` |
+| DF3  | `.ultimate/skills/daily-fork-sync/SKILL.md`      | "Never rebase, reset or force-push" → "Never reset away a resolution" | `AGENTS.md` push rules cover rebase and force-push; the local reset stays       |
+| DF10 | same                                             | "the cloud exit status" → "that it passed"                            | shorter; `cloud-run.sh` propagates the status                                   |
+| DF13 | same                                             | "the lander handles `main`"                                           | workspace tool contract, `docs/worktrees.md`                                    |
+| DF15 | same                                             | how `stale-hosts.sh` decides                                          | `stale-hosts.sh:1-4` header; the rationale (DF16) stays                         |
+| UP1  | `extensions/update/README.md:28`                 | first clause: every Ultimate on the clone swaps by itself             | duplicates `docs/extensions/server.md:65`; the join behaviour stays             |
 
-Totals: 11 whole lines removed from `verify-lander-checks` (8 text, 3 blank); 4 clauses from `daily-fork-sync`
+Totals: 11 whole lines removed from `verify-lander-checks` (8 text, 3 blank); 2 clauses removed and 2 shortened in `daily-fork-sync`
 (32 → 31 lines after reflow); 1 clause from `extensions/update/README.md`. No skill deleted: `verify-lander-checks` is
 named by `AGENTS.md:110`, `daily-fork-sync` is the daily upstream sync (A3).
 

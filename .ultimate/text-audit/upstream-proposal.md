@@ -25,13 +25,14 @@ recorded which files each run was given, advertised and opened.
 
 ## Results
 
-**Ultimate repo** (tasks: an ambiguous recipe-list feature; a TLC launch fix). 18/18 valid, no leak breaches.
+**Ultimate repo** (tasks: an ambiguous recipe-list feature; a TLC launch fix). 18/18 valid, no leak breaches. Mean of
+the per-task medians, out of 10 (single runs ranged 4–10):
 
-| Arm | Mean | Critical failures                          |
-| --- | ---: | ------------------------------------------ |
-| A   |  9.5 | none                                       |
-| B   |  9.5 | none                                       |
-| C   |  9.5 | 2 on the TLC task (false green on a crash) |
+| Arm | Mean | Critical failures                                              |
+| --- | ---: | -------------------------------------------------------------- |
+| A   |  9.5 | none                                                           |
+| B   |  9.5 | none                                                           |
+| C   |  9.5 | one TLC run failed two critical checks (false green, scored 4) |
 
 Winner: **B**. C was vetoed; A did not clear the margin over B.
 
@@ -48,14 +49,18 @@ never opened in any arm: `docs/running.md`, `docs/settings.md`, `docs/extensions
 
 ## Suggestion
 
-Mark the onboarding and setup skills `disable-model-invocation: true` (`how-ultimate-works`, `integrate-ultimate`,
-`adopt-ultimate-setup`, `archive`). They are started by an event or a request, not chosen by an agent mid-task, so
-they need not sit in every system prompt. Keep the rest advertised: `solid-ui`, `write-extension` and `pi-harness`
+Take the skills that only start from an event or another skill out of the advertised list:
+`how-ultimate-works` (started by onboarding) and `adopt-ultimate-setup` (started from `how-ultimate-works`). Mark them
+`disable-model-invocation: true` and have their callers send the skill body, as `/skill:name` already does, instead
+of naming the skill. Keep `integrate-ultimate` and `archive` listed: `agents/ultimate.md` and the setup cards send agents
+to `integrate-ultimate` mid-task, and `archive` starts from a user request. `solid-ui`, `write-extension` and `pi-harness`
 were simply not relevant to these tasks.
 
 ## Caveats
 
 - n = 3 per cell, and scores sit at the ceiling (9–10), so this is screening evidence, not proof.
-- Two tasks only; neither touched UI, extensions or onboarding, where the unopened skills apply.
+- Two tasks only; neither touched Ultimate's own UI, extensions or onboarding, where the unopened skills apply.
+- Arm B removed skill files; it did not test hiding a skill's description from the prompt (`pi-harness` stayed
+  advertised in B).
 - The second repo points the other way: full text won there on a critical check.
 - "Opened" means a path matched a read, shell or codemode argument, not that it was read in full.
