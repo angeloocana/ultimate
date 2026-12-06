@@ -54,19 +54,8 @@ allows that.
 pnpm tla
 ```
 
-It checks four LanderChecks configs, each against the expectation on its first line:
-
-- `LanderChecks.cfg`: the code as it is; every invariant must hold.
-- `LanderChecksSplitWrites.cfg`: log, cause memo and first-run memo as separate writes, as from `c1685d08` until this
-  model; must break `RecordedRunNotRepeated`.
-- `LanderChecksSplitWritesLoseCause.cfg`: the same split; must break `DiagnosisKept` (the flaky note lost).
-- `LanderChecksCauseMemoFirst.cfg`: the cause memo before the log step, as in `8985e550`; must break `DiagnosisKept`.
-
 The broken variants prove the check can fail. A broken variant that starts passing means the model no longer reaches
 that bug: fix the model, never the expectation.
-
-Tooling: Java 11+ (`brew install openjdk@21`) and TLC 1.7.4, which `scripts/tla.ts` downloads once into
-`~/.cache/ultimate/` and checks against its pinned sha256. The lander runs `pnpm tla` on every landing.
 
 ## Real-database replay
 

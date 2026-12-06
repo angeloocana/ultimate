@@ -218,7 +218,7 @@ Claims (one row each above; mixed R/J rows counted once under R):
 3. `verify-lander-checks` 36-39 (Last checked): staleness could be flagged from the diff of the covered files since
    the recorded commit. Today it is a manual step.
 
-## Prune candidates (for a later eval, not applied)
+## Prune candidates (for a later eval; step 4 applied them, see below)
 
 Whole lines ready for the pilot to test removing:
 
@@ -249,3 +249,28 @@ Clause-level duplicates inside mixed lines (not whole-line candidates):
 - `extensions/dream/DREAM.md:72-74` (DR2): a data-loss permission; never a prune candidate.
 - `AGENTS.md:104,109,110`: rule-registry rows; the table maps each rule to its enforcer, so it stays even where the
   enforcer is a lint.
+
+## Pruned in step 4
+
+Evidence: scored ablation `ultimate-text-2026-12-05` (ultimate-eval, 18/18 valid runs). Arm B (AGENTS.md, agent
+definitions, `docs/**`, extension READMEs) won under the pre-registered rule; it dropped `.ultimate/skills/*`, and only
+`verify-lander-checks` was opened at all (once in A, once in B). Screening evidence (n=3, scores at the ceiling).
+Rule applied: in arm-B files, delete only whole fork lines or clauses classed R with a citation; in fork-only skills,
+delete what code, a check or another file already states. Mixed lines, frontmatter and upstream text untouched.
+
+| ID   | File                                             | Removed                                                   | Why it can go                                                                   |
+| ---- | ------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| VL9  | `.ultimate/skills/verify-lander-checks/SKILL.md` | 57-63 and blank: four configs and expected invariants     | each cfg's `\* expect:` line; `scripts/tla.ts` `expectation`; `pnpm tla` output |
+| VL11 | same                                             | 68-69 and blank: Java, TLC version, cache, sha256, lander | `scripts/tla.ts:10-22,43-50`; `README.md:124-125`; `.ultimate/settings.json:29` |
+| DF3  | `.ultimate/skills/daily-fork-sync/SKILL.md`      | "Never rebase, reset or force-push"                       | `AGENTS.md` push permission                                                     |
+| DF10 | same                                             | "the cloud exit status"                                   | `cloud-run.sh` propagates the status; the clause on the tip (G) stays           |
+| DF13 | same                                             | "the lander handles `main`"                               | workspace tool contract, `docs/worktrees.md`                                    |
+| DF15 | same                                             | how `stale-hosts.sh` decides                              | `stale-hosts.sh:1-4` header; the rationale (DF16) stays                         |
+| UP1  | `extensions/update/README.md:28`                 | first clause: every Ultimate on the clone swaps by itself | duplicates `docs/extensions/server.md:65`; the join behaviour stays             |
+
+Totals: 11 whole lines removed from `verify-lander-checks` (8 text, 3 blank); 4 clauses from `daily-fork-sync`
+(32 → 31 lines after reflow); 1 clause from `extensions/update/README.md`. No skill deleted: `verify-lander-checks` is
+named by `AGENTS.md:110`, `daily-fork-sync` is the daily upstream sync (A3).
+
+Kept: every D, J and G row (judgment, maps, and the three gaps); rule-registry rows `AGENTS.md:104,109,110`; all mixed
+lines (A4, C1, WK1, RN2, AU3, XP1, W3), which stay until upstream changes its words; `docs/pi-upstream.md` (check input).
