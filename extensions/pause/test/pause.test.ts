@@ -652,6 +652,41 @@ it('plays a rate-limit pause by itself once, 30 minutes in, with no setting reco
   expect(notes[0].model?.[0]?.content).toMatch(/continued after Ultimate played by itself\.$/)
 })
 
+it('still plays after a repeated limit when the timer wakes just before its deadline', async () => {
+  const f = await fixture()
+  const limited = () => fauxAssistantMessage('', { stopReason: 'error', errorMessage: limit })
+  f.prepared.faux!.setResponses([limited, limited, () => fauxAssistantMessage([fauxText('done')])])
+  const { root } = await f.open()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    await root.submit({ type: 'input', content: 'go' }, context)
+    await until(async () => (await f.action('state')).limit !== undefined)
+    await f.autoPlay(0)
+    const first = (await f.action('state')).autoPlayAt!
+    await vi.advanceTimersByTimeAsync(first - Date.now())
+    await f.autoPlay(0)
+    await until(
+      async () => ((await f.action('state')).autoPlayAt ?? 0) > first,
+      undefined,
+      () => vi.advanceTimersByTimeAsync(1),
+    )
+    await f.autoPlay(0)
+    const second = (await f.action('state')).autoPlayAt!
+    const delay = second - Date.now()
+    vi.setSystemTime(Date.now() - 1)
+    await vi.advanceTimersByTimeAsync(delay)
+    await f.autoPlay(0)
+    expect(Date.now()).toBe(second - 1)
+    expect(f.paused()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await f.autoPlay(0)
+    expect((await f.action('state')).paused).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('records pause.autoplay before releasing the pause, so a failed release retries without duplicating it', async () => {
   const f = await fixture()
   f.prepared.faux!.setResponses([
