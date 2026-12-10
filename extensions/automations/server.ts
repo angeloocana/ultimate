@@ -24,12 +24,12 @@ import type { ActionContext } from '../../server/actions.ts'
 import { EVENT_FEED } from '../../shared/events.ts'
 import type { EventRecord } from '../../shared/events.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { errnoCode, isMissing } from '../../lib/errors.shared.ts'
+import { errnoCode, ignoring, isMissing } from '../../lib/errors.shared.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
 import { validateName } from '../../lib/secrets.ts'
 import { groupAlive } from '../../lib/process-group.ts'
 import { writeJson } from '../../lib/json-file.ts'
-import { detachJson, parseJson } from '../../lib/object.shared.ts'
+import { detachJson } from '../../lib/object.shared.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
 import { Branches, WorkspacesApi } from '../workspaces/api.ts'
@@ -205,21 +205,23 @@ function backend(host: ExtensionHost) {
         ...profileOf(args),
       })!
       const path = join(projectDir(slug), MANIFEST)
-      const readExistingOrInvalidManifest = () =>
-        readFile(path, 'utf8').then(
-          (text) => manifest(parseJson(text)) ?? null,
-          (error: NodeJS.ErrnoException) => {
-            if (error.code !== 'ENOENT') throw error
-            return undefined
-          },
-        )
-      const existingOrInvalidManifest = await readExistingOrInvalidManifest()
-      const taken = () => new Error(`Automation ${slug} already exists; pass another slug`)
-      const manifestConflict =
-        existingOrInvalidManifest !== undefined &&
-        JSON.stringify(existingOrInvalidManifest) !== JSON.stringify(committed)
-      if (manifestConflict) throw taken()
-      if (existingOrInvalidManifest === undefined) {
+      const taken = (cause?: unknown) =>
+        new Error(`Automation ${slug} already exists; pass another slug`, { cause })
+      const readExistingManifest = async () => {
+        const existing = await readFile(path, 'utf8').catch(ignoring(isMissing))
+        if (existing === undefined) return undefined
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(existing)
+        } catch (error) {
+          throw taken(error)
+        }
+        return manifest(parsed) ?? null
+      }
+      const existing = await readExistingManifest()
+      if (existing !== undefined) {
+        if (JSON.stringify(existing) !== JSON.stringify(committed)) throw taken()
+      } else {
         await mkdir(projectDir(slug), { recursive: true })
         const exclusiveManifestDraft = `${path}.${process.pid}.${randomUUID()}`
         try {
@@ -233,7 +235,7 @@ function backend(host: ExtensionHost) {
           await link(exclusiveManifestDraft, path)
         } catch (error) {
           if (errnoCode(error) !== 'EEXIST') throw error
-          const found = await readExistingOrInvalidManifest()
+          const found = await readExistingManifest()
           if (JSON.stringify(found) !== JSON.stringify(committed)) throw taken()
         } finally {
           await rm(exclusiveManifestDraft, { force: true })
@@ -880,7 +882,7 @@ export default function automations(host: ExtensionHost) {
     await api.open()
     opened.defer(api.trigger.close)
     await api.trigger.open()
-    opened.defer(api.doneWhenFailedRunsAnswer())
+    opened.defer(api.settleRunsWhenTheyAnswer())
   })
   return defineExtension({
     name: 'automations',
@@ -923,7 +925,7 @@ export default function automations(host: ExtensionHost) {
         ),
         executionMode: SUBSCRIBERS_IN_CALL_ORDER,
         description:
-          'Automate background work: one trigger (schedule, ask, event or condition) and one or both actions (prompt, subscribers: #id|@name). create {name, trigger, prompt?, subscribers?, key?, …}; with neither action the caller subscribes. To be reminded or woken, subscribe (cheap); add a prompt only when fresh work must run (a whole agent turn every fire). schedule: cron "0 9 * * 1-5" Europe/Vienna, at <ISO time>, in 30m, every 15m. ask: a watcher writes a supervised script that fires on stdout FIRE (tokens only for setup and repair); once defaults to true, so the first FIRE finishes it: pass once:false to keep watching. event {name,where?}: action events lists them. condition {metric:"context",of:"@name"|"#id",above}. list; these take {id}: update, pause, resume, run, runs, log, abort {runId}, escalate {reason}, subscribe/unsubscribe {to?}, delete. Details: extensions/automations/README.md in the Ultimate clone.',
+          'Automate background work: one trigger (schedule, ask, event or condition) and one or both actions (prompt, subscribers: #id|@name). create {name, trigger, prompt?, subscribers?, key?, …}; with neither action the caller subscribes. To be reminded or woken, subscribe (cheap); add a prompt only when fresh work must run (a whole agent turn every fire). More than 6 fires within an hour pause it (a fire counts when it starts a run or the automation has subscribers), so fire on a finish, stall or failure, not on every step. schedule: cron "0 9 * * 1-5" Europe/Vienna, at <ISO time>, in 30m, every 15m. ask: a watcher writes a supervised script that fires on stdout FIRE (tokens only for setup and repair); once defaults to true, so the first FIRE finishes it: pass once:false to keep watching. event {name,where?}: action events lists them. condition {metric:"context",of:"@name"|"#id",above}. list; these take {id}: update, pause, resume, run, runs, log, abort {runId}, escalate {reason}, subscribe/unsubscribe {to?}, delete. Details: extensions/automations/README.md in the Ultimate clone.',
         parameters: obj({
           action: strEnum(operations),
           id: opt(str()),

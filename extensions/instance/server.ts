@@ -1,4 +1,4 @@
-import type { ConversationId, ToolExecutionApi, JsonObject } from '@earendil-works/pi-durable'
+import type { ConversationId, ToolExecutionApi } from '@earendil-works/pi-durable'
 import { existsSync } from 'node:fs'
 import {
   cp,
@@ -62,11 +62,9 @@ export async function previewModelSetting(
   host: Pick<ExtensionHost, 'userHome' | 'projectSettings' | 'projectRoot'> &
     Partial<Pick<ExtensionHost, 'settings'>>,
 ): Promise<string | undefined> {
-  const userSettingsOrUnset: JsonObject = await readSettings(userSettingsPath(host.userHome)).catch(
-    () => ({}),
-  )
+  const user = await readSettings(userSettingsPath(host.userHome))
   const project = await host.projectSettings()
-  for (const settings of [project, userSettingsOrUnset]) {
+  for (const settings of [project, user]) {
     const instance = settings.instance
     if (isObject(instance))
       if (Object.hasOwn(instance, 'model')) {

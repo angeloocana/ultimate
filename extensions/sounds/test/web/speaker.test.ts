@@ -17,6 +17,7 @@ it('says a line cut off by a bundle switch after the switch, and only then', asy
   vi.stubGlobal('sessionStorage', {
     getItem: (key: string) => session.get(key) ?? null,
     setItem: (key: string, value: string) => void session.set(key, value),
+    removeItem: (key: string) => void session.delete(key),
   })
   const before = speaker(() => new Promise<void>(() => {}))
   before.add([landed])
@@ -45,10 +46,15 @@ it('says a line cut off by a bundle switch after the switch, and only then', asy
 
 it.each(['corrupt', 'full'])('says new lines when the narrator store is %s', async (mode) => {
   vi.useFakeTimers()
+  let stored = mode === 'corrupt' ? '{' : null
   vi.stubGlobal('sessionStorage', {
-    getItem: () => (mode === 'corrupt' ? '{' : null),
-    setItem: () => {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => {
       if (mode === 'full') throw new DOMException('quota', 'QuotaExceededError')
+      stored = value
+    },
+    removeItem: () => {
+      stored = null
     },
   })
   const say = vi.fn<(line: Line) => Promise<void>>(async () => {})

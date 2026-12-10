@@ -60,7 +60,6 @@ const SUMMARY_SYSTEM =
 
 async function refusal(host: ExtensionHost, tx: Tx, id: ConversationId, at: EntryId) {
   if (!(await tx.conversation(id))) return `No conversation #${id}`
-  if ((await tx.doc(host.metadata, id)).external) return 'ACP conversations cannot go back.'
   if ((await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id))
     return "Roots can't go back: a root's context is its tally."
   const found = await tx.scanEntries({ conversationId: id, minEntryId: at, maxEntryId: at }, 1)
@@ -105,7 +104,7 @@ function rewindPlan(current: View, past: View, at: EntryId) {
 const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const numstatLinesOrZeroForBinary = (count: string) => Number(count) || 0
 
-// Pi upstream: @earendil-works/pi-durable@1.7.0 src/tools/path-utils.ts — copied unexported normalizeToolPath (unicode spaces, leading @), which edit and write apply before env.absolutePath. Drop when Pi exports resolveToolPath's normalization.
+// Pi upstream: @earendil-works/pi-durable@1.9.0 src/tools/path-utils.ts — copied unexported normalizeToolPath (unicode spaces, leading @), which edit and write apply before env.absolutePath. Drop when Pi exports resolveToolPath's normalization.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g
 function normalizeToolPath(path: string) {
   const normalized = path.replace(UNICODE_SPACES, ' ')

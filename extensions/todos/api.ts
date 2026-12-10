@@ -10,10 +10,13 @@ export type TodosService = {
    * when added; the newest 500 keys are kept.
    */
   add(input: AddTodoArgs): Promise<Todo>
-  /** Read the open items' text, owner, priority and due inside the caller's transaction. */
-  listOpen(tx: Tx): Promise<Pick<Todo, 'text' | 'owner' | 'priority' | 'due'>[]>
-  /** Add an item carried into a new chapter in the seed commit, preserving its full text. */
-  addCarried(tx: Tx, item: Pick<Todo, 'text' | 'owner' | 'priority' | 'due'>): Promise<Todo>
+  /** Read the open items' text, owner, priority, due and added time inside the caller's transaction. */
+  listOpen(tx: Tx): Promise<Pick<Todo, 'text' | 'owner' | 'priority' | 'due' | 'at'>[]>
+  /** Add an item carried into a new chapter in the seed commit, preserving its full text and, given `at`, its added time. */
+  addCarried(
+    tx: Tx,
+    item: Pick<Todo, 'text' | 'owner' | 'priority' | 'due'> & { at?: number },
+  ): Promise<Todo>
 }
 /** To-dos appear in the Inbox and follow up through it; without inbox the server tool and transcript cards still run. */
 export const wants = ['inbox']

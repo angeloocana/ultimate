@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeJson } from '../../lib/json-file.ts'
-import { settled } from '../../lib/errors.shared.ts'
+import { ignoring, isMissing, settled } from '../../lib/errors.shared.ts'
 import { expiredCredential, httpsOrigin } from '../../lib/expired-credential.ts'
-import { parseJson } from '../../lib/object.shared.ts'
 import type { ProviderHealth } from './refs.ts'
 
 type EpochMilliseconds = number
@@ -205,15 +204,15 @@ const readStreak = (value: unknown) => {
   return times.length ? times.toSorted((x, y) => x - y).slice(-STREAK) : undefined
 }
 
-async function readFileHealth(userHome: string): Promise<HealthFile> {
-  const text = await readFile(healthPath(userHome), 'utf8').catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error
-      return '{}'
-    },
-  )
-  const parsed = parseJson(text)
-  if (parsed === undefined) throw new Error(`${healthPath(userHome)} is not valid JSON`)
+export async function readFileHealth(userHome: string): Promise<HealthFile> {
+  const path = healthPath(userHome)
+  const text = await readFile(path, 'utf8').catch(ignoring(isMissing))
+  let parsed: unknown
+  try {
+    parsed = text === undefined ? undefined : JSON.parse(text)
+  } catch (cause) {
+    throw new Error(`${path} is not valid JSON; delete it, Ultimate rebuilds it`, { cause })
+  }
   const providers: Record<string, HealthEntry> = {}
   const raw =
     parsed && typeof parsed === 'object' && 'providers' in parsed ? parsed.providers : undefined

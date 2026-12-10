@@ -181,6 +181,9 @@ declare const ultimate: {
 - `ultimate.trace(query)` and `traceTree(id)`: recorded service, action, reactor, tool and model calls.
 - `ultimate.doc(kind, conversationId?, options?)`: an exported document or `pi.agent`/`pi.inbox`/`pi.live`/`pi.usage`.
 
+`ultimate.entries()` resolves to the array itself, newest first (no `.entries` field). In compact entries, `data`,
+when present, is a JSON string cut at 500 characters. Use `full: true` to read `data` as stored instead of parsing it.
+
 ### Other chapters
 
 `conversations`, `entries` and `search` take `{ chapter: '<name>' }`: another listed chapter's database is read

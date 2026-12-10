@@ -111,7 +111,7 @@ export async function add(tx: Tx, input: Untrusted<AddTodoArgs>): Promise<Todo> 
   return todo
 }
 
-type CarriedTodo = Pick<Todo, 'text' | 'owner' | 'priority' | 'due'>
+type CarriedTodo = Pick<Todo, 'text' | 'owner' | 'priority' | 'due'> & { at?: number }
 
 async function append(tx: Tx, item: CarriedTodo): Promise<Todo> {
   const todos = await tx.doc(Todos, ROOT_CONVERSATION_ID)
@@ -119,7 +119,7 @@ async function append(tx: Tx, item: CarriedTodo): Promise<Todo> {
     id: todos.next++,
     text: item.text,
     owner: item.owner,
-    at: Date.now(),
+    at: item.at ?? Date.now(),
     ...(item.priority === undefined ? {} : { priority: item.priority }),
     ...(item.due === undefined ? {} : { due: item.due }),
   }
@@ -236,14 +236,14 @@ export default function todosExtension(host: ExtensionHost) {
     listOpen: async (tx) =>
       (await tx.doc(Todos, ROOT_CONVERSATION_ID)).items
         .filter((item) => item.done === undefined)
-        .map(({ text, owner, priority, due }) => ({ text, owner, priority, due })),
+        .map(({ text, owner, priority, due, at }) => ({ text, owner, priority, due, at })),
     addCarried: append,
   })
   return defineExtension({
     name: 'todos',
     hooks: [
       hook(GenerationTask, {
-        // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
           return (await callerIsUltimate(tx, conversationId))
             ? noteFor(tx, conversationId, Date.now())

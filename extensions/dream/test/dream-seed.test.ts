@@ -250,7 +250,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
   const ultimate = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
   const summary = (id: number, title: string, more: Partial<ConversationSummary> = {}) =>
     ({ id: id as ConversationId, title, busy: false, ...more }) as ConversationSummary
-  // Open work is a branch or side chat not concluded: no root, standing agent, owned child or script run.
+  // Open work is a branch or side chat not concluded: no root, standing agent, owned child, or script run.
   f.conversations(
     [
       summary(1, 'Root'),
@@ -294,7 +294,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     { text: 'Question 103', ref: '#103', from: 1 },
   ])
   expect(seed.todos).toEqual([
-    { text: 'Keep this', owner: 'ultimate', priority: 'high', due: '2026-11-23' },
+    { text: 'Keep this', owner: 'ultimate', priority: 'high', due: '2026-11-23', at: 1 },
   ])
   expect(seed.automations).toEqual([
     { name: 'Daily', prompt: 'Review', schedule: { kind: 'every', ms: 86400000 } },
@@ -332,6 +332,8 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     },
   ])
   expect(after.todos.next).toBe(6)
+  expect(after.todos.items[0].at).toBe(1)
+  expect(after.todos.items[1].at).toBeGreaterThan(1)
   expect(after.seed.applied).toBeGreaterThan(0)
   expect(after.seed.automations).toEqual(['Daily'])
   const chapterEntries = async () => {

@@ -574,7 +574,8 @@ export default async function mcp(host: ExtensionHost) {
               if (!tool) {
                 let pattern: RegExp | undefined
                 try {
-                  pattern = match === undefined ? undefined : new RegExp(match, 'i')
+                  pattern =
+                    match === undefined ? undefined : new RegExp(match.replace(/^\(\?i\)/, ''), 'i')
                 } catch (error) {
                   return failure(
                     `match ${JSON.stringify(match)} is not a valid regex (${(error as Error).message}): fix the pattern or omit match`,

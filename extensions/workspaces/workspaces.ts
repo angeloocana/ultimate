@@ -13,10 +13,12 @@ import {
 } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
 import { sliceWholeEnd } from '../../lib/format.shared.ts'
-import { checkedOutBranch, currentBranch, git, isolatable } from '../../lib/git.ts'
+import { checkedOutBranch, git, isolatable } from '../../lib/git.ts'
 import {
   errnoCode,
   errorMessage,
+  ignoring,
+  isExitCode,
   meansNone,
   overshadowed,
   settled,
@@ -24,7 +26,7 @@ import {
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { ConversationsApi, ExternalSessions } from '../conversations/api.ts'
+import { ConversationsApi } from '../conversations/api.ts'
 import { Branches } from './api.ts'
 import { StillOpenEntry, WorkspacesDoc } from './refs.ts'
 import { setup } from './setup.ts'
@@ -214,8 +216,8 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
     '--no-index',
     '--',
     ...paths,
-  ).catch(() => '')
-  const matched = new Set(ignored.split('\n'))
+  ).catch(ignoring(isExitCode(1)))
+  const matched = new Set(ignored?.split('\n'))
   return paths.every((path) => matched.has(path))
 }
 type Registration =
@@ -499,8 +501,13 @@ export function workspaces(host: Host) {
                 ).catch(overshadowed)
               if (
                 !task.input.preserve &&
-                (await git(workspace.source, 'rev-parse', workspace.branch).catch(() => '')) ===
-                  workspace.base
+                (await git(
+                  workspace.source,
+                  'rev-parse',
+                  '--verify',
+                  '--quiet',
+                  `refs/heads/${workspace.branch}`,
+                ).catch(ignoring(isExitCode(1)))) === workspace.base
               )
                 await git(workspace.source, 'branch', '-D', workspace.branch).catch(overshadowed)
             }
@@ -728,8 +735,6 @@ export function workspaces(host: Host) {
           kept.push(item)
           return
         }
-        using external = await host.want(ExternalSessions)?.stop([id])
-        void external
         if (!owned && !(await onDisk(workspace.source))) return
         if (leftoverFolder) await rm(workspace.path, { recursive: true, force: true })
         const remaining = await finishRemoval(id, workspace, context)
@@ -814,7 +819,7 @@ export function workspaces(host: Host) {
       if (workspace.state !== 'ready') throw new Error(`Workspace is ${workspace.state}`)
       const dirty = await git(workspace.path, 'status', '--porcelain')
       if (dirty) throw new Error(`Worktree is dirty:\n${dirty}`)
-      if ((await currentBranch(source)) !== workspace.target)
+      if ((await checkedOutBranch(source)) !== workspace.target)
         throw new Error(`Target branch changed; check out ${workspace.target} first`)
       if ((await git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
         throw new Error('Workspace branch changed')
@@ -1146,8 +1151,6 @@ export function workspaces(host: Host) {
         await idle(id, context)
         if (workspace.state === 'preparing') throw new Error('Workspace is preparing')
         if (workspace.state !== 'removed') {
-          using external = await host.want(ExternalSessions)?.stop([id])
-          void external
           const found = await registration(workspace)
           if (found.state === 'unknown')
             throw new Error(`Workspace checkout registration is unknown: ${found.error}`)

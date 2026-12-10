@@ -5,7 +5,14 @@ import { alive, readOwner } from '../lib/lock.ts'
 import { readJson, writeTextAtomically } from '../lib/json-file.ts'
 import { debounce } from '../lib/timers.shared.ts'
 import { isObject } from '../lib/object.shared.ts'
-import { errorMessage, rebuiltOnOpen, meansNone, settled } from '../lib/errors.shared.ts'
+import {
+  errorMessage,
+  ignoring,
+  isMissing,
+  rebuiltOnOpen,
+  meansNone,
+  settled,
+} from '../lib/errors.shared.ts'
 
 type ProjectConversation = Pick<
   ConversationSummary,
@@ -50,7 +57,8 @@ export async function projects(
   report: (message: string) => void = () => {},
 ): Promise<ProjectInfo[]> {
   const directory = join(userHome, '.ultimate/projects')
-  const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
+  const entries =
+    (await readdir(directory, { withFileTypes: true }).catch(ignoring(isMissing))) ?? []
   const homes = entries
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(directory, entry.name))

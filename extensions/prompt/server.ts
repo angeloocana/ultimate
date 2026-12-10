@@ -18,7 +18,7 @@ import {
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { ConversationSummary } from '../../shared/protocol.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
-import { git, refFiles } from '../../lib/git.ts'
+import { git, inWorkTree, refFiles } from '../../lib/git.ts'
 import { fileMemo } from '../../lib/memo.ts'
 import { ignoring, isMissing, meansNone } from '../../lib/errors.shared.ts'
 import { shortenPath } from '../../lib/format.shared.ts'
@@ -33,6 +33,7 @@ const LastRunBuildAndInstructionHashes = defineDoc<{
   id?: string
   head?: string
   files?: Record<string, string>
+  own?: string[]
 }>({
   kind: 'prompt.build',
   checkpointWhen: checkpointEvery(100),
@@ -148,7 +149,7 @@ async function instructionHashes(host: ExtensionHost, own: readonly string[]) {
   return hashesByAbsolutePath
 }
 
-function instructionReads(host: ExtensionHost) {
+function instructionRead(host: ExtensionHost, name: string) {
   let own: readonly string[] = []
   const files = fileMemo({
     paths: () => instructionPaths(host, own),
@@ -156,14 +157,30 @@ function instructionReads(host: ExtensionHost) {
     key: () => own.join('\0'),
   })
   return async () => {
-    const definition = (await agentDefinitions(host)).definitions.find(
-      (candidate) => candidate.name === 'ultimate',
+    const discovered = await agentDefinitions(host)
+    const definition = discovered.definitions.find(
+      (candidate) => candidate.name === name && candidate.resident === true,
     )
     own = definition ? [definition.path, ...(definition.overlays ?? [])] : []
-    return { definition, files: await files() }
+    return {
+      definition,
+      unreadable: discovered.errors.map((error) => error.path),
+      files: await files(),
+    }
   }
 }
-type InstructionReads = Awaited<ReturnType<ReturnType<typeof instructionReads>>>
+type InstructionReads = Awaited<ReturnType<ReturnType<typeof instructionRead>>>
+
+function instructionReads(host: ExtensionHost) {
+  const byName = new Map<string, ReturnType<typeof instructionRead>>()
+  return (name: string) => {
+    if (!byName.has(name)) byName.set(name, instructionRead(host, name))
+    return byName.get(name)!()
+  }
+}
+
+const standingName = (index: Record<string, ConversationId> | undefined, id: ConversationId) =>
+  Object.keys(index ?? {}).find((name) => index![name] === id)
 
 function shown(host: ExtensionHost, path: string) {
   const inProject = relative(host.projectRoot, path)
@@ -177,16 +194,19 @@ async function instructionChanges(
   host: ExtensionHost,
   tx: Tx,
   conversationId: ConversationId,
-  seen: { files?: Record<string, string> },
-  { definition, files: hashesByAbsolutePath }: InstructionReads,
+  seen: { files?: Record<string, string>; own?: string[] },
+  name: string,
+  { definition, unreadable, files: hashesByAbsolutePath }: InstructionReads,
 ) {
-  const name = 'ultimate'
+  const unreadFileHeldAppliedInstructions = unreadable.some((path) => seen.own?.includes(path))
+  if (unreadFileHeldAppliedInstructions) return { instructions: [], docs: [] }
   const definitionDiffersFromConversation =
     definition !== undefined &&
     (await tx.doc(AgentDoc, conversationId)).instructions !== definition.instructions
   if (definitionDiffersFromConversation)
     await configure(tx, conversationId, { instructions: definition.instructions })
   const own = definition ? [definition.path, ...(definition.overlays ?? [])] : []
+  seen.own = own
   const previous = seen.files
   seen.files = hashesByAbsolutePath
   const changed = previous
@@ -248,7 +268,7 @@ export default function prompt(host: ExtensionHost) {
     return !reportsToAnAgent.get(input.conversationId)
   }
   const cloneHead = fileMemo({
-    paths: () => refFiles(host.ultimateRoot).catch((): string[] => []),
+    paths: async () => ((await inWorkTree(host.ultimateRoot)) ? refFiles(host.ultimateRoot) : []),
     read: () => git(host.ultimateRoot, 'rev-parse', 'HEAD').catch(meansNone),
   })
   const landedByRange = new Map<string, Promise<Landing[] | undefined>>()
@@ -267,15 +287,15 @@ export default function prompt(host: ExtensionHost) {
   return defineExtension({
     name: 'prompt',
     hooks: [
-      // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
+      // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
       hook(GenerationTask, {
         prepareInput: async ({ conversationId }, ctx) => {
           const harness = host.harness()
-          if (
-            (await harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx))?.ultimate ===
-            conversationId
+          const name = standingName(
+            await harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx),
+            conversationId,
           )
-            await instructions()
+          if (name) await instructions(name)
           const head = await cloneHead()
           const from = (
             await harness.snapshot(LastRunBuildAndInstructionHashes, conversationId, ctx)
@@ -285,11 +305,19 @@ export default function prompt(host: ExtensionHost) {
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
           const build = host.build()
           const seen = await tx.doc(LastRunBuildAndInstructionHashes, conversationId)
-          const ultimate =
-            (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate === conversationId
-          const changes = ultimate
-            ? await instructionChanges(host, tx, conversationId, seen, await instructions())
+          const name = standingName(await tx.doc(Standing, ROOT_CONVERSATION_ID), conversationId)
+          const changes = name
+            ? await instructionChanges(
+                host,
+                tx,
+                conversationId,
+                seen,
+                name,
+                await instructions(name),
+              )
             : { instructions: [], docs: [] }
+          const worksOnUltimateItself = name === 'ultimate'
+          if (!worksOnUltimateItself) changes.docs = []
           const previous = seen.id
           seen.id = build.id
           const built = previous !== undefined && previous !== build.id
@@ -362,7 +390,7 @@ export default function prompt(host: ExtensionHost) {
             ') and test new behaviour before relying on it. An "Instructions changed" or "Docs changed" line means those files changed: your system prompt already carries changed instructions; re-read changed docs before relying on them.',
         ].join('\n')
       }),
-      // Pi upstream: @earendil-works/pi-coding-agent@1.7.0 src/core/system-prompt.ts and src/core/tools/*.ts — copied tool guidance adapted from unexported prompt contributions. Drop when Pi exports buildSystemPromptSections and the per-tool system prompt contributions.
+      // Pi upstream: @earendil-works/pi-coding-agent@1.9.0 src/core/system-prompt.ts and src/core/tools/*.ts — copied tool guidance adapted from unexported prompt contributions. Drop when Pi exports buildSystemPromptSections and the per-tool system prompt contributions.
       section('tools', (input) => {
         const guidance: Record<string, string> = {
           read: '- read: inspect files, with offset/limit for large files.',
