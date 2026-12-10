@@ -5,7 +5,7 @@ import { flush } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId, parseTaskId } from '../../../../lib/ids.shared.ts'
 import type { UiUpdateRequest } from '../../../../shared/protocol.ts'
-import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
+import { answerReadsWith, FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { OverviewDoc } from '../../../conversations/refs.ts'
 import { TaskIndexDoc } from '../../../plan/refs.ts'
@@ -23,10 +23,12 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createApi } = await import('../../../../web/src/sdk/api.ts')
   const { createUiState } = await import('../../../../web/src/sdk/ui-state.ts')
   const { createRegistry } = await import('../../../../web/src/sdk/registry.ts')
-  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const { createReads } = await import('../../../../web/src/sdk/reads.ts')
+  const fetch = answerReadsWith(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = input as string
     const action = /^\/api\/extensions\/tasks\/actions\/(\w+)$/.exec(path)?.[1]
     if (!action) return subscriptions.handle(path, init) ?? Response.json({ ok: true })
+    if (action === 'recent') return Response.json({ result: [] })
     const {
       args: { ids },
     } = JSON.parse(init!.body as string) as { args: { ids: number[] } }
@@ -36,7 +38,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     if (fail) return Response.json({ error: 'server restarting' }, { status: 503 })
     const facts = action === 'describe' && ids.includes(8) ? { 8: { tool: 'Inspect' } } : {}
     return Response.json({ result: facts })
-  }
+  })
   const store = createStore({
     eventSource: (url) => {
       const stream = new FakeSource(url)
@@ -49,7 +51,8 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     harness.writes.push(...ops)
     return { ok: true, rev: 1 }
   })
-  return { store, api: createApi(store, { fetch }), uiState, registry: createRegistry() }
+  const api = createApi(store, { fetch })
+  return { store, api, reads: createReads(api, store), uiState, registry: createRegistry() }
 })
 
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
