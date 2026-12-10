@@ -45,7 +45,6 @@ import { SubmitAfter, submitAfter } from './submit.ts'
 import {
   ContextUsageDoc,
   ConversationsApi,
-  ExternalSessions,
   Marks,
   Overview,
   Previews,
@@ -219,30 +218,36 @@ async function concludeAndStopOtherTrees(
   refuseBusy: boolean,
 ) {
   const harness = host.harness()
-  const { concluded, tree, busy, refused } = await harness.commit(async (tx) => {
+  const { concluded, skipped, tree, busy, refused } = await harness.commit(async (tx) => {
     await validateConclusion(host, tx, ids)
-    const owned = await ownedTree(tx, ids)
+    const topLevel: ConversationId[] = []
+    const subagents: { id: ConversationId; owner: ConversationId }[] = []
+    for (const id of ids) {
+      const owner = (await tx.conversation(id))?.owner?.conversationId
+      if (owner === undefined) topLevel.push(id)
+      else subagents.push({ id, owner })
+    }
+    const owned = await ownedTree(tx, topLevel)
     const foreground = await foregroundConversations(tx)
     const refusedRoots = new Set<ConversationId>()
     if (refuseBusy) {
       for (const [id, root] of owned) if (foreground.has(id)) refusedRoots.add(root)
     }
-    const accepted = ids.filter((id) => !refusedRoots.has(id))
+    const accepted = topLevel.filter((id) => !refusedRoots.has(id))
     const acceptedTree = [...owned].filter(([, root]) => !refusedRoots.has(root)).map(([id]) => id)
     if (accepted.length) await recordConclusion(host, tx, accepted, acceptedTree, from ?? 'user')
     return {
       concluded: accepted,
+      skipped: subagents,
       tree: acceptedTree,
       busy: foreground,
-      refused: ids
+      refused: topLevel
         .filter((id) => refusedRoots.has(id))
         .map((id) => ({ id, reason: 'busy: pass force: true to stop it' })),
     }
   }, context)
-  if (!concluded.length) return { concluded, stopped: [], previews: [], kept: [], refused }
+  if (!concluded.length) return { concluded, skipped, stopped: [], previews: [], kept: [], refused }
 
-  using external = await host.want(ExternalSessions)?.stop([...tree])
-  void external
   const stopped: ConversationId[] = []
   if (from === undefined || !tree.includes(from)) {
     stopped.push(...tree.filter((id) => busy.has(id)).toSorted((a, b) => a - b))
@@ -251,7 +256,7 @@ async function concludeAndStopOtherTrees(
   }
   const previews = (await host.want(Previews)?.stop(tree, context)) ?? []
   const kept = (await host.want(Release)?.release(concluded, context)) ?? []
-  return { concluded, stopped, previews, kept, refused }
+  return { concluded, skipped, stopped, previews, kept, refused }
 }
 
 async function foregroundConversations(tx: Tx) {
@@ -309,7 +314,6 @@ async function validateConclusion(
   for (const id of ids) {
     const found = await tx.conversation(id)
     if (!found) throw await unknownConversation(host, id, 'concluded')
-    if (found.owner) throw ownedError(id, found.owner.conversationId)
     await refuseFixed(host, tx, id, 'concluded')
   }
 }
@@ -394,7 +398,6 @@ export default (host: ExtensionHost) => {
   host.want(Trees)
   host.want(Release)
   host.want(Previews)
-  host.want(ExternalSessions)
   host.implement(ConversationsApi, {
     subject: (id, caller) => subject(host, id, caller),
     concludeIn: (tx, ids, by) => concludeIn(host, tx, ids, by),
@@ -431,7 +434,7 @@ export default (host: ExtensionHost) => {
     tasks: [...summaries.tasks, SubmitAfter],
     hooks: [
       ...summaries.hooks,
-      // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
+      // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
       hook(GenerationTask, {
         beforeInput: async (_input, api) => {
           await resumeWithAncestorsIn(api.tx, [api.conversationId])

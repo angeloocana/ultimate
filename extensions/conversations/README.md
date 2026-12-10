@@ -56,17 +56,19 @@ conclude and retitle.
 
 Called from the browser with `api.action`, or from codemode with `tools.action({extension: 'conversations', …})`.
 
-- `conclude {ids, force?}`: refuses the whole call for unknown ids, subagents, listed roots and standing agents (marked
-  by `setStanding`, never by label or title). An agent call without `force: true` also skips any tree with foreground
-  work and lists its root in `refused`; the browser can conclude busy trees without `force`. The action adds accepted
-  ids to `ext.conversations.concluded` in one transaction, then holds external sessions stopped
-  (`conversations.external-sessions`) until cleanup ends. `abort({ background: true })` ends owned tasks and withdraws
-  queued inputs, unless an agent concludes its own tree, since it would wait for itself. It then stops previews
-  (`conversations.previews`) and frees checkouts (`conversations.release`; unlanded or uncommitted work is kept).
-  Returns `{ concluded, stopped, previews, kept, refused }`. Processes started by hand keep running. Only this
+- `conclude {ids, force?}`: refuses the whole call for unknown ids, listed roots and standing agents (marked by the service's
+  `setStanding`, never by label or title). Subagents among the ids are returned in `skipped` as `{ id, owner }`
+  and left alone unless their owner is listed too, since they conclude with their owner. An agent call without
+  `force: true` skips trees with foreground work and lists their roots in `refused`; the browser needs no `force`.
+  It adds accepted ids to `ext.conversations.concluded` in one transaction. Then it stops them: `abort({ background: true })` ends every task they own, subagents included, and
+  withdraws queued inputs, unless an agent concludes its own tree, since it would wait for itself. It then stops the
+  tree's previews (`conversations.previews` point, instance provides it) and frees checkouts
+  (`conversations.release`, workspaces provides it; unlanded or uncommitted work is kept). Returns
+  `{ concluded, skipped, stopped, previews, kept, refused }`. Processes started by hand (`nohup`, `systemd-run`) keep running. Only this
   action stops work: the automatic conclude of a landed branch or an ended side chat calls `concludeIn` once the
   conversation is idle, and a finished script automation concludes its watcher in the commit that records the
-  finish, even mid-turn.
+  finish, even mid-turn. `concludeIn` also takes a subagent, for an extension that knows its work is over (a prompt
+  automation's finished run); the conversation and what it owns then read as concluded.
 - `resume {ids}`: removes the ids and their concluded ancestors from the list; returns `{ resumed }`. The next input
   recreates a released checkout.
 - `rename {id, title}`: collapses whitespace, trims and cuts to 160 characters. A nonblank title takes manual ownership;

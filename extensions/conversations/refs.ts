@@ -73,10 +73,11 @@ export const RenameAction = actionRef<{ id: ConversationId; title: string }, { o
   'rename',
 )
 /**
- * `{ ids, force? }` → `{ concluded, stopped, previews, kept, refused }`: conclude these conversations, stop the work
+ * `{ ids, force? }` → `{ concluded, skipped, stopped, previews, kept, refused }`: conclude these conversations, stop the work
  * they and their subagents still run (`stopped` lists the conversations that were busy) and the previews they started
  * (`previews`, by instance id), then free their worktrees; `kept` lists the worktrees kept because they are busy or hold
- * unlanded work. An in-process agent call without `force: true` skips each tree with live foreground work and reports
+ * unlanded work. Subagents requested directly are listed in `skipped` with their owner and conclude only with that
+ * owner. An in-process agent call without `force: true` skips each tree with live foreground work and reports
  * its requested id and reason in `refused`. The browser needs no `force`. A caller inside a concluded tree is not
  * stopped: it would wait on itself.
  */
@@ -84,6 +85,7 @@ export const ConcludeAction = actionRef<
   { ids: ConversationId[]; force?: boolean },
   {
     concluded: ConversationId[]
+    skipped: { id: ConversationId; owner: ConversationId }[]
     stopped: ConversationId[]
     previews: string[]
     kept: KeptWork[]

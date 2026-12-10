@@ -10,7 +10,7 @@ export type Seed = {
   from: { name: string; number: number }
   learned: string[]
   memories: Record<string, MemoryItem>
-  todos: Pick<Todo, 'text' | 'owner' | 'priority' | 'due'>[]
+  todos: (Pick<Todo, 'text' | 'owner' | 'priority' | 'due'> & { at?: number })[]
   questions: {
     text: string
     ref: string

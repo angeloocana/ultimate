@@ -6,8 +6,8 @@ import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { formatAgo, plural } from '../../lib/format.shared.ts'
 import { UserInputEvent } from '../../shared/events.ts'
-import { currentBranch, git, isNoCommit, isNoRepository, isolatable } from '../../lib/git.ts'
-import { ignoring, meansNone } from '../../lib/errors.shared.ts'
+import { checkedOutBranch, git, inWorkTree, isolatable } from '../../lib/git.ts'
+import { ignoring, isExitCode, meansNone } from '../../lib/errors.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { SubmissionLanded, WorkspacesApi } from '../workspaces/api.ts'
@@ -42,7 +42,7 @@ async function target(host: ExtensionHost, branch: string, cwd: string) {
   const project = await isolatable(host.projectRoot)
   if (!('reason' in project)) return project.target
 
-  const on = await currentBranch(cwd)
+  const on = await checkedOutBranch(cwd)
   if (on) return on
   throw new Error(project.reason)
 }
@@ -50,14 +50,16 @@ async function target(host: ExtensionHost, branch: string, cwd: string) {
 async function resolveLandedBranch(host: ExtensionHost, cwd: string, spec: string) {
   if (!spec.startsWith('branch:')) return spec
   const branch = spec.slice('branch:'.length)
-  const existingBranchRef = await git(
-    cwd,
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    '--end-of-options',
-    `refs/heads/${branch}`,
-  ).catch(() => '')
+  const existingBranchRef =
+    (await inWorkTree(cwd)) &&
+    (await git(
+      cwd,
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      `refs/heads/${branch}`,
+    ).catch(ignoring(isExitCode(1))))
   if (existingBranchRef) return spec
   const doc = await index(host, context)
   const owner = Object.entries(doc?.items ?? {}).find(([, item]) => item.branch === branch)?.[0]
@@ -83,24 +85,31 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       .filter(([, item]) => item.state !== 'removed')
       .map(([id, item]) => [item.branch, parseConversationId(Number(id))]),
   )
+  const repository = await inWorkTree(cwd)
   const [branches, commits, landings] = await Promise.all([
-    git(
-      cwd,
-      'for-each-ref',
-      '--sort=-committerdate',
-      '--count=20',
-      '--format=%(refname:short)%09%(committerdate:unix)',
-      'refs/heads/ultimate/',
-    ).catch(ignoring(isNoRepository)),
-    git(cwd, 'log', '-n', '15', '--format=%H%x09%ct%x09%s').catch(
-      ignoring(isNoRepository, isNoCommit),
-    ),
+    repository
+      ? git(
+          cwd,
+          'for-each-ref',
+          '--sort=-committerdate',
+          '--count=20',
+          '--format=%(refname:short)%09%(committerdate:unix)',
+          'refs/heads/ultimate/',
+        )
+      : undefined,
+    repository
+      ? git(cwd, 'rev-parse', '--verify', '--quiet', 'HEAD')
+          .catch(ignoring(isExitCode(1)))
+          .then((head) =>
+            head ? git(cwd, 'log', '-n', '15', '--format=%H%x09%ct%x09%s', head) : undefined,
+          )
+      : undefined,
     host.eventLog.recent({ events: [SubmissionLanded], limit: 10 }),
   ])
   const list: ReviewRange[] = [
     { spec: 'uncommitted', group: 'Working tree', label: 'Uncommitted changes' },
   ]
-  for (const line of (branches ?? '').split('\n').filter(Boolean)) {
+  for (const line of branches?.split('\n').filter(Boolean) ?? []) {
     const [branch, at] = line.split('\t') as [string, string]
     const id = liveWorktreeOwners.get(branch)
 
@@ -121,7 +130,7 @@ async function ranges(host: ExtensionHost, conversation?: ConversationId): Promi
       detail: `${data.sha.slice(0, 7)} · ${plural(data.commitCount, 'commit')} · ${agoFromEpochSeconds(Date.parse(at) / 1000)}`,
       conversation: data.conversationId,
     })
-  for (const line of (commits ?? '').split('\n').filter(Boolean)) {
+  for (const line of commits?.split('\n').filter(Boolean) ?? []) {
     const [sha, at, subject] = line.split('\t') as [string, string, string]
     list.push({
       spec: sha,

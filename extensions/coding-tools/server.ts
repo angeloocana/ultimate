@@ -27,7 +27,7 @@ import {
   createWriteTool,
 } from '@earendil-works/pi-durable/tools'
 import { formatDuration } from '../../lib/format.shared.ts'
-import { git } from '../../lib/git.ts'
+import { git, inWorkTree } from '../../lib/git.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { watchSteer } from '../../lib/steer.ts'
@@ -58,7 +58,7 @@ import { logTail } from '../../lib/log-tail.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { ignoring, inProcess, isMissing, settled } from '../../lib/errors.shared.ts'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
-import { bashRefusal, readRefusal } from './refusals.ts'
+import { bashRefusal, readRefusal, urlReadRefusal } from './refusals.ts'
 import { createsExtension, skillHints, SkillHints } from './skill-hints.ts'
 
 const homesOf = (userHome: string) => [...new Set([userHome, homedir()])]
@@ -102,6 +102,8 @@ function refusingSecretReads(
   return defineTool({
     ...read,
     async execute(args, api, context) {
+      const url = urlReadRefusal(args.path)
+      if (url) throw new Error(url)
       const opened = await refuseSecretStore(args.path, api, context, userHome)
       const result = await inFileTurn(api, args.path, context, () =>
         read.execute(args, api, context),
@@ -163,9 +165,8 @@ export async function prepareBash(
   api: Pick<ToolExecutionApi, 'conversationId'>,
   log?: string,
 ) {
-  const worktree = await git(execution.cwd, 'rev-parse', '--show-toplevel').catch(() => '')
-  if (!worktree.trim()) return
-  execution.env.ULTIMATE_COMMIT_WORKTREE = worktree.trim()
+  if (!(await inWorkTree(execution.cwd))) return
+  execution.env.ULTIMATE_COMMIT_WORKTREE = await git(execution.cwd, 'rev-parse', '--show-toplevel')
   let count = Number(process.env.GIT_CONFIG_COUNT ?? 0)
   for (const [event, command] of Object.entries(nonBlockingGitHooks(api.conversationId))) {
     execution.env[`GIT_CONFIG_KEY_${count}`] = `hook.ultimate-${event}.event`

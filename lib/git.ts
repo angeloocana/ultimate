@@ -1,7 +1,7 @@
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { exec } from './exec.ts'
-import { errorMessage, ignoring, isMissing, meansNone } from './errors.shared.ts'
+import { errorMessage, ignoring, isExitCode, isMissing, meansNone } from './errors.shared.ts'
 
 export type Git = (...args: string[]) => Promise<string>
 
@@ -38,15 +38,9 @@ async function gitEntryAbove(cwd: string) {
   }
 }
 
-const isDetached = (error: unknown) => (error as { code?: unknown } | null)?.code === 1
-
 export function checkedOutBranch(cwd: string | Git) {
   const run = typeof cwd === 'string' ? (...args: string[]) => git(cwd, ...args) : cwd
-  return run('symbolic-ref', '--quiet', '--short', 'HEAD').catch(ignoring(isDetached))
-}
-
-export function currentBranch(cwd: string | Git) {
-  return checkedOutBranch(cwd).catch(() => '')
+  return run('symbolic-ref', '--quiet', '--short', 'HEAD').catch(ignoring(isExitCode(1)))
 }
 
 export async function refFiles(cwd: string, branch?: string) {
@@ -83,12 +77,14 @@ export async function empty(cwd: string) {
 export async function isolatable(
   cwd: string,
 ): Promise<{ source: string; target: string } | { reason: string }> {
-  const top = await git(cwd, 'rev-parse', '--show-toplevel').catch(meansNone)
+  const top = await git(cwd, 'rev-parse', '--show-toplevel').catch(ignoring(isNoRepository))
   if (!top) return { reason: noRepository }
   const source = await realpath(top)
-  const target = await currentBranch(source)
+  const target = await checkedOutBranch(source)
   if (!target) return { reason: 'Isolation needs a checked-out branch' }
-  if (!(await git(source, 'rev-parse', '--verify', '--quiet', 'HEAD').catch(() => '')))
+  if (
+    !(await git(source, 'rev-parse', '--verify', '--quiet', 'HEAD').catch(ignoring(isExitCode(1))))
+  )
     return { reason: noCommit }
   const previewLandingBranch = process.env.ULTIMATE_PREVIEW_BRANCH
   const project = process.env.ULTIMATE_PROJECT
