@@ -52,13 +52,19 @@ import {
   closedChapter,
   compactEntry,
   concludedWithOwners,
+  conversationWindow,
   id,
   limit,
   readChapterOffThread,
   searchHit,
 } from './chapters.ts'
 import { chapterHolding } from '../../lib/chapters.ts'
-import type { EntriesOptions, HistoryRead, SearchOptions } from './chapters.ts'
+import type {
+  ConversationsOptions,
+  EntriesOptions,
+  HistoryRead,
+  SearchOptions,
+} from './chapters.ts'
 import { BackgroundGroups, PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { MessagesApi } from '../messages/api.ts'
@@ -174,7 +180,7 @@ function localReads(host: ExtensionHost, context: Context) {
     }
     return matches
   }
-  const listed = async () => {
+  const listed = async (options: ConversationsOptions) => {
     const harness = host.harness()
     const graph = await harness.watchTaskGraph(context)
     await graph.stop()
@@ -192,7 +198,7 @@ function localReads(host: ExtensionHost, context: Context) {
       live: graph.value.tasks,
     })
     const done = concludedWithOwners(records, ui['ext.conversations.concluded'])
-    return records.map((record) => {
+    return conversationWindow(records, options).map((record) => {
       const summary = summaries.get(record.id)
       return {
         ...record,
@@ -216,7 +222,9 @@ function localReads(host: ExtensionHost, context: Context) {
     }
   return {
     system: () => host.system(),
-    conversations: history('conversations', 0, () => listed()),
+    conversations: history('conversations', 0, ([options]) =>
+      listed(options as ConversationsOptions),
+    ),
     entries: history('entries', 1, ([conversation, options]) =>
       entries(conversation, options as EntriesOptions),
     ),
@@ -330,7 +338,7 @@ function helpers(host: ExtensionHost): Helper[] {
     {
       name: 'conversations',
       summary:
-        '(options?) — stored conversations; busy tracks own foreground work, underway includes owned subagents and background work',
+        '(options?) — stored conversations; after is an exclusive id, limit takes the newest rows; busy tracks own foreground work, underway includes owned subagents and background work',
       execute: read('conversations', 0),
     },
     {

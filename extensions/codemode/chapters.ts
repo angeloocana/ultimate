@@ -38,6 +38,21 @@ export function concludedWithOwners(records: readonly ConversationRecord[], conc
 
 export type HistoryRead = 'conversations' | 'entries' | 'search'
 
+export type ConversationsOptions = { after?: number; limit?: number }
+
+export function conversationWindow(
+  records: readonly ConversationRecord[],
+  options: ConversationsOptions | undefined,
+) {
+  const { after, limit: max } = options ?? {}
+  if (after !== undefined && (!Number.isInteger(after) || after < 0))
+    throw new Error('after must be a nonnegative integer conversation id')
+  const matching = after === undefined ? records : records.filter((record) => record.id > after)
+  return max === undefined
+    ? matching
+    : matching.toSorted((a, b) => b.id - a.id).slice(0, limit(max))
+}
+
 export type SearchOptions = {
   conversationId?: ConversationId
   limit?: number
@@ -208,7 +223,7 @@ export function readChapter(database: string, op: HistoryRead, args: unknown[]) 
     const records = chapter.conversations()
     const done = concludedWithOwners(records, concluded)
     const busy = chapter.busyConversations()
-    return records.map((record) => {
+    return conversationWindow(records, args[0] as ConversationsOptions).map((record) => {
       const metadata = chapter.document('ultimate.metadata', record.id) ?? {}
       const cwd = chapter.document('pi.agent', record.id)?.cwd
       const title = metadata.title ?? metadata.inputTitle

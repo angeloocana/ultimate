@@ -98,6 +98,16 @@ it('reads closed chapter records exactly like live fork-aware history, with titl
     await opened.harness.commit(async (tx) => {
       ;(await tx.doc(UiState, opened.root.id))['ext.conversations.concluded'] = [fork.id]
     }, context)
+    const expectConversationWindow = async (options: { chapter?: string }) => {
+      expect(await read('conversations', [{ ...options, after: parent.id }])).toEqual([
+        expect.objectContaining({ id: fork.id }),
+      ])
+      expect(await read('conversations', [{ ...options, limit: 2 }])).toEqual([
+        expect.objectContaining({ id: fork.id }),
+        expect.objectContaining({ id: parent.id }),
+      ])
+    }
+    await expectConversationWindow({})
     // Naming the active chapter reads the harness too.
     expect(await read('entries', [fork.id, { chapter: 'next' }])).toEqual(live)
     expect(await read('entries', [fork.id, { limit: 5000 }])).toEqual(live)
@@ -123,6 +133,7 @@ it('reads closed chapter records exactly like live fork-aware history, with titl
     ).toEqual([expect.objectContaining({ conversation: parent.id, id: first.id })])
     expect(listing).toContainEqual(expect.objectContaining({ id: parent.id, title: 'After' }))
     expect(await read('conversations', [{ chapter: 'next' }])).toEqual(listing)
+    await expectConversationWindow({ chapter: 'next' })
     expect(await readFile(database)).toEqual(bytes)
     // The live chapter does not know the fork: the error names the chapter that holds it and the option that reads it.
     await expect(read('entries', [fork.id])).rejects.toThrow(
