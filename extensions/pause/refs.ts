@@ -31,8 +31,8 @@ export type PauseDocState = {
   autoPlay?: number | false
   /** The persisted Play deadline (ms), with the limits window name when waiting for a reset. */
   nextPlay?: { at: number; window?: string }
-  /** Consecutive fallback pauses for the same provider request, starting at step zero. */
-  backoff?: { task: number; provider: string; step: number }
+  /** Consecutive fallback pauses by provider, starting at step zero, cleared on a successful response. */
+  backoff?: Record<string, number>
 }
 
 /** A task still running while paused: it finishes on its own, nothing new starts after it. */

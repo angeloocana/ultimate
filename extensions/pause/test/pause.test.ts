@@ -723,26 +723,32 @@ it.each(['stale', 'other provider', 'another Claude model'])(
 
 it('backs off on consecutive 429s and returns to the base delay after a successful Play', async () => {
   const f = await fixture(undefined, { maxRetries: 6 })
-  const delays = [30, 60, 120, 240, 240]
+  const delays = [60, 120, 240, 240]
   f.prepared.faux!.setResponses([
+    limited,
     ...delays.map(() => limited),
     () => fauxAssistantMessage('Resumed'),
     limited,
     () => fauxAssistantMessage('Resumed again'),
   ])
   const { root } = await f.open()
-  const expectPlayAfter = async (minutes: number) => {
+  const playAfter = async (minutes: number) => {
     await until(async () => (await f.action('state')).paused)
-    const state = await f.action('state')
-    expect(state.autoPlayAt).toBe(state.since! + minutes * 60_000)
-    expect(await f.autoPlay(state.autoPlayAt!)).toBe(true)
+    const { since, autoPlayAt } = await f.action('state')
+    expect(autoPlayAt).toBe(since! + minutes * 60_000)
+    return autoPlayAt!
   }
   const first = await root.submit({ type: 'input', content: 'first' }, context)
-  for (const delay of delays) await expectPlayAfter(delay)
-  expect((await first.wait(context)).status).toBe('done')
-  const second = await root.submit({ type: 'input', content: 'second' }, context)
-  await expectPlayAfter(30)
+  const at = await playAfter(30)
+  await root.abort(context)
+  expect((await first.wait(context)).status).toBe('unanswered')
+  expect(await f.autoPlay(at)).toBe(true)
+  const second = await root.submit({ type: 'input', content: 'still limited' }, context)
+  for (const delay of delays) expect(await f.autoPlay(await playAfter(delay))).toBe(true)
   expect((await second.wait(context)).status).toBe('done')
+  const third = await root.submit({ type: 'input', content: 'limited again' }, context)
+  expect(await f.autoPlay(await playAfter(30))).toBe(true)
+  expect((await third.wait(context)).status).toBe('done')
 })
 
 it('still plays after a repeated limit when the timer wakes just before its deadline', async () => {

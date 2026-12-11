@@ -2,7 +2,14 @@ import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, SubmissionId } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { onCommit } from '../../lib/commits.ts'
-import { defineDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import {
+  defineDoc,
+  defineExtension,
+  GenerationTask,
+  hook,
+  LiveDoc,
+  ROOT_CONVERSATION_ID,
+} from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { rebuiltOnOpen, inProcess, settled } from '../../lib/errors.shared.ts'
@@ -44,8 +51,6 @@ type Host = Pick<
   ExtensionHost,
   'harness' | 'resource' | 'onOpen' | 'implement' | 'want' | 'conversations'
 >
-type RateLimitHit = { limit: RateLimit; task: number }
-
 const sharedPauseFlag = (host: Pick<ExtensionHost, 'resource'>) =>
   host.resource('pause.flag', () => ({ paused: false }))
 
@@ -154,15 +159,28 @@ async function playAfterReset(host: Host, limit: RateLimit, now: number) {
   return reset ? { at: reset.at + 60_000, window: reset.window } : undefined
 }
 
-function fallbackPlayAt(doc: PauseDocState, since: number) {
+function backoffStep(doc: PauseDocState, provider: string) {
+  return doc.backoff && Object.hasOwn(doc.backoff, provider) ? doc.backoff[provider] : undefined
+}
+
+function fallbackPlayAt(doc: PauseDocState, since: number, provider: string) {
   const base = autoPlayMinutes(doc) ?? defaultAutoPlayMinutes
-  const minutes = Math.min(Math.max(base, 240), base * 2 ** (doc.backoff?.step ?? 0))
+  const minutes = Math.min(Math.max(base, 240), base * 2 ** (backoffStep(doc, provider) ?? 0))
   return since + minutes * 60_000
 }
 
-async function holdAndRecordPause(host: Host, hit?: RateLimitHit) {
+async function clearBackoff(host: Host, provider: string) {
+  if (backoffStep(await read(host), provider) === undefined) return
+  await serializePause(host, () =>
+    host.harness().commit(async (tx) => {
+      const doc = await tx.doc(State, ROOT_CONVERSATION_ID)
+      if (doc.backoff && doc.limit?.provider !== provider) delete doc.backoff[provider]
+    }, context),
+  )
+}
+
+async function holdAndRecordPause(host: Host, limit?: RateLimit) {
   const harness = host.harness()
-  const limit = hit?.limit
   hold(host, HOLDER)
   sharedPauseFlag(host).paused = true
   const since = Date.now()
@@ -189,17 +207,13 @@ async function holdAndRecordPause(host: Host, hit?: RateLimitHit) {
         cursor = page.next
       } while (cursor)
     }
-    if (hit) {
-      const {
-        task,
-        limit: { provider },
-      } = hit
+    if (limit) {
+      const { provider } = limit
       if (!reset) {
-        const prior = doc.backoff
-        const step = prior?.task === task && prior.provider === provider ? prior.step + 1 : 0
-        doc.backoff = { task, provider, step }
+        const step = (backoffStep(doc, provider) ?? -1) + 1
+        doc.backoff = { ...doc.backoff, [provider]: step }
       }
-      doc.nextPlay = reset ?? { at: fallbackPlayAt(doc, since) }
+      doc.nextPlay = reset ?? { at: fallbackPlayAt(doc, since, provider) }
     }
     Object.assign(doc, { paused: true, since, runs, ...(limit ? { limit } : { manual: true }) })
   }, context)
@@ -281,15 +295,15 @@ async function setAutoPlay(host: Host, minutes: unknown) {
     const doc = await tx.doc(State, ROOT_CONVERSATION_ID)
     doc.autoPlay = minutes ?? false
     if (doc.limit && !doc.manual && doc.since !== undefined && !doc.nextPlay?.window)
-      doc.nextPlay = { at: fallbackPlayAt(doc, doc.since) }
+      doc.nextPlay = { at: fallbackPlayAt(doc, doc.since, doc.limit.provider) }
   }, context)
   rearmAutoPlay(host, await read(host))
   return state(host)
 }
 
-async function holdRetryOrRelease(host: Host, hit: RateLimitHit) {
+async function holdRetryOrRelease(host: Host, limit: RateLimit) {
   try {
-    await holdAndRecordPause(host, hit)
+    await holdAndRecordPause(host, limit)
   } catch (error) {
     const { paused } = await read(host)
     sharedPauseFlag(host).paused = paused
@@ -297,7 +311,7 @@ async function holdRetryOrRelease(host: Host, hit: RateLimitHit) {
     throw error
   }
   await writePauseLimitOnce(host, await read(host))
-  await writeHeldRunOnce(host, hit.limit)
+  await writeHeldRunOnce(host, limit)
 }
 
 async function writeHeldRunOnce(host: Host, limit: RateLimit) {
@@ -424,21 +438,20 @@ export default function pauseExtension(host: Host) {
       await writePauseLimitOnce(host, doc)
     })
     const unsubscribe = onCommit(host.harness(), (publication) => {
-      const generationsSleepingBeforeRetry = new Map(
+      const generationsSleepingBeforeRetry = new Set(
         publication.changes.flatMap((change) =>
           change.type === 'task' &&
           change.value.kind === 'pi.generation' &&
           change.value.state.status === 'sleeping'
-            ? [[change.value.conversationId, change.value.id]]
+            ? [change.value.conversationId]
             : [],
         ),
       )
       for (const change of publication.changes) {
-        if (change.type !== 'entry') continue
-        const task = generationsSleepingBeforeRetry.get(change.value.conversationId)
-        const message = change.value.model?.[0]
+        const message = change.type === 'entry' ? change.value.model?.[0] : undefined
         if (
-          task === undefined ||
+          change.type !== 'entry' ||
+          !generationsSleepingBeforeRetry.has(change.value.conversationId) ||
           message?.role !== 'assistant' ||
           message.stopReason !== 'error' ||
           !rateLimited(message.errorMessage ?? '')
@@ -454,17 +467,27 @@ export default function pauseExtension(host: Host) {
         holdRetryDuringPublication(host)
         inProcess(
           'the rate-limit hold controls generation retries in this process',
-          serializePause(host, () => holdRetryOrRelease(host, { limit, task })).catch(
-            (error: unknown) => {
-              console.error('pause: pausing for a rate limit failed:', error)
-            },
-          ),
+          serializePause(host, () => holdRetryOrRelease(host, limit)).catch((error: unknown) => {
+            console.error('pause: pausing for a rate limit failed:', error)
+          }),
         )
       }
     })
     opened.defer(unsubscribe)
   })
-  return { name: 'pause' }
+  return defineExtension({
+    name: 'pause',
+    hooks: [
+      hook(GenerationTask, {
+        async afterResponse(message) {
+          if (!['stop', 'toolUse', 'length'].includes(message.stopReason)) return
+          await clearBackoff(host, message.provider).catch((error: unknown) => {
+            console.error('pause: clearing the retry delay failed:', error)
+          })
+        },
+      }),
+    ],
+  })
 }
 
 export const actions = {
