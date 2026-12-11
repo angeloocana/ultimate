@@ -40,6 +40,14 @@ Winner: **B**. C was vetoed; A did not clear the margin over B.
 content 10/10/10. Winner: **A**. B tied on score, but one B replica failed a primary redirect check and no A replica
 did.
 
+**Replication on the Ultimate repo, Claude Opus 5.5 as contestant, GPT-6.2 Sol as judge** (same arms, tasks and rule).
+18/18 valid. Mean of the per-task medians: A 7.5, B 9.0, C 9.5. Winner: **A**, only through the critical veto (B failed
+one recipe check that A passed); A had the lowest scores and failed the recipe multi-pick and clear checks in all
+three runs. Opus opened only `README.md`, in any arm.
+
+**Verdict:** the vetoes land on different arms in the two batches and points never reach the 2/10 margin. These runs do
+not support pruning text; the question is unresolved at n = 3.
+
 ## Never opened
 
 On the Ultimate repo, these were advertised to all 6 arm-A runs and opened in none: `archive`, `how-ultimate-works`,
