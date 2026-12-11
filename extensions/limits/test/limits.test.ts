@@ -11,7 +11,8 @@ import {
 } from '@earendil-works/pi-durable'
 import type { Extension } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vitest'
-import { until } from '../../../test/helpers.ts'
+import { apis, until } from '../../../test/helpers.ts'
+import { LimitsApi } from '../api.ts'
 import { claudeReading, codexReading } from '../readings.ts'
 import limits, { apply, CODEX_EVERY, codexDue, docs, fetchCodex } from '../server.ts'
 import type { LimitsState } from '../refs.ts'
@@ -127,7 +128,9 @@ async function launch(storage = new MemoryStorage(), codex = false, seed?: Limit
   const registry = createRegistry()
   let harness!: Harness
   const openers: (() => Promise<void>)[] = []
+  const services = apis()
   const host = {
+    ...services,
     harness: () => harness,
     onOpen: (opener: () => Promise<void>) => void openers.push(opener),
     modelRuntime: {
@@ -147,7 +150,7 @@ async function launch(storage = new MemoryStorage(), codex = false, seed?: Limit
       context,
     )
   for (const opener of openers) await opener()
-  return { harness, faux, storage }
+  return { harness, faux, storage, limits: services.want(LimitsApi)! }
 }
 
 it('a failed Codex request is not repeated by a reopen within 10 minutes', async () => {
@@ -171,7 +174,7 @@ it('a failed Codex request is not repeated by a reopen within 10 minutes', async
 })
 
 it("a Claude Code answer in any conversation updates conversation 1's reading", async () => {
-  const { harness, faux } = await launch()
+  const { harness, faux, limits: service } = await launch()
   const child = await harness.createConversation(
     {
       ownership: { kind: 'ownerless' },
@@ -182,10 +185,9 @@ it("a Claude Code answer in any conversation updates conversation 1's reading", 
   faux.setResponses([{ ...fauxAssistantMessage('ok'), diagnostics: [rateLimit] }])
   const run = await child.submit({ type: 'input', content: 'hi' }, context)
   expect((await run.wait(context)).status).toBe('done')
-  const read = () => harness.snapshot(docs[0], ROOT_CONVERSATION_ID, context)
-  await until(async () => !!(await read())?.readings['claude-code'])
-  expect((await read())!.readings['claude-code'].windows.map((window) => window.used)).toEqual([
-    49, 100,
-  ])
+  const read = () => service.reading('claude-code')
+  await until(async () => !!(await read()))
+  expect((await read())!.windows.map((window) => window.used)).toEqual([49, 100])
+  expect(await service.reading('openai-codex')).toBeUndefined()
   expect(await harness.snapshot(docs[0], child.id, context)).toBeUndefined()
 })
