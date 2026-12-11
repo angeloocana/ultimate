@@ -184,9 +184,11 @@ function rearmAutoPlay(host: Host, doc: PauseDocState) {
   slot.cancel = deadline(
     Math.max(0, at - Date.now()),
     () => {
+      const now = Date.now()
+      if (now < at) return rearmAutoPlay(host, doc)
       rebuiltOnOpen(
         'open re-arms auto-play from the persisted pause deadline',
-        autoPlay(host).catch((error: unknown) => {
+        autoPlay(host, now).catch((error: unknown) => {
           console.error('pause: playing by itself failed:', error)
         }),
       )
