@@ -10,6 +10,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { isObject, parseJson } from '../../lib/object.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
+import { LimitsApi } from './api.ts'
 import { claudeReading, codexReading } from './readings.ts'
 import { LimitsDoc } from './refs.ts'
 import type { LimitsState, Reading } from './refs.ts'
@@ -30,7 +31,7 @@ const CLAUDE = 'claude-code'
 export const CODEX_EVERY = 10 * 60_000
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 
-type Host = Pick<ExtensionHost, 'harness' | 'modelRuntime' | 'onOpen'>
+type Host = Pick<ExtensionHost, 'harness' | 'implement' | 'modelRuntime' | 'onOpen'>
 
 export const codexDue = (state: LimitsState | undefined, now: number) =>
   (state?.codexAskedAt ?? 0) + CODEX_EVERY <= now
@@ -95,6 +96,12 @@ const claudePlanLabel = (host: Host) => {
 }
 
 export default function limits(host: Host) {
+  host.implement(LimitsApi, {
+    async reading(provider) {
+      const state = await host.harness().snapshot(State, ROOT_CONVERSATION_ID, context)
+      return state && Object.hasOwn(state.readings, provider) ? state.readings[provider] : undefined
+    },
+  })
   const commit = <T>(work: (doc: LimitsState) => T) =>
     host.harness().commit(async (tx) => work(await tx.doc(State, ROOT_CONVERSATION_ID)), context)
   const refreshCodex = async () => {

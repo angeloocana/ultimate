@@ -10,9 +10,10 @@ import { deadline, MAX_TIMER_MS } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 import { rateLimited } from '../../lib/rate-limit.ts'
 import { Standing } from '../subagents/api.ts'
+import { LimitsApi } from '../limits/api.ts'
 import { PauseApi } from './api.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
-import { autoPlayMinutes } from './autoplay.shared.ts'
+import { autoPlayAt, autoPlayMinutes, defaultAutoPlayMinutes } from './autoplay.shared.ts'
 import { AutoPlayAction, PauseAction, PauseDoc, PlayAction, StateAction } from './refs.ts'
 import type {
   AutoPlayed,
@@ -39,7 +40,11 @@ const State = defineDoc<PauseDocState>({
 })
 export const docs = [State]
 
-type Host = Pick<ExtensionHost, 'harness' | 'resource' | 'onOpen' | 'implement' | 'conversations'>
+type Host = Pick<
+  ExtensionHost,
+  'harness' | 'resource' | 'onOpen' | 'implement' | 'want' | 'conversations'
+>
+type RateLimitHit = { limit: RateLimit; task: number }
 
 const sharedPauseFlag = (host: Pick<ExtensionHost, 'resource'>) =>
   host.resource('pause.flag', () => ({ paused: false }))
@@ -116,20 +121,52 @@ async function activeTasks(host: Host): Promise<RunningTask[]> {
 
 async function state(host: Host): Promise<PauseState> {
   const doc = await read(host)
+  const at = autoPlayAt(doc)
   return {
     paused: doc.paused,
     ...(doc.since === undefined ? {} : { since: doc.since }),
     ...(doc.limit === undefined ? {} : { limit: doc.limit }),
     ...(autoPlayMinutes(doc) === undefined ? {} : { autoPlay: autoPlayMinutes(doc) }),
-    ...(autoPlayAt(doc) === undefined ? {} : { autoPlayAt: autoPlayAt(doc) }),
+    ...(at === undefined ? {} : { autoPlayAt: at }),
+    ...(at !== undefined && doc.nextPlay?.window ? { autoPlayWindow: doc.nextPlay.window } : {}),
     running: await activeTasks(host),
   }
 }
 
-async function holdAndRecordPause(host: Host, limit?: RateLimit) {
+async function playAfterReset(host: Host, limit: RateLimit, now: number) {
+  const reading = await host
+    .want(LimitsApi)
+    ?.reading(limit.provider)
+    .catch((error: unknown) => {
+      console.error('pause: could not read the reset time; using the retry delay:', error)
+      return undefined
+    })
+  if (!reading || reading.at > now || now - reading.at > 5 * 60_000) return undefined
+  const windows = reading.windows.flatMap((window) => {
+    const family = /^seven_day_(opus|sonnet)$/.exec(window.name)?.[1]
+    if (limit.provider === 'claude-code' && family && !limit.model.includes(family)) return []
+    const at = window.resetsAt
+    return at !== undefined && at > now && (window.limited || window.used >= 99)
+      ? [{ window: window.name, at, limited: window.limited === true }]
+      : []
+  })
+  const reset = windows.toSorted((a, b) => Number(b.limited) - Number(a.limited) || b.at - a.at)[0]
+  return reset ? { at: reset.at + 60_000, window: reset.window } : undefined
+}
+
+function fallbackPlayAt(doc: PauseDocState, since: number) {
+  const base = autoPlayMinutes(doc) ?? defaultAutoPlayMinutes
+  const minutes = Math.min(Math.max(base, 240), base * 2 ** (doc.backoff?.step ?? 0))
+  return since + minutes * 60_000
+}
+
+async function holdAndRecordPause(host: Host, hit?: RateLimitHit) {
   const harness = host.harness()
+  const limit = hit?.limit
   hold(host, HOLDER)
   sharedPauseFlag(host).paused = true
+  const since = Date.now()
+  const reset = limit && (await playAfterReset(host, limit, since))
   await harness.commit(async (tx) => {
     const doc = await tx.doc(State, ROOT_CONVERSATION_ID)
     if (doc.paused) {
@@ -152,12 +189,19 @@ async function holdAndRecordPause(host: Host, limit?: RateLimit) {
         cursor = page.next
       } while (cursor)
     }
-    Object.assign(doc, {
-      paused: true,
-      since: Date.now(),
-      runs,
-      ...(limit ? { limit } : { manual: true }),
-    })
+    if (hit) {
+      const {
+        task,
+        limit: { provider },
+      } = hit
+      if (!reset) {
+        const prior = doc.backoff
+        const step = prior?.task === task && prior.provider === provider ? prior.step + 1 : 0
+        doc.backoff = { task, provider, step }
+      }
+      doc.nextPlay = reset ?? { at: fallbackPlayAt(doc, since) }
+    }
+    Object.assign(doc, { paused: true, since, runs, ...(limit ? { limit } : { manual: true }) })
   }, context)
   rearmAutoPlay(host, await read(host))
 }
@@ -166,11 +210,6 @@ async function pause(host: Host) {
   await holdAndRecordPause(host)
   return state(host)
 }
-
-const autoPlayAt = (doc: PauseDocState) =>
-  doc.paused && doc.limit && !doc.manual && autoPlayMinutes(doc) && doc.since !== undefined
-    ? doc.since + autoPlayMinutes(doc)! * 60_000
-    : undefined
 
 const outsideSchedulerTimer = (host: Pick<ExtensionHost, 'resource'>) =>
   host.resource('pause.autoplay', () => ({ cancel: undefined as Cancel | undefined }))
@@ -202,7 +241,7 @@ export async function autoPlay(host: Host, now = Date.now()) {
     const doc = await read(host)
     const at = autoPlayAt(doc)
     if (at === undefined || now < at) return false
-    const data: AutoPlayed = { since: doc.since!, at: now, minutes: autoPlayMinutes(doc)! }
+    const data: AutoPlayed = { since: doc.since!, at: now }
     const autoPlayOncePerPause = `pause.autoplay:${data.since}`
     const harness = host.harness()
     const ultimate = (await harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))?.ultimate
@@ -219,7 +258,7 @@ export async function autoPlay(host: Host, now = Date.now()) {
             model: [
               {
                 role: 'user',
-                content: `Ultimate played by itself ${formatDuration(now - data.since)} after the rate limit paused it (Play by itself after ${data.minutes} min).`,
+                content: `Ultimate played by itself ${formatDuration(now - data.since)} after the rate limit paused it.`,
                 timestamp: now,
               },
             ],
@@ -241,14 +280,16 @@ async function setAutoPlay(host: Host, minutes: unknown) {
   await host.harness().commit(async (tx) => {
     const doc = await tx.doc(State, ROOT_CONVERSATION_ID)
     doc.autoPlay = minutes ?? false
+    if (doc.limit && !doc.manual && doc.since !== undefined && !doc.nextPlay?.window)
+      doc.nextPlay = { at: fallbackPlayAt(doc, doc.since) }
   }, context)
   rearmAutoPlay(host, await read(host))
   return state(host)
 }
 
-async function holdRetryOrRelease(host: Host, limit: RateLimit) {
+async function holdRetryOrRelease(host: Host, hit: RateLimitHit) {
   try {
-    await holdAndRecordPause(host, limit)
+    await holdAndRecordPause(host, hit)
   } catch (error) {
     const { paused } = await read(host)
     sharedPauseFlag(host).paused = paused
@@ -256,7 +297,7 @@ async function holdRetryOrRelease(host: Host, limit: RateLimit) {
     throw error
   }
   await writePauseLimitOnce(host, await read(host))
-  await writeHeldRunOnce(host, limit)
+  await writeHeldRunOnce(host, hit.limit)
 }
 
 async function writeHeldRunOnce(host: Host, limit: RateLimit) {
@@ -361,6 +402,7 @@ async function noteRunsThenRelease(host: Host, auto = false) {
     delete current.runs
     delete current.limit
     delete current.manual
+    delete current.nextPlay
   }, context)
   rearmAutoPlay(host, await read(host))
   sharedPauseFlag(host).paused = false
@@ -370,6 +412,7 @@ async function noteRunsThenRelease(host: Host, auto = false) {
 
 export default function pauseExtension(host: Host) {
   host.implement(PauseApi, { paused: () => sharedPauseFlag(host).paused })
+  host.want(LimitsApi)
   host.onOpen(async (opened) => {
     opened.defer(() => outsideSchedulerTimer(host).cancel?.())
     await serializePause(host, async () => {
@@ -381,20 +424,21 @@ export default function pauseExtension(host: Host) {
       await writePauseLimitOnce(host, doc)
     })
     const unsubscribe = onCommit(host.harness(), (publication) => {
-      const generationsSleepingBeforeRetry = new Set(
+      const generationsSleepingBeforeRetry = new Map(
         publication.changes.flatMap((change) =>
           change.type === 'task' &&
           change.value.kind === 'pi.generation' &&
           change.value.state.status === 'sleeping'
-            ? [change.value.conversationId]
+            ? [[change.value.conversationId, change.value.id]]
             : [],
         ),
       )
       for (const change of publication.changes) {
-        const message = change.type === 'entry' ? change.value.model?.[0] : undefined
+        if (change.type !== 'entry') continue
+        const task = generationsSleepingBeforeRetry.get(change.value.conversationId)
+        const message = change.value.model?.[0]
         if (
-          change.type !== 'entry' ||
-          !generationsSleepingBeforeRetry.has(change.value.conversationId) ||
+          task === undefined ||
           message?.role !== 'assistant' ||
           message.stopReason !== 'error' ||
           !rateLimited(message.errorMessage ?? '')
@@ -410,9 +454,11 @@ export default function pauseExtension(host: Host) {
         holdRetryDuringPublication(host)
         inProcess(
           'the rate-limit hold controls generation retries in this process',
-          serializePause(host, () => holdRetryOrRelease(host, limit)).catch((error: unknown) => {
-            console.error('pause: pausing for a rate limit failed:', error)
-          }),
+          serializePause(host, () => holdRetryOrRelease(host, { limit, task })).catch(
+            (error: unknown) => {
+              console.error('pause: pausing for a rate limit failed:', error)
+            },
+          ),
         )
       }
     })
