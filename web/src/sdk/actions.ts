@@ -123,8 +123,8 @@ function closeOverlays() {
 
 export const actions: UltimateActions = {
   switchConversation: (id, options) => {
-    closeOverlays()
     if (options?.replace) replaceNextSelection()
+    else closeOverlays()
     uiState.set(shellKeys.conversation, id)
   },
   showSurface: (id) => {
