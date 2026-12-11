@@ -657,30 +657,31 @@ it('still plays after a repeated limit when the timer wakes just before its dead
   const limited = () => fauxAssistantMessage('', { stopReason: 'error', errorMessage: limit })
   f.prepared.faux!.setResponses([limited, limited, () => fauxAssistantMessage([fauxText('done')])])
   const { root } = await f.open()
+  const settlePauseQueue = () => f.autoPlay(0)
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     await root.submit({ type: 'input', content: 'go' }, context)
     await until(async () => (await f.action('state')).limit !== undefined)
-    await f.autoPlay(0)
+    await settlePauseQueue()
     const first = (await f.action('state')).autoPlayAt!
     await vi.advanceTimersByTimeAsync(first - Date.now())
-    await f.autoPlay(0)
+    await settlePauseQueue()
     await until(
       async () => ((await f.action('state')).autoPlayAt ?? 0) > first,
       undefined,
       () => vi.advanceTimersByTimeAsync(1),
     )
-    await f.autoPlay(0)
+    await settlePauseQueue()
     const second = (await f.action('state')).autoPlayAt!
     const delay = second - Date.now()
     vi.setSystemTime(Date.now() - 1)
     await vi.advanceTimersByTimeAsync(delay)
-    await f.autoPlay(0)
+    await settlePauseQueue()
     expect(Date.now()).toBe(second - 1)
     expect(f.paused()).toBe(true)
 
     await vi.advanceTimersByTimeAsync(1)
-    await f.autoPlay(0)
+    await settlePauseQueue()
     expect((await f.action('state')).paused).toBe(false)
   } finally {
     vi.useRealTimers()

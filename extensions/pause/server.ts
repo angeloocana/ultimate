@@ -6,7 +6,7 @@ import { defineDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-dur
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { rebuiltOnOpen, inProcess, settled } from '../../lib/errors.shared.ts'
-import { deadline } from '../../lib/timers.shared.ts'
+import { deadline, MAX_TIMER_MS } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 import { rateLimited } from '../../lib/rate-limit.ts'
 import { Standing } from '../subagents/api.ts'
@@ -182,7 +182,7 @@ function rearmAutoPlay(host: Host, doc: PauseDocState) {
   const at = autoPlayAt(doc)
   if (at === undefined) return
   slot.cancel = deadline(
-    Math.max(0, at - Date.now()),
+    Math.min(MAX_TIMER_MS, Math.max(0, at - Date.now())),
     () => {
       const now = Date.now()
       if (now < at) return rearmAutoPlay(host, doc)
