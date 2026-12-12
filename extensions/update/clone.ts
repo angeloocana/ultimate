@@ -44,10 +44,17 @@ export async function versionAtRef(git: Git, ref: string) {
 
 export async function migrationsInRange(git: Git, target: string): Promise<string[]> {
   return (
-    await git('diff', '--name-only', '--diff-filter=A', `HEAD...${target}`, '--', 'migrations/')
+    await git(
+      'diff',
+      '-z',
+      '--name-only',
+      '--diff-filter=A',
+      `HEAD...${target}`,
+      '--',
+      'migrations/',
+    )
   )
-    .split('\n')
-    .map((line) => line.trim())
+    .split('\0')
     .filter((file) => file.endsWith('.md') && file !== 'migrations/README.md')
     .toSorted()
 }
@@ -223,7 +230,7 @@ export async function cloneState(
   const range = `HEAD..${state.remote}`
   const [log, files, remoteHead] = await Promise.all([
     git('log', '-5', '--format=%h%x09%s', range),
-    git('diff', '--name-only', 'HEAD', state.remote),
+    git('diff', '-z', '--name-only', 'HEAD', state.remote),
     git('rev-parse', state.remote),
   ])
   const [targetVersion, migrations] = await Promise.all([
@@ -242,7 +249,7 @@ export async function cloneState(
         const [sha, ...subject] = line.split('\t')
         return { sha, subject: subject.join('\t') }
       }),
-    layers: layersOf(files.split('\n').filter(Boolean)),
+    layers: layersOf(files.split('\0').filter(Boolean)),
   }
 }
 

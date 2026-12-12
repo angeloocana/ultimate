@@ -67,10 +67,13 @@ async function updateFixture(options: {
     if (argv[0] === 'show') return { stdout: '', stderr: '' }
     if (argv[0] === 'log')
       return { stdout: 'bbbbbbb\tsecond change\nccccccc\tfirst change\n', stderr: '' }
-    if (argv[0] === 'diff' && argv[1] === '--name-only') {
+    if (argv[0] === 'diff' && argv.includes('--name-only')) {
       if (argv.includes('pnpm-lock.yaml') || argv.includes('migrations/'))
         return { stdout: '', stderr: '' }
-      return { stdout: 'extensions/update/server.ts\n', stderr: '' }
+      return {
+        stdout: argv.includes('-z') ? 'server/a\tb.ts\0' : '"server/a\\tb.ts"\n',
+        stderr: '',
+      }
     }
     if (argv[0] === 'merge' && argv[1] === '--ff-only') {
       clone.head = clone.remoteHead
@@ -152,7 +155,13 @@ it('does not let an earlier tick overwrite the post-update latest state', async 
   await tickPaused.promise
 
   const result = await actions.update(null, actionContext)
-  expect(result).toMatchObject({ ok: true, from: 'aaaaaaa', to: 'bbbbbbb', commits: 2 })
+  expect(result).toMatchObject({
+    ok: true,
+    from: 'aaaaaaa',
+    to: 'bbbbbbb',
+    commits: 2,
+    layers: { core: true, live: false },
+  })
 
   const rightAfterUpdate = await actions.state(null, actionContext)
   expect(rightAfterUpdate).toMatchObject({ head: 'bbbbbbb', behind: 0 })

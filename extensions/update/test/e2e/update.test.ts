@@ -68,6 +68,24 @@ it('fetches only when the last fetch is an hour old', async () => {
   expect(state.refused).toBeUndefined()
 })
 
+it('classifies paths with tabs, quotes, non-ASCII characters and leading spaces', async () => {
+  const { clone, push } = await fixture()
+  const run = gitIn(clone)
+  await push({ 'server/café\t".ts': 'x\n' })
+  await fetchIfDue(run, clone, Date.now(), true)
+  expect((await cloneState(run, clone, { channel: 'nightly' })).layers).toMatchObject({
+    core: true,
+    live: false,
+  })
+
+  await push({ ' server/notes.md': 'x\n' })
+  await fetchIfDue(run, clone, Date.now(), true)
+  expect((await cloneState(run, clone, { channel: 'nightly' })).layers).toMatchObject({
+    core: true,
+    live: true,
+  })
+})
+
 it('Check now fetches although the last fetch is recent, once among simultaneous checks', async () => {
   const { clone, push } = await fixture()
   const run = gitIn(clone)
@@ -321,23 +339,24 @@ it('detects newly added migrations/*.md (excluding README.md) pre-switch, and do
   expect(await fetchIfDue(run, clone, Date.now(), true)).toBeUndefined()
   expect((await cloneState(run, clone, { channel: 'nightly' })).migrations).toBeUndefined()
 
-  // Adding a real guide triggers migration and reads it pre-switch via git show.
+  // Adding a real guide triggers migration and reads it pre-switch via git show, even if Git would quote its name.
+  const guide = 'migrations/2026.12.1-déplacer\t".md'
   const guideTip = await push(
-    { 'migrations/2026.12.1-flatten.md': '# Flatten\nBack up state first.\n' },
+    { [guide]: '# Flatten\nBack up state first.\n' },
     'add migration guide',
   )
   expect(await fetchIfDue(run, clone, Date.now(), true)).toBeUndefined()
   const withGuide = await cloneState(run, clone, { channel: 'nightly' })
-  expect(withGuide.migrations).toEqual(['migrations/2026.12.1-flatten.md'])
+  expect(withGuide.migrations).toEqual([guide])
   const read = await readMigrationGuides(run, guideTip, withGuide.migrations!)
   expect(read).toEqual({
-    guides: [{ path: 'migrations/2026.12.1-flatten.md', body: '# Flatten\nBack up state first.' }],
+    guides: [{ path: guide, body: '# Flatten\nBack up state first.' }],
     truncated: false,
   })
 
   // Once applied, modifying an existing migration guide does NOT re-trigger (--diff-filter=A).
   await fastForward(run)
-  await push({ 'migrations/2026.12.1-flatten.md': '# Flatten\nTypo fix.\n' }, 'fix typo')
+  await push({ [guide]: '# Flatten\nTypo fix.\n' }, 'fix typo')
   expect(await fetchIfDue(run, clone, Date.now(), true)).toBeUndefined()
   expect(await migrationsInRange(run, 'origin/main')).toEqual([])
 

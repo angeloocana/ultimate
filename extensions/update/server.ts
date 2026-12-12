@@ -71,9 +71,12 @@ export const gitIn =
   async (...args) => {
     try {
       const nonInteractiveGitEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-      return (
-        await exec('git', args, { cwd: root, env: nonInteractiveGitEnv, timeout: 120_000 })
-      ).stdout.trim()
+      const { stdout } = await exec('git', args, {
+        cwd: root,
+        env: nonInteractiveGitEnv,
+        timeout: 120_000,
+      })
+      return args.includes('-z') ? stdout : stdout.trim()
     } catch (error) {
       const { code, stderr = '' } = error as { code?: string | number; stderr?: string }
       throw Object.assign(
@@ -657,8 +660,10 @@ async function apply(
     throw error
   }
   const files =
-    moved.before === moved.after ? '' : await git('diff', '--name-only', moved.before, moved.after)
-  const layers = layersOf(files.split('\n').filter(Boolean))
+    moved.before === moved.after
+      ? ''
+      : await git('diff', '-z', '--name-only', moved.before, moved.after)
+  const layers = layersOf(files.split('\0').filter(Boolean))
   const { install, installError } = await installOnce(host)
   const result = {
     ok: true as const,
