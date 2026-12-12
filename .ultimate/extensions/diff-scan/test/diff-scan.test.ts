@@ -350,11 +350,12 @@ describe('diff_scan tool integration', () => {
     expect(r3.output[0].text).toBe('diff_scan skipped: classify is temporarily paused.')
   })
 
-  it('ships a valid .ultimate/agents/reviewer.md overlay adding diff_scan', async () => {
+  it('ships an unpinned reviewer overlay that can delegate or call diff_scan', async () => {
     const text = await readFile(resolve('.ultimate/agents/reviewer.md'), 'utf8')
     const overlay = parseOverlay(text, '.ultimate/agents/reviewer.md', await ModelRuntime.create())
     expect(overlay.name).toBe('reviewer')
-    expect(overlay.addTools).toEqual(['diff_scan'])
+    expect(overlay.settings.model).toBeUndefined()
+    expect(overlay.addTools).toEqual(['subagent', 'diff_scan'])
     expect(overlay.instructions).toContain('diff_scan')
   })
 })

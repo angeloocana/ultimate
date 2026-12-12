@@ -29,6 +29,8 @@ A change to crash recovery, replay or report delivery runs once on a supervised 
 
 An assessment opens, after its verdict, with **No-code option:** (a prompt, setting or existing feature that already does it, or why none does) and **Deletes:** (what it lets you remove). The user wants core to shrink, not grow: secret transfer, a single database and Antigravity as a model family were each assessed and declined.
 
+For a multi-part build, use the project `reviewer` for one team review. Only P0/P1 findings block; verify fixes once with the reviewers who filed those blockers.
+
 Before a cutover that removes or narrows a contract, inventory and migrate its configured callers in every project on this machine first.
 
 Core bugs reported from the fleet (relayed by another project) need a repro that fails every time and the user's own explicit yes before merging; a hands-off goal's delegated approval doesn't cover them.

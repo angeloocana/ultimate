@@ -4,14 +4,15 @@ landing on `main` reloads or restarts the instance you are talking to.
 
 ## What it adds
 
-This setup keeps `update` on, enables `showme`, turns `cloud` off, and adds how the repository is landed:
+This setup enables `showme` and adds how the repository is landed and reviewed:
 
-- `settings.json`: assigns previews to the `fast` family (leaving model choices personal), each worktree isolate installs its dependencies,
-  and the lander runs `pnpm check`, then `pnpm test:affected` (the tests the landing reaches, whole suites when a
-  shared layer changed), and pushes to `origin`.
-- `agents/{ultimate,coordinator,worker,designer,reviewer}.md`: overlays that add this repository's rules and list only the
-  skills each role needs in its system prompt. Any skill is still available through `/skill:<name>`.
-- `extensions/diff-scan/` + `review-rules.json`: advisory read-only `diff_scan` tool (`ClassifyApi`) that `agents/reviewer.md` runs over a review range to spotlight defensive ceremony, error/side-effect hygiene, speculative complexity, and implementation-restating tests.
+- `settings.json`: assigns previews to the `fast` family and installs dependencies for each worktree. The lander runs
+  `pnpm check`, then `pnpm test:affected`, and pushes to `origin`. `hold-heavy.sh` holds the Mac-wide landing marker
+  during checks so other projects' `heavy.sh` scripts start no new heavy job while they run.
+- `agents/{ultimate,coordinator,worker,designer,reviewer}.md`: overlays add repository rules and list only the skills
+  each role needs. Any skill is still available through `/skill:<name>`.
+- `agents/reviewer-*.md`: independent correctness, simplicity and architecture reviews. The `reviewer` overlay starts
+  the team in parallel and returns one verdict. When reviewing alone it can use the advisory `diff_scan` tool.
 - `skills/`: landing smoke checks, A/B runs through ultimate-eval, previews, provider checks and tracing where a file
   came from.
 

@@ -1,6 +1,16 @@
 {
-  "extensions": { "enable": ["showme"], "disable": ["cloud"] },
+  "extensions": { "enable": ["showme"] },
   "modelFamilies": {
+    "families": {
+      "lead": { "model": "claude-code/claude-opus-5-5", "thinking": "high", "color": "orange" },
+      "review": { "model": "claude-code/claude-opus-5-5", "thinking": "high" },
+      "fast": { "model": "claude-code/claude-opus-5-5", "thinking": "medium" },
+      "adversarial": {
+        "model": "openai-codex/gpt-6.2-astra",
+        "thinking": "high",
+        "color": "teal"
+      }
+    },
     "assign": {
       "preview": "fast"
     }
@@ -15,8 +25,8 @@
   },
   "lander": {
     "checks": [
-      { "command": "pnpm check", "timeout": 120 },
-      { "command": "pnpm test:affected", "timeout": 900 }
+      { "command": "sh .ultimate/hold-heavy.sh pnpm check", "timeout": 120 },
+      { "command": "sh .ultimate/hold-heavy.sh pnpm test:affected", "timeout": 600 }
     ],
     "push": "origin"
   }
