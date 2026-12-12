@@ -1255,6 +1255,46 @@ it.concurrent('concludes a branch that landed while busy once its next run ends 
   await until(async () => (await f.service.get(id, context))?.state === 'removed')
   expect(await rootInputs(f, 'workspaces.still-open')).toHaveLength(0)
 })
+it.concurrent("keeps a landed branch open while an idle worker's reply is owed", async () => {
+  const { f, id } = await concluding()
+  await f.call(id, 'subagent', { action: 'start', agent: 'worker', task: 'finish' })
+  const worker = Object.values((await f.opened.harness.snapshot(Subagents, id, context))!.agents)[0]
+    .conversationId
+  await routed(f, worker)
+  await routed(f, id)
+  const open = await f.opened.harness.commit(async (tx) => {
+    // A reply-expected message persisted before messages between agents became one-way.
+    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
+    const message = log.next++
+    log.messages.push({
+      id: message,
+      from: worker,
+      to: id,
+      text: 'Review this?',
+      at: 1,
+      reply: true,
+      state: 'delivered',
+    })
+    return message
+  }, context)
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect((await f.service.get(id, context))?.landedOpen).toMatchObject({ submission })
+  const branchRuns = async () => {
+    const branch = (await f.opened.harness.conversation(id, context))!
+    await (await branch.submit({ type: 'input', content: 'Report back.' }, context)).wait(context)
+    await routed(f, id)
+  }
+  await branchRuns()
+  expect(await concludedIds(f)).not.toContain(id)
+  await f.opened.harness.commit(async (tx) => {
+    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
+    log.messages.find((m) => m.id === open)!.state = 'answered'
+  }, context)
+  await branchRuns()
+  expect(await concludedIds(f)).toContain(id)
+})
 it.concurrent('leaves a branch open when a newer submission was queued before the busy landing reported', async () => {
   const { f, id } = await concluding()
   await f.opened.harness.commit(async (tx) => {

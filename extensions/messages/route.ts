@@ -84,8 +84,8 @@ async function answersOnlyQuietUserChat(
 
 export const working = (tx: Tx, id: ConversationId) => busy(tx, id, true)
 
-async function busy(tx: Tx, id: ConversationId, backgroundGroups: boolean): Promise<boolean> {
-  if (await hasRunQueuedInputOrWakeTask(tx, id, backgroundGroups)) return true
+async function busy(tx: Tx, id: ConversationId, landing: boolean): Promise<boolean> {
+  if (await hasRunQueuedInputOrWakeTask(tx, id, landing)) return true
   const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
   if (
     log.messages.some(
@@ -94,20 +94,20 @@ async function busy(tx: Tx, id: ConversationId, backgroundGroups: boolean): Prom
     )
   )
     return true
-  return hasBusyDescendant(tx, id, backgroundGroups)
+  return hasBusyDescendant(tx, id, landing)
 }
-async function hasBusyDescendant(
-  tx: Tx,
-  id: ConversationId,
-  backgroundGroups: boolean,
-): Promise<boolean> {
+async function hasBusyDescendant(tx: Tx, id: ConversationId, landing: boolean): Promise<boolean> {
   const { messages } = await tx.doc(Messages, ROOT_CONVERSATION_ID)
   for (const child of Object.values((await tx.doc(Subagents, id)).agents))
     if (
-      (await hasRunQueuedInputOrWakeTask(tx, child.conversationId, backgroundGroups)) ||
+      (await hasRunQueuedInputOrWakeTask(tx, child.conversationId, landing)) ||
       (await scanNonterminalTasks(tx, 'board.route', child.conversationId)).length ||
-      messages.some((m) => m.from === child.conversationId && m.report && m.state === 'sent') ||
-      (await hasBusyDescendant(tx, child.conversationId, backgroundGroups))
+      messages.some(
+        (m) =>
+          m.from === child.conversationId &&
+          ((m.report && m.state === 'sent') || (landing && isOpen(m))),
+      ) ||
+      (await hasBusyDescendant(tx, child.conversationId, landing))
     )
       return true
   return false
