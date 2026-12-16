@@ -309,6 +309,10 @@ export const definePoint = <Input, Value>(point: string): Point<Input, Value> =>
  * Undefined, as none, while nothing provides it.
  */
 export const ParkedRuns = definePoint<null, ReadonlySet<ConversationId>>('ultimate.parked')
+/** A status line for a run waiting for an external condition instead of working. */
+export const RunWaitLabel = definePoint<ConversationId | undefined, string | undefined>(
+  'ultimate.runWaitLabel',
+)
 /**
  * When a run's task first ran, in epoch ms, by its task ID (the `tasks` extension provides it), for the working
  * indicator's clock. Undefined while unknown or while nothing provides it.

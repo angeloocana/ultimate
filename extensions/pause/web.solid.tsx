@@ -1,4 +1,5 @@
-import { createMemo } from 'solid-js'
+import { createMemo, type Accessor } from 'solid-js'
+import type { ConversationId } from '@earendil-works/pi-durable'
 import {
   ROOT,
   api,
@@ -7,12 +8,13 @@ import {
   getState,
   ParkedRuns,
   provide,
+  RunWaitLabel,
   useDocOf,
   useTasks,
 } from '@/sdk/solid'
 import { AutoPlayedNote, Cooldown, Held, Limit, Note } from './entries.solid.tsx'
-import { parkedConversations } from './parked.web.ts'
-import { PauseAction, PauseDoc, PlayAction } from './refs.ts'
+import { cooldownWaiters, parkedConversations } from './parked.web.ts'
+import { CooldownDoc, PauseAction, PauseDoc, PlayAction } from './refs.ts'
 import { Hint, Item, Play } from './status.solid.tsx'
 
 const paused = () => getState().docsOf[ROOT]?.[PauseDoc.kind]?.paused === true
@@ -23,8 +25,22 @@ function parked() {
   return createMemo(() => parkedConversations(graph(), pause()?.paused === true))
 }
 
+function waiting(id: Accessor<ConversationId | undefined>) {
+  const graph = useTasks()
+  const cooldowns = useDocOf(() => ROOT, CooldownDoc)
+  return createMemo(() => {
+    const current = id()
+    const scopes = cooldowns()?.cooldowns
+    if (current === undefined || !scopes) return undefined
+    for (const [scope, conversations] of cooldownWaiters(graph())) {
+      if (scopes[scope] && conversations.has(current)) return 'waiting on rate limit'
+    }
+    return undefined
+  })
+}
+
 export default defineWebExtension({
-  provides: [provide(ParkedRuns, parked)],
+  provides: [provide(ParkedRuns, parked), provide(RunWaitLabel, waiting)],
   slots: {
     'statusline.right': [
       { component: Item, order: -3, phone: true },

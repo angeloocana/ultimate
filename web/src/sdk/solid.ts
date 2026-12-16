@@ -96,6 +96,7 @@ export {
   PromptRecorder,
   provisionsOf,
   RunStart,
+  RunWaitLabel,
   toolLine,
   toolRenderers,
   Transcript,

@@ -180,6 +180,7 @@ export {
   ParkedRuns,
   PromptRecorder,
   RunStart,
+  RunWaitLabel,
   TranscriptMark,
   TranscriptMarks,
 } from './types.ts'
