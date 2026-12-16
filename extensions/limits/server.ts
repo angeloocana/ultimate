@@ -97,9 +97,14 @@ const claudePlanLabel = (host: Host) => {
 
 export default function limits(host: Host) {
   host.implement(LimitsApi, {
-    async reading(provider) {
-      const state = await host.harness().snapshot(State, ROOT_CONVERSATION_ID, context)
+    async reading(provider, tx) {
+      const state = tx
+        ? await tx.doc(State, ROOT_CONVERSATION_ID)
+        : await host.harness().snapshot(State, ROOT_CONVERSATION_ID, context)
       return state && Object.hasOwn(state.readings, provider) ? state.readings[provider] : undefined
+    },
+    fromResponse(message, now) {
+      return message.provider === CLAUDE ? claudeReading(message, now) : undefined
     },
   })
   const commit = <T>(work: (doc: LimitsState) => T) =>

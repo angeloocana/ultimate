@@ -1,34 +1,15 @@
-Pause the whole Ultimate host and continue it with Play. This is a soft pause: running work (a bash call, a model response) finishes on its own, nothing new starts after it, and messages you send meanwhile queue until Play. Nothing is killed and no stream is aborted.
+Pause new work on this Ultimate, or let a rate-limited model wait while everything else keeps running.
 
-## How it works
+## Manual Pause and Play
 
-- **Pause** (`pause`, user-only) holds Pi Durable's task scheduler (`harness.hold()`, from the patch in `patches/@earendil-works__pi-durable@1.9.0.patch`). A running task invocation finishes its current phase and parks as `pending`; no task is reserved until Play. Abort handlers still run, so Stop works while paused. `harness.inspect()` reports `scheduling: 'paused'`.
-- The pause is stored in the root's `pause.state` document (`{ paused, since, runs, limit }`) and survives a restart: the `onOpen` callback holds the scheduler again before the server resumes scheduling.
-- **Play** (`play`, user-only) leaves one note on each conversation that was mid-turn when paused and still has its run: a `pause.note` write ("Paused for 2h 14m; the run continued after Play."), placed at the run's next step. Its request ID is the pause's start, so a retried Play leaves no second note. Idle conversations get none. Then the scheduler is released.
-- `state` returns `{ paused, since, limit, running }`: the foreground tasks still running, each with its conversation, what it runs (`model response` or the tool's name) and when it started. Background waiters (subagent reporters, automation schedulers, Messages deliveries) never count.
+Pause holds Pi Durable’s scheduler. A running tool call or model response finishes its current phase, nothing new starts, and inputs queue. Stop still works. Play releases only the manual hold; it does not force a rate-limited model to send. Manual Pause survives restart and never plays by itself. Each surviving run gets one note when Play ends the pause.
 
 ## Rate limits
 
-A model answer that is a rate limit Pi retries (HTTP 429, "rate limit", "too many requests": `lib/rate-limit.ts`) pauses the host by itself, the first time, whichever provider sent it. Quota, usage-limit and billing errors are on Pi's no-retry list: they end the run at once, so they fail as usual instead, with nothing for Play to continue. When Pi can retry, the host waits for Play:
+A retryable 429 starts a cooldown in the same commit that records the response. Only sends on that provider wait. A fresh subscription reading can narrow the cooldown to a model family. Where an applicable window reports a limit or at least 99% used, work retries one minute after its reset. Otherwise the delay starts at 30 minutes and doubles up to four hours (or the configured base, if longer). **Retry automatically** and the base delay are in the Pause popover. Auth, billing and hard quota errors keep their existing handling.
 
-- The extension watches commits for assistant error entries. On the first rate-limited one it holds the scheduler at once, inside that commit's publication, before Pi's own retry backoff (2 s) can fire, then records the pause with `limit` (`{ provider, model, error, at, conversationId }`), also into a pause the user started. If that commit fails, it releases the hold only when no pause was already recorded, so work is never held without Play showing.
-- Pi has already scheduled that generation's retry, so the run is not failed: it sleeps in its `retry` phase, held. Every other run parks at its next step; requests already in flight that get their own 429 park the same way and add no second pause.
-- @ultimate gets one `pause.limit` card: the provider, the upstream message, where it first hit, and Play while this pause holds. It is a write of only kind and data, which Pi appends at once even while @ultimate's own run is held, and it starts no run; reopening a paused host writes it if a crash lost it. The models learn of the limit from the Play note on each held run: "Paused for 12m (claude-code rate limited claude-opus-5-5); the run continued after Play."
-- When the limit hit a subagent whose parent is mid-turn, the parent gets one `pause.held` entry naming the child ("#468 hit anthropic’s rate limit · Ultimate paused until Play"): only kind and data, so it shows at once while the parent is held and wakes nobody. Its request ID is the child's run, so a Play that pauses again into the same limit adds none.
-- **Play by itself** (user-only `autoPlay {minutes}`, 1–1440, `null` off) prefers a fresh usage reading for that provider: if an applicable window is at 99% or explicitly limited and has a future reset, it schedules Play one minute after reset. Without that reading, it starts with the configured delay (30 minutes by default), then doubles it on consecutive 429s from the same provider, up to 240 minutes (or the configured delay if longer). A successful response from that provider resets its delay.
-- The deadline is stored in `pause.state`, shown on the active rate-limit card and re-armed on open. The timer runs outside the held scheduler. Turning auto-play off or pressing Pause cancels it. Manual Play still continues every held run; switching a model beforehand still takes effect. Either kind of Play spends one of Pi's retries (3 per generation). Auto-play leaves a `pause.autoplay` divider in @ultimate's transcript and the run notes say “played by itself”.
-- When the limit outlasts those retries, that run fails and the host does not pause again: Pi commits that answer with its generation ended, not sleeping in a retry, so holding would continue nothing and only delay the failure's report. The watchdog treats the failure as not temporary: it reports once to the parent (or @ultimate), with a hint to resume the conversation once the limit resets, and never re-prompts into the limit.
+The request sleeps inside its existing generation or compaction. Its input, completed tools, and native retry budget stay with it. The deadline survives restart. One request checks capacity at a time; after a success, other waiting requests are let through gradually. The original run settles its input and delivery normally. A parent waiting on a child can still be steered or stopped; unrelated work is not held. Stop cancels a sleeping request, and deliberately selecting a different model wakes it to check the new model. No provider or model is selected automatically.
 
-## Timers outside the scheduler
+The amber card links to where the limit first hit. **Try again** wakes one waiting request in that scope, not the host or other scopes. Only affected composers show the wait. Optional keep-warm pings and automatic summaries skip a known cooling model. Manual Pause still holds background tasks and outside timers can check `PauseApi.paused()`.
 
-Automation fires are scheduler tasks, so the hold stops them. Timers that start work outside the scheduler `want` `PauseApi` (`api.ts`) and skip while `paused()`:
-
-- the updater's background fetch (`update`);
-- cloud backups (`cloud`): **Back up now** refuses with "Ultimate is paused; press Play first".
-
-## UI
-
-- Status line: a quiet `⏸ Pause`; while work still runs `⏳ Pausing… 3 tasks running` (amber), its popover listing each task with its conversation, what it runs and its age; then `⏸ Paused · safe` with `▶ Play` next to it. A rate limit shows `⏸ Rate limited · claude-code · claude-opus-5-5 · #468`, the provider, model and conversation it first hit, so whoever sees it knows who paused everything and why; its popover adds a link to that conversation and the upstream message.
-- Under the composer while paused: `Paused — your message runs on Play`.
-- ⌘K: **Pause** and **Play**.
-- The Play note shows as one amber divider in the transcript.
+On first open after upgrading, an old automatic rate-limit pause becomes a scoped cooldown. If the user also pressed Pause, the manual hold remains.

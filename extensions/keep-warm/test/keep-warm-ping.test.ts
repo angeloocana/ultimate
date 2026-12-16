@@ -48,7 +48,7 @@ async function fixture() {
   const lifecycle = openers()
   const services = apis()
   services.provided.set('conversations', { accountResponse: async () => {} })
-  services.provided.set('pause', { paused: () => paused })
+  services.provided.set('pause', { paused: () => paused, cooling: async () => false })
   const host = createTestExtensionHost({
     ...services,
     ...events,

@@ -159,8 +159,12 @@ async function send(
       },
     }
   try {
-    if (!open(host.want(PauseApi)?.paused(), next.lastRequest, runtime.now()))
+    const pause = host.want(PauseApi)
+    const now = runtime.now()
+    if (!open(pause?.paused(), next.lastRequest, now))
       return { last: { ...attempt, error: 'skipped: paused or expired' } }
+    if (await pause?.cooling({ provider: next.provider, modelId: next.model }, now))
+      return { last: { ...attempt, error: 'skipped: model rate limited' } }
     const thinking = found.agent.thinkingLevel
     const answer = await host.modelRuntime
       .streamSimple(

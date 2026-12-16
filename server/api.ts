@@ -13,8 +13,10 @@ import type {
   SubmissionId,
   TaskGraph,
 } from '@earendil-works/pi-durable'
+import { AgentDoc, configure as configureAgent } from '@earendil-works/pi-durable'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { onCommit } from '../lib/commits.ts'
+import { modelRequestPolicy } from '../lib/model-requests.ts'
 import { sliceWhole } from '../lib/format.shared.ts'
 import { errorMessage, inProcess } from '../lib/errors.shared.ts'
 import type {
@@ -1012,7 +1014,19 @@ export async function createApi(
                     )
                 }
               }
-              await conversation.configure(configure, context)
+              const policy = modelRequestPolicy(host.registry.snapshot())
+              if (!configure.model || !policy?.wakeOnModelChange)
+                await conversation.configure(configure, context)
+              else
+                await harness.commit(async (tx) => {
+                  const previous = (await tx.doc(AgentDoc, conversation.id)).model
+                  await configureAgent(tx, conversation.id, configure)
+                  if (
+                    previous?.provider !== configure.model?.provider ||
+                    previous?.modelId !== configure.model?.modelId
+                  )
+                    await policy.wakeOnModelChange?.(tx, conversation.id)
+                }, context)
               json(200, { ok: true })
               break
             }
