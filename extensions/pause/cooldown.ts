@@ -212,11 +212,21 @@ async function wake(tx: Tx, waiting: LiveWaiter[]) {
   )
 }
 
-function readyToDrain(scopes: Scopes, waiter: Waiter, now: number) {
-  return !waiter.scopes.some((scope) => {
-    const limit = scopes[scope]
-    return limit && !limit.drain && (limit.retryAt === undefined || limit.retryAt > now)
-  })
+async function hasReadyWaiter(tx: Tx, scopes: Scopes, waiting: Waiter[], now: number) {
+  nextWaiter: for (const waiter of waiting) {
+    for (const scope of waiter.scopes) {
+      const limit = scopes[scope]
+      if (!limit || limit.drain) continue
+      if (
+        limit.retryAt === undefined ||
+        limit.retryAt > now ||
+        (await probeIsLive(tx, limit, now, waiter.task))
+      )
+        continue nextWaiter
+    }
+    return true
+  }
+  return false
 }
 
 type Block = { limit: Cooldown; until: number | undefined }
@@ -252,7 +262,7 @@ async function admit(tx: Tx, request: ModelRequest): Promise<GateSleep | undefin
     const drain = limit.drain!
     const pending = waiting.filter((waiter) => waiter.scopes.includes(limit.scope))
     if (!pending.length) delete scopes[limit.scope]
-    else if (pending.some((waiter) => readyToDrain(scopes, waiter, now))) {
+    else if (await hasReadyWaiter(tx, scopes, pending, now)) {
       blocked = longestBlock(blocked, limit, now, drain.next)
       if (pending.some(({ task }) => task !== request.taskId)) advance.push(drain)
       else finished.push(limit.scope)
@@ -415,7 +425,7 @@ export async function modelCooling(tx: Tx, model: ModelRef, now: number) {
   for (const limit of matching) {
     const pending = waiting.filter((waiter) => waiter.scopes.includes(limit.scope))
     if (!pending.length) delete scopes[limit.scope]
-    else if (pending.some((waiter) => readyToDrain(scopes, waiter, now))) cooling = true
+    else if (await hasReadyWaiter(tx, scopes, pending, now)) cooling = true
   }
   return cooling
 }

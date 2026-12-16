@@ -570,45 +570,73 @@ function limitedWindows(windows: Record<string, number>) {
   } as unknown as AssistantMessage
 }
 
-it('lets Sonnet run at the account reset while an independent Opus limit still holds', async () => {
+it('lets Sonnet run after the account reset, including during a live Opus probe', async () => {
   const f = fixture('claude-code')
   const h = await f.open()
   const a = await h.root(context)
+  const queued = await conversation(h, f.modelA)
   const sonnet = await conversation(h, f.modelSonnet)
   const short = t0 + 300_000
   const long = t0 + 86_400_000
+  const deadline = long + 60_000
+  const probing = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
   f.a.setResponses([
     limitedWindows({ five_hour: short, seven_day_opus: long }),
     fauxAssistantMessage('Sonnet resumes after the account reset'),
     fauxAssistantMessage('Sonnet still runs during the separate Opus wait'),
-    fauxAssistantMessage('Opus resumes after the family reset'),
+    async () => {
+      probing.resolve()
+      await release.promise
+      return fauxAssistantMessage('Opus probe passed')
+    },
+    fauxAssistantMessage('Sonnet runs while Opus probes'),
+    fauxAssistantMessage('Remaining Opus request resumes'),
   ])
   const opusRun = await run(a, 'Opus')
   await until(async () => (await scopes(h)).length === 2)
   f.advance(t0 + 1)
   await until(() => parked(h, a.id))
+  const queuedRun = await run(queued, 'Second Opus')
   const sonnetRun = await run(sonnet, 'Sonnet')
-  await until(() => parked(h, sonnet.id))
+  await until(async () => (await parked(h, queued.id)) && (await parked(h, sonnet.id)))
   expect(
     (await scopes(h))
       .map(({ window, retryAt }) => [window, retryAt])
       .toSorted((left, right) => String(left[0]).localeCompare(String(right[0]))),
   ).toEqual([
     ['five_hour', short + 60_000],
-    ['seven_day_opus', long + 60_000],
+    ['seven_day_opus', deadline],
   ])
   f.advance(short + 60_000)
   expect((await sonnetRun.wait(context)).status).toBe('done')
   expect((await opusRun.status(context)).status).toBe('placed')
-  expect(await cooldownSleep(h, a.id)).toMatchObject({ until: long + 60_000 })
+  expect(await cooldownSleep(h, a.id)).toMatchObject({ until: deadline })
   expect((await scopes(h)).find(({ scope }) => scope === 'provider:claude-code')?.recovering).toBe(
     true,
   )
   expect(await f.service.cooling(f.modelSonnet, short + 60_000)).toBe(false)
   expect((await (await run(sonnet, 'Sonnet again')).wait(context)).status).toBe('done')
   expect(f.a.state.callCount).toBe(3)
-  f.advance(long + 60_000)
-  expect((await opusRun.wait(context)).status).toBe('done')
+  try {
+    f.advance(deadline)
+    await probing.promise
+    await until(async () => {
+      const sleeps = await Promise.all([cooldownSleep(h, a.id), cooldownSleep(h, queued.id)])
+      return sleeps.some((sleep) => sleep?.status === 'sleeping' && (sleep.until ?? 0) > deadline)
+    })
+    expect(await f.service.cooling(f.modelSonnet, deadline)).toBe(false)
+    const healthy = await run(sonnet, 'Sonnet during the Opus probe')
+    await until(() => f.a.state.callCount === 5)
+    expect((await healthy.wait(context)).status).toBe('done')
+  } finally {
+    release.resolve()
+  }
+  const opusResults = [opusRun.wait(context), queuedRun.wait(context)]
+  expect((await Promise.race(opusResults)).status).toBe('done')
+  f.advance(deadline + 1_000)
+  expect((await Promise.all(opusResults)).map(({ status }) => status)).toEqual(['done', 'done'])
+  expect(f.a.state.callCount).toBe(6)
   expect(await scopes(h)).toEqual([])
 })
 
