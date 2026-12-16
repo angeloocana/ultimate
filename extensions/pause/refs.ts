@@ -50,14 +50,8 @@ export type RunningTask = {
 export type PauseState = {
   paused: boolean
   since?: number
-  /** The rate limit that paused Ultimate, if one did. */
-  limit?: RateLimit
   /** Base delay in minutes when no reset is known (30 by default); unset is off. */
   autoPlay?: number
-  /** When this pause plays by itself (ms): a rate-limit pause the user did not also pause, with the setting on. */
-  autoPlayAt?: number
-  /** Limits window whose reset determines autoPlayAt, when known. */
-  autoPlayWindow?: string
   /** Foreground tasks still running: while paused, the pause is safe once this is empty. */
   running: RunningTask[]
 }
@@ -72,6 +66,7 @@ export type ModelCooldown = CooldownNotice & {
   retryAt?: number
   window?: string
   probeUntil?: number
+  recovering?: true
 }
 export type CooldownState = { cooldowns: Record<string, ModelCooldown> }
 /** Per-project model cooldowns, on conversation 1. */

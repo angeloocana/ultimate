@@ -162,6 +162,21 @@ async function ask(server: Server, id: ConversationId, text: string) {
   await (await conversation.submit({ type: 'input', content: text }, context)).wait(context)
 }
 
+it('installs Pause and publishes a scoped cooldown after a provider error', async () => {
+  const { server, subagents } = await fixture()
+  const id = await subagents.standing('ultimate', context)
+  const ultimate = (await server.harness.conversation(id, context))!
+  expect(server.extensions.doc('pause.cooldowns')).toBeDefined()
+  server.host.faux!.setResponses([
+    fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'HTTP 429: rate limit' }),
+  ])
+  await ultimate.submit({ type: 'input', content: 'demo request' }, context)
+  await until(async () =>
+    (await entries(server, id)).some((entry) => entry.kind === 'pause.cooldown'),
+  )
+  expect((await server.harness.inspect(context)).scheduling).toBe('running')
+})
+
 it('ships a resident Ultimate definition with valid tools; standing addresses create recipients and name both sides', async () => {
   const f = await fixture()
   const definition = parseDefinition(

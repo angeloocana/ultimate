@@ -28,7 +28,6 @@ import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { hold, release } from '../../lib/harness-hold.ts'
 import {
   Cooldowns,
-  ParentWaitNoted,
   migrateCooldown,
   modelCooling,
   modelCooldowns,
@@ -47,7 +46,7 @@ const State = defineDoc<PauseDocState>({
   fork: 'initial',
   initial: () => ({ paused: false }),
 })
-export const docs = [State, Cooldowns, ParentWaitNoted] as const
+export const docs = [State, Cooldowns] as const
 
 type Host = Pick<
   ExtensionHost,

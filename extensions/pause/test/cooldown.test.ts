@@ -28,7 +28,7 @@ import limitsExtension from '../../limits/server.ts'
 import { PauseApi } from '../api.ts'
 import { Cooldowns, wakeModelChange } from '../cooldown.ts'
 import { cooldownSignal } from '../cooldown.shared.ts'
-import pauseExtension, { actions, docs } from '../server.ts'
+import pauseExtension, { actions } from '../server.ts'
 
 const t0 = 1_800_000_000_000
 const baseDelay = 30 * 60_000
@@ -61,7 +61,7 @@ const work = defineTask<{ result: string; at?: number }, { phase: 'run' }, strin
     runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx),
 })
 
-function fixture(aProvider = 'fixture-a') {
+function fixture(aProvider = 'fixture-a', maxRetries = 3) {
   const a = fauxProvider({
     provider: aProvider,
     api: 'fixture-a-api',
@@ -141,7 +141,7 @@ function fixture(aProvider = 'fixture-a') {
           registry,
           now: () => now,
           setTimer: () => () => {},
-          settings: { retry: { baseDelayMs: 1 } },
+          settings: { retry: { baseDelayMs: 1, maxRetries } },
         },
         context,
       )
@@ -240,11 +240,14 @@ it('one provider waits while the other, its tool, and independent scheduler work
   expect(f.a.state.callCount).toBe(2)
 })
 
-it('coalesces simultaneous 429s and admits only one recovery request before releasing the next', async () => {
+it('coalesces simultaneous 429s and spaces recovery even after a long manual Pause', async () => {
   const f = fixture()
   const h = await f.open()
-  const a = await h.root(context)
-  const other = await conversation(h, f.modelSonnet)
+  const targets = [
+    await h.root(context),
+    await conversation(h, f.modelSonnet),
+    await conversation(h, f.modelA),
+  ]
   const open = Promise.withResolvers<void>()
   const probing = Promise.withResolvers<void>()
   const reply = Promise.withResolvers<void>()
@@ -255,38 +258,50 @@ it('coalesces simultaneous 429s and admits only one recovery request before rele
   f.a.setResponses([
     concurrent,
     concurrent,
+    concurrent,
     async () => {
       probing.resolve()
       await reply.promise
       return fauxAssistantMessage('probe passed')
     },
     fauxAssistantMessage('second resumed'),
+    fauxAssistantMessage('third resumed'),
   ])
-  const one = await run(a, 'A one')
-  const two = await run(other, 'A two')
-  await until(() => f.a.state.callCount === 2)
+  const submissions = await Promise.all(targets.map((target, index) => run(target, `A ${index}`)))
+  await until(() => f.a.state.callCount === 3)
   open.resolve()
   await until(async () => {
     const tasks = (await h.inspect(context)).tasks.filter(
       ({ record }) => record.kind === 'pi.generation',
     )
-    return tasks.length === 2 && tasks.every(({ state }) => state.kind === 'sleeping')
+    return tasks.length === 3 && tasks.every(({ state }) => state.kind === 'sleeping')
   })
-  const [scope] = await scopes(h)
-  expect(scope.retryAt).toBe(t0 + baseDelay)
+  expect((await scopes(h))[0].retryAt).toBe(t0 + baseDelay)
   f.advance(t0 + 1)
-  await until(async () => (await parked(h, a.id)) && (await parked(h, other.id)))
+  await until(async () =>
+    (await Promise.all(targets.map(({ id }) => parked(h, id)))).every(Boolean),
+  )
   f.advance(t0 + baseDelay)
   await probing.promise
-  await until(async () => (await parked(h, a.id)) || (await parked(h, other.id)))
-  expect(f.a.state.callCount).toBe(3)
-  reply.resolve()
-  expect((await Promise.race([one.wait(context), two.wait(context)])).status).toBe('done')
-  expect(f.a.state.callCount).toBe(3)
-  f.advance(t0 + baseDelay + 1_000)
-  expect((await one.wait(context)).status).toBe('done')
-  expect((await two.wait(context)).status).toBe('done')
   expect(f.a.state.callCount).toBe(4)
+  reply.resolve()
+  expect((await Promise.race(submissions.map((request) => request.wait(context)))).status).toBe(
+    'done',
+  )
+  await f.action('pause')
+  const resumedAt = t0 + baseDelay + 86_400_000
+  f.advance(resumedAt)
+  await f.action('play')
+  await until(() => f.a.state.callCount >= 5)
+  await until(() => !h.wake().active)
+  expect(f.a.state.callCount).toBe(5)
+  f.advance(resumedAt + 1_000)
+  expect(
+    (await Promise.all(submissions.map((request) => request.wait(context)))).map(
+      (entry) => entry.status,
+    ),
+  ).toEqual(['done', 'done', 'done'])
+  expect(f.a.state.callCount).toBe(6)
 })
 
 it('reopens the same scoped wait, wakes only a deliberate switch and never sends after Stop', async () => {
@@ -333,31 +348,131 @@ it('reopens the same scoped wait, wakes only a deliberate switch and never sends
   expect(f.a.state.callCount).toBe(1)
 })
 
-it('uses a fresh model-only reset and leaves another model on that provider runnable', async () => {
+function limitedWindows(windows: Record<string, number>) {
+  return {
+    ...limited(),
+    diagnostics: [
+      {
+        type: 'claude-code.rate-limit',
+        details: {
+          unifiedWindows: Object.fromEntries(
+            Object.entries(windows).map(([name, reset]) => [
+              name,
+              {
+                status: 'rejected',
+                utilization: 1,
+                resetsAt: reset / 1_000,
+              },
+            ]),
+          ),
+        },
+      },
+    ],
+  } as unknown as AssistantMessage
+}
+
+it('lets Sonnet run at the account reset while an independent Opus limit still holds', async () => {
   const f = fixture('claude-code')
   const h = await f.open()
   const a = await h.root(context)
   const sonnet = await conversation(h, f.modelSonnet)
-  const reading = {
-    type: 'claude-code.rate-limit',
-    details: {
-      unifiedWindows: {
-        seven_day_opus: { status: 'rejected', utilization: 1, resetsAt: (t0 + 86_400_000) / 1_000 },
-        seven_day: { status: 'allowed', utilization: 0.4, resetsAt: (t0 + 86_400_000) / 1_000 },
-      },
-    },
-  }
+  const short = t0 + 300_000
+  const long = t0 + 86_400_000
   f.a.setResponses([
-    { ...limited(), diagnostics: [reading] } as unknown as AssistantMessage,
-    fauxAssistantMessage('Sonnet still runs'),
+    limitedWindows({ five_hour: short, seven_day_opus: long }),
+    fauxAssistantMessage('Sonnet resumes after the account reset'),
   ])
-  await run(a, 'Opus')
-  await until(async () => (await scopes(h)).length === 1)
+  const opusRun = await run(a, 'Opus')
+  await until(async () => (await scopes(h)).length === 2)
   f.advance(t0 + 1)
   await until(() => parked(h, a.id))
-  const second = await run(sonnet, 'Sonnet')
-  expect((await second.wait(context)).status).toBe('done')
-  expect((await scopes(h))[0]).toMatchObject({ retryAt: t0 + 86_460_000, window: 'seven_day_opus' })
+  const sonnetRun = await run(sonnet, 'Sonnet')
+  await until(() => parked(h, sonnet.id))
+  expect(
+    (await scopes(h))
+      .map(({ window, retryAt }) => [window, retryAt])
+      .toSorted((left, right) => String(left[0]).localeCompare(String(right[0]))),
+  ).toEqual([
+    ['five_hour', short + 60_000],
+    ['seven_day_opus', long + 60_000],
+  ])
+  f.advance(short + 60_000)
+  expect((await sonnetRun.wait(context)).status).toBe('done')
+  expect((await opusRun.status(context)).status).toBe('placed')
+  await until(() => parked(h, a.id))
+  expect(f.a.state.callCount).toBe(2)
+})
+
+it('accounts a successful family probe even if another model reports a new provider-wide limit', async () => {
+  const f = fixture('claude-code')
+  const h = await f.open()
+  const opus = await h.root(context)
+  const queued = await conversation(h, f.modelA)
+  const sonnet = await conversation(h, f.modelSonnet)
+  await f.action('autoPlay', { minutes: null })
+  const probing = Promise.withResolvers<void>()
+  const reply = Promise.withResolvers<void>()
+  f.a.setResponses([
+    limitedWindows({ seven_day_opus: t0 + 86_400_000 }),
+    async () => {
+      probing.resolve()
+      await reply.promise
+      return fauxAssistantMessage('Opus probe passed')
+    },
+    limited(),
+  ])
+  const first = await run(opus, 'Opus first')
+  await until(async () => (await scopes(h)).length === 1)
+  const { scope, episode } = (await scopes(h))[0]
+  f.advance(t0 + 1)
+  await until(() => parked(h, opus.id))
+  const waiting = await run(queued, 'Opus still queued')
+  await until(() => parked(h, queued.id))
+  vi.spyOn(Date, 'now').mockReturnValue(t0 + 1)
+  await f.action('retryLimit', { scope, episode })
+  await probing.promise
+  await run(sonnet, 'Sonnet hits an account limit')
+  await until(async () => (await scopes(h)).length === 2)
+  reply.resolve()
+  expect((await first.wait(context)).status).toBe('done')
+  const family = (await scopes(h)).find((candidate) => candidate.scope === scope)
+  expect(family?.probeUntil).toBeUndefined()
+  expect(family === undefined || family.recovering).toBe(true)
+  expect((await waiting.status(context)).status).toBe('placed')
+})
+
+it('reschedules other sleepers when a failed manual probe replaces a far-away deadline', async () => {
+  const f = fixture('claude-code', 1)
+  const h = await f.open()
+  const a = await h.root(context)
+  const second = await conversation(h, f.modelA)
+  f.a.setResponses([
+    limitedWindows({ seven_day: t0 + 86_400_000 }),
+    limited(),
+    fauxAssistantMessage('other sleeper woke at the new deadline'),
+  ])
+  const tested = await run(a, 'first to probe')
+  await until(async () => (await scopes(h)).length === 1)
+  const { scope, episode } = (await scopes(h))[0]
+  f.advance(t0 + 1)
+  await until(() => parked(h, a.id))
+  const waiting = await run(second, 'another waiter')
+  await until(() => parked(h, second.id))
+  vi.spyOn(Date, 'now').mockReturnValue(t0 + 1)
+  await f.action('retryLimit', { scope, episode })
+  expect(await tested.wait(context)).toMatchObject({ status: 'unanswered', reason: 'model_error' })
+  const deadline = t0 + 1 + baseDelay * 2
+  expect((await scopes(h))[0].retryAt).toBe(deadline)
+  await until(async () =>
+    (await h.inspect(context)).tasks.some(
+      ({ record }) =>
+        record.conversationId === second.id &&
+        record.state.status === 'sleeping' &&
+        record.state.until === deadline,
+    ),
+  )
+  f.advance(deadline)
+  expect((await waiting.wait(context)).status).toBe('done')
 })
 
 it('uses the scoped retry when auto retry is off without waking unrelated waits during manual Pause', async () => {
@@ -381,32 +496,3 @@ it('uses the scoped retry when auto retry is off without waking unrelated waits 
   expect((await first.wait(context)).status).toBe('done')
   expect(f.a.state.callCount).toBe(2)
 })
-
-it.each([false, true])(
-  'migrates an old hold without losing explicit manual Pause (%s)',
-  async (manual) => {
-    const [legacy] = docs
-    const f = fixture()
-    const h = await f.open(new MemoryStorage(), (state) =>
-      state.commit(async (tx) => {
-        Object.assign(await tx.doc(legacy, ROOT), {
-          paused: true,
-          manual,
-          since: t0,
-          limit: {
-            provider: f.modelA.provider,
-            model: f.modelA.modelId,
-            error: limit,
-            at: t0,
-            conversationId: ROOT,
-          },
-          nextPlay: { at: t0 + baseDelay },
-        })
-      }, context),
-    )
-    expect(f.service.paused()).toBe(manual)
-    expect((await h.inspect(context)).scheduling).toBe(manual ? 'paused' : 'running')
-    expect((await scopes(h))[0].retryAt).toBe(t0 + baseDelay)
-    expect((await h.snapshot(legacy, ROOT, context))?.limit).toBeUndefined()
-  },
-)

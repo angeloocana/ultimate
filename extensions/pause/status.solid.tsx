@@ -292,9 +292,14 @@ export function Hint() {
         </span>
       </Match>
       <Match when={waiting()}>
-        <span class="flex min-w-0 items-center gap-1.5 text-warning" data-pause-cooldown-hint>
+        <span
+          class="flex shrink-0 items-center gap-1.5 text-warning"
+          data-pause-cooldown-hint
+          title="Waiting on rate limit"
+        >
           <Hourglass aria-hidden="true" class="size-3 shrink-0" />
-          <span class="truncate">Waiting on rate limit</span>
+          <span class="md:hidden">Rate limit</span>
+          <span class="hidden md:inline">Waiting on rate limit</span>
         </span>
       </Match>
     </Switch>

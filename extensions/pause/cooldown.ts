@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { defineDoc, defineSignal, ROOT_CONVERSATION_ID as ROOT } from '@earendil-works/pi-durable'
+import {
+  AgentDoc,
+  defineDoc,
+  defineSignal,
+  ROOT_CONVERSATION_ID as ROOT,
+} from '@earendil-works/pi-durable'
 import type {
   ConversationId,
   Cursor,
@@ -20,10 +25,9 @@ import { Standing } from '../subagents/api.ts'
 import { autoPlayMinutes, defaultAutoPlayMinutes } from './autoplay.shared.ts'
 import { cooldownScope, cooldownSignal } from './cooldown.shared.ts'
 import { CooldownDoc } from './refs.ts'
-import type { ModelCooldown, PauseDocState, RateLimit } from './refs.ts'
+import type { CooldownNotice, ModelCooldown, PauseDocState, RateLimit } from './refs.ts'
 
 const probeLeaseMs = 120_000
-const drainWindowMs = 20_000
 const slotMs = 1_000
 const maxBackoffMinutes = 240
 
@@ -31,11 +35,13 @@ type Cooldown = ModelCooldown & {
   step: number
   failedAt: number
   until: number
-  probe?: { task: TaskId; until: number; requested?: true }
-  drain?: { until: number; next: number }
+  probe?: { task: TaskId; requested?: true }
+  drain?: { next: number; pending: TaskId[] }
 }
 
-export const Cooldowns = defineDoc<{ cooldowns: Record<string, Cooldown> }>({
+type Scopes = Record<string, Cooldown>
+
+export const Cooldowns = defineDoc<{ cooldowns: Scopes }>({
   kind: CooldownDoc.kind,
   checkpointWhen: checkpointEvery(100),
   version: 1,
@@ -45,7 +51,7 @@ export const Cooldowns = defineDoc<{ cooldowns: Record<string, Cooldown> }>({
   initial: () => ({ cooldowns: {} }),
 })
 
-export const ParentWaitNoted = defineDoc<{ notified?: true }>({
+const ParentWaitNoted = defineDoc<{ notified?: true }>({
   kind: 'pause.parent-wait-noted',
   checkpointWhen: checkpointEvery(100),
   version: 1,
@@ -59,46 +65,35 @@ const claudeFamily = (modelId: string) =>
   /(?:^|-)(opus|sonnet|fable|haiku)(?:-|$)/.exec(modelId)?.[1]
 const familyScope = (provider: string, family: string) => `${providerScope(provider)}/${family}`
 
-function matching(scope: string, model: ModelRef) {
-  if (scope === providerScope(model.provider)) return true
+function applicable(scopes: Scopes, model: ModelRef) {
+  const wide = providerScope(model.provider)
   const family = model.provider === 'claude-code' ? claudeFamily(model.modelId) : undefined
-  return family !== undefined && scope === familyScope(model.provider, family)
-}
-
-function current(scopes: Record<string, Cooldown>, model: ModelRef) {
-  const wide = scopes[providerScope(model.provider)]
-  if (wide && !wide.drain) return wide
-  return (
-    Object.values(scopes).find((scope) => scope !== wide && matching(scope.scope, model)) ?? wide
+  return (family ? [wide, familyScope(model.provider, family)] : [wide]).flatMap((scope) =>
+    scopes[scope] ? [scopes[scope]] : [],
   )
 }
 
-function resetFor(reading: Reading | undefined, model: ModelRef, now: number) {
-  if (!reading || reading.at > now || now - reading.at > 5 * 60_000) return undefined
-  const applicable = reading.windows.flatMap((window) => {
-    const family =
-      model.provider === 'claude-code'
-        ? /^seven_day_(opus|sonnet|fable|haiku)$/.exec(window.name)?.[1]
-        : undefined
-    if (family && family !== claudeFamily(model.modelId)) return []
-    if (
-      window.resetsAt === undefined ||
-      window.resetsAt <= now ||
-      !(window.limited || window.used >= 99)
-    )
-      return []
-    return [{ at: window.resetsAt, name: window.name, family }]
-  })
-  const latest = applicable.toSorted((a, b) => b.at - a.at)[0]
-  if (!latest) return undefined
-  const family = applicable.every((window) => window.family === latest.family)
-    ? latest.family
-    : undefined
-  return {
-    scope: family ? familyScope(model.provider, family) : providerScope(model.provider),
-    window: latest.name,
-    until: latest.at + 60_000,
-  }
+function resetWindows(reading: Reading | undefined, model: ModelRef, now: number) {
+  const windows = new Map<string, { until: number; window: string }>()
+  if (reading && reading.at <= now && now - reading.at <= 5 * 60_000)
+    for (const window of reading.windows) {
+      const family =
+        model.provider === 'claude-code'
+          ? /^seven_day_(opus|sonnet|fable|haiku)$/.exec(window.name)?.[1]
+          : undefined
+      if (family && family !== claudeFamily(model.modelId)) continue
+      if (
+        window.resetsAt === undefined ||
+        window.resetsAt <= now ||
+        !(window.limited || window.used >= 99)
+      )
+        continue
+      const scope = family ? familyScope(model.provider, family) : providerScope(model.provider)
+      const until = window.resetsAt + 60_000
+      if (until > (windows.get(scope)?.until ?? 0))
+        windows.set(scope, { until, window: window.name })
+    }
+  return windows
 }
 
 function backoff(now: number, minutes: number, step: number) {
@@ -114,15 +109,7 @@ function cooldown(
   before?: Cooldown,
 ): Cooldown {
   return {
-    ...(before
-      ? {
-          provider: before.provider,
-          model: before.model,
-          error: before.error,
-          at: before.at,
-          conversationId: before.conversationId,
-        }
-      : limit),
+    ...(before ? notice(before) : limit),
     scope,
     episode: before?.episode ?? randomUUID(),
     step,
@@ -133,16 +120,24 @@ function cooldown(
   }
 }
 
-async function announce(tx: Tx, limit: Cooldown) {
-  const ultimate = (await tx.doc(Standing, ROOT)).ultimate ?? limit.conversationId
-  const { scope, episode, provider, model, error, at, conversationId } = limit
-  await tx.appendEntry(ultimate, {
-    kind: 'pause.cooldown',
-    data: { scope, episode, provider, model, error, at, conversationId },
-  })
+function notice({
+  scope,
+  episode,
+  provider,
+  model,
+  error,
+  at,
+  conversationId,
+}: CooldownNotice): CooldownNotice {
+  return { scope, episode, provider, model, error, at, conversationId }
 }
 
-async function park(tx: Tx, request: ModelRequest, scope: Cooldown, until?: number) {
+async function park(
+  tx: Tx,
+  request: ModelRequest,
+  scope: Cooldown,
+  until?: number,
+): Promise<GateSleep> {
   const noted = await tx.doc(ParentWaitNoted, request.taskId)
   if (!noted.notified) {
     const child = request.conversationId
@@ -160,6 +155,78 @@ async function park(tx: Tx, request: ModelRequest, scope: Cooldown, until?: numb
   }
 }
 
+async function probeIsLive(tx: Tx, limit: Cooldown, now: number, next?: TaskId) {
+  const probe = limit.probe
+  if (!probe) return false
+  if ((limit.probeUntil ?? 0) > now) return true
+  if (probe.requested || probe.task === next) return false
+  const task = await tx.task(probe.task)
+  return task?.state.status === 'running' && !task.abortRequested
+}
+
+function releaseProbe(limit: Cooldown) {
+  delete limit.probe
+  delete limit.probeUntil
+}
+
+function reserveProbe(limit: Cooldown, task: TaskId, now: number, requested?: true) {
+  limit.probeUntil = now + probeLeaseMs
+  limit.probe = { task, ...(requested ? { requested } : {}) }
+}
+
+function dropFromDrains(scopes: Scopes, request: ModelRequest, keep: Cooldown[]) {
+  for (const scope of Object.values(scopes)) {
+    const queue = scope.drain
+    if (!queue?.pending.includes(request.taskId) || keep.some((kept) => kept.scope === scope.scope))
+      continue
+    queue.pending = queue.pending.filter((id) => id !== request.taskId)
+  }
+}
+
+async function admit(tx: Tx, request: ModelRequest): Promise<GateSleep | undefined> {
+  const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
+  const matching = applicable(scopes, request.model)
+  const now = request.now
+  let blocked: { limit: Cooldown; until?: number } | undefined
+  for (const limit of matching) {
+    if (limit.drain) continue
+    const testing = await probeIsLive(tx, limit, now, request.taskId)
+    if (testing && limit.probe?.requested && limit.probe.task === request.taskId) continue
+    if (!testing) releaseProbe(limit)
+    const until = testing ? now + 5_000 + (request.taskId % 2_000) : limit.retryAt
+    if (
+      (until === undefined || now < until) &&
+      (!blocked || (blocked.until !== undefined && (until ?? Infinity) > blocked.until))
+    )
+      blocked = { limit, ...(until === undefined ? {} : { until }) }
+  }
+  if (blocked) {
+    dropFromDrains(scopes, request, [])
+    return park(tx, request, blocked.limit, blocked.until)
+  }
+
+  dropFromDrains(scopes, request, matching)
+  for (const limit of matching) {
+    if (!limit.drain) continue
+    if (limit.drain.pending.length && !limit.drain.pending.includes(request.taskId)) {
+      const records = await Promise.all(limit.drain.pending.map((id) => tx.task(id)))
+      limit.drain.pending = records.flatMap((task) =>
+        task && !task.abortRequested && task.state.status !== 'terminal' ? [task.id] : [],
+      )
+    }
+    if (limit.drain.next > now) return park(tx, request, limit, limit.drain.next)
+  }
+  for (const limit of matching) {
+    if (!limit.drain) reserveProbe(limit, request.taskId, now)
+    else if (!limit.drain.pending.length) delete scopes[limit.scope]
+    else {
+      limit.drain.pending = limit.drain.pending.filter((id) => id !== request.taskId)
+      limit.drain.next = now + slotMs
+    }
+  }
+  return undefined
+}
+
 export function modelCooldowns(
   host: Pick<ExtensionHost, 'want'>,
   pauseState: (tx: Tx) => Promise<PauseDocState>,
@@ -167,97 +234,110 @@ export function modelCooldowns(
   return {
     wakeOnModelChange: wakeModelChange,
     cooling: modelCooling,
-    async admit(tx, request): Promise<GateSleep | undefined> {
-      const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
-      let scope = current(scopes, request.model)
-      const now = request.now
-      while (scope?.drain && now >= scope.drain.until) {
-        delete scopes[scope.scope]
-        scope = current(scopes, request.model)
-      }
-      if (!scope) return undefined
-      if (scope.drain) {
-        if (now < scope.drain.next) return park(tx, request, scope, scope.drain.next)
-        scope.drain.next = now + slotMs
-        return undefined
-      }
-      const probe = scope.probe
-      if (probe && (await probeIsLive(tx, probe, now, request.taskId))) {
-        if (!(probe.requested && probe.task === request.taskId))
-          return park(tx, request, scope, now + 5_000 + (request.taskId % 2_000))
-      } else {
-        if (probe) {
-          delete scope.probeUntil
-          delete scope.probe
-        }
-        if (scope.retryAt === undefined || now < scope.retryAt)
-          return park(tx, request, scope, scope.retryAt)
-      }
-      scope.probeUntil = now + probeLeaseMs
-      scope.probe = { task: request.taskId, until: scope.probeUntil }
-      return undefined
-    },
+    admit,
     async respond(tx, request, message) {
       const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
-      const existing = current(scopes, request.model)
-      const probed = existing?.probe?.task === request.taskId && !existing.probe.requested
+      const tested = applicable(scopes, request.model).filter(
+        (limit) => limit.probe?.task === request.taskId && !limit.probe.requested,
+      )
       const now = request.now
       if (message.stopReason !== 'error' || !rateLimited(message.errorMessage ?? '')) {
-        if (!existing || !probed) return
-        delete existing.probe
-        delete existing.probeUntil
+        if (!tested.length) return
         if (['stop', 'toolUse', 'length'].includes(message.stopReason)) {
-          const waiting = await waits(tx, undefined, existing.scope)
-          existing.drain = {
-            until: now + Math.max(drainWindowMs, slotMs * (waiting.length + 1)),
-            next: now + slotMs,
+          const waiting = await waits(tx, { provider: request.model.provider })
+          const waitingModels = await Promise.all(
+            waiting.map(async (wait) => ({
+              ...wait,
+              model: (await tx.doc(AgentDoc, wait.conversationId)).model,
+            })),
+          )
+          for (const limit of tested) {
+            releaseProbe(limit)
+            const pending = waitingModels.flatMap(({ model, task }) =>
+              model && applicable(scopes, model).some((scope) => scope.scope === limit.scope)
+                ? [task]
+                : [],
+            )
+            if (!pending.length) delete scopes[limit.scope]
+            else {
+              limit.recovering = true
+              limit.drain = { pending, next: now + slotMs }
+              delete limit.retryAt
+              delete limit.window
+            }
           }
-          existing.retryAt = now
-          delete existing.window
           await wake(tx, waiting)
-        } else if (existing.retryAt !== undefined) {
-          existing.until = now + 60_000
-          existing.retryAt = existing.until
+        } else {
+          for (const limit of tested) {
+            releaseProbe(limit)
+            if (limit.retryAt !== undefined) {
+              limit.until = now + 60_000
+              limit.retryAt = limit.until
+            }
+          }
         }
         return
       }
-      if (existing && !probed && !existing.drain) return
+
       const usage = host.want(LimitsApi)
       const reading =
         usage?.fromResponse(message, now) ?? (await usage?.reading(request.model.provider, tx))
-      const reset = resetFor(reading, request.model, now)
-      const scope = existing?.scope ?? reset?.scope ?? providerScope(request.model.provider)
-      const before = existing && !existing.drain ? existing : undefined
+      const windows = resetWindows(reading, request.model, now)
       const minutes = autoPlayMinutes(await pauseState(tx))
-      const step = before ? Math.min(before.step + 1, 8) : 0
-      const limit = cooldown(
-        {
-          provider: request.model.provider,
-          model: request.model.modelId,
-          error: message.errorMessage!,
-          at: now,
-          conversationId: request.conversationId,
-        },
-        scope,
-        step,
-        reset ?? { until: backoff(now, minutes ?? defaultAutoPlayMinutes, step) },
-        minutes !== undefined,
-        before,
-      )
-      scopes[scope] = limit
-      if (!before) await announce(tx, limit)
+      const candidates = windows.size
+        ? [...windows.keys()]
+        : [providerScope(request.model.provider)]
+      const announcements: CooldownNotice[] = []
+      let changed = tested.length > 0
+      for (const limit of tested) releaseProbe(limit)
+      for (const scope of candidates) {
+        const previous = scopes[scope]
+        if (previous && !previous.drain && !tested.some((limit) => limit.scope === scope)) continue
+        const before = previous?.drain ? undefined : previous
+        const step = before ? Math.min(before.step + 1, 8) : 0
+        const next = cooldown(
+          {
+            provider: request.model.provider,
+            model: request.model.modelId,
+            error: message.errorMessage!,
+            at: now,
+            conversationId: request.conversationId,
+          },
+          scope,
+          step,
+          windows.get(scope) ?? { until: backoff(now, minutes ?? defaultAutoPlayMinutes, step) },
+          minutes !== undefined,
+          before,
+        )
+        scopes[scope] = next
+        if (!before) announcements.push(notice(next))
+        changed = true
+      }
+      if (!changed) return
+      const waiting = await waits(tx, { provider: request.model.provider })
+      const ultimate = announcements.length
+        ? ((await tx.doc(Standing, ROOT)).ultimate ?? request.conversationId)
+        : undefined
+      await wake(tx, waiting)
+      if (ultimate !== undefined)
+        for (const data of announcements)
+          await tx.appendEntry(ultimate, { kind: 'pause.cooldown', data })
     },
   }
 }
 
-type Wait = { task: TaskId; key: string; background: boolean }
+type Wait = { task: TaskId; conversationId: ConversationId; key: string; background: boolean }
 
-async function waits(tx: Tx, conversationId?: ConversationId, scope?: string): Promise<Wait[]> {
+async function waits(
+  tx: Tx,
+  filter: { conversationId?: ConversationId; scope?: string; provider?: string } = {},
+): Promise<Wait[]> {
   const result: Wait[] = []
+  const prefix = filter.provider === undefined ? undefined : providerScope(filter.provider)
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanTasks(
-      { status: 'sleeping', abortRequested: false, conversationId },
+      { status: 'sleeping', abortRequested: false, conversationId: filter.conversationId },
       100,
       cursor,
     )
@@ -265,9 +345,15 @@ async function waits(tx: Tx, conversationId?: ConversationId, scope?: string): P
       if (task.state.status !== 'sleeping') continue
       for (const signal of task.state.signals ?? []) {
         if (signal.signal !== cooldownSignal) continue
-        const waitingOn = cooldownScope(signal.key)
-        if (scope === undefined || scope === waitingOn)
-          result.push({ task: task.id, key: signal.key, background: task.background })
+        const scope = cooldownScope(signal.key)
+        if (filter.scope !== undefined && filter.scope !== scope) continue
+        if (prefix !== undefined && scope !== prefix && !scope.startsWith(`${prefix}/`)) continue
+        result.push({
+          task: task.id,
+          conversationId: task.conversationId,
+          key: signal.key,
+          background: task.background,
+        })
       }
     }
     cursor = page.next
@@ -280,39 +366,34 @@ async function wake(tx: Tx, waiting: Wait[]) {
 }
 
 export async function wakeModelChange(tx: Tx, conversationId: ConversationId) {
-  await wake(tx, await waits(tx, conversationId))
-}
-
-async function probeIsLive(
-  tx: Tx,
-  probe: NonNullable<Cooldown['probe']>,
-  now: number,
-  next?: TaskId,
-) {
-  if (probe.until > now) return true
-  if (probe.requested || probe.task === next) return false
-  const task = await tx.task(probe.task)
-  return task?.state.status === 'running' && !task.abortRequested
+  await wake(tx, await waits(tx, { conversationId }))
 }
 
 export async function retryLimit(tx: Tx, scope: string, episode: string, now: number) {
   const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
-  const limit = Object.hasOwn(scopes, scope) ? scopes[scope] : undefined
-  if (!limit || limit.episode !== episode || limit.drain)
+  const selected = Object.hasOwn(scopes, scope) ? scopes[scope] : undefined
+  if (!selected || selected.episode !== episode || selected.drain)
     throw new Error('That rate limit changed. Open the active card to try again.')
-  if (limit.probe && (await probeIsLive(tx, limit.probe, now)))
-    throw new Error('A request is already testing this limit. Wait for its result.')
-  const next = (await waits(tx, undefined, scope)).find((waiting) => !waiting.background)
-  if (!next || (await tx.signal(next.task, Wake, next.key, true)) !== 'delivered')
+  const next = (await waits(tx, { scope })).find((waiting) => !waiting.background)
+  const model = next && (await tx.doc(AgentDoc, next.conversationId)).model
+  const matching = model ? applicable(scopes, model).filter((limit) => !limit.drain) : []
+  for (const limit of matching)
+    if (await probeIsLive(tx, limit, now))
+      throw new Error('A request is already testing this limit. Wait for its result.')
+  if (
+    !next ||
+    !matching.some((matched) => matched.scope === scope) ||
+    (await tx.signal(next.task, Wake, next.key, true)) !== 'delivered'
+  )
     throw new Error(
       'No request is waiting on this limit. Open the conversation to check its status.',
     )
-  limit.probeUntil = now + probeLeaseMs
-  limit.probe = { task: next.task, until: limit.probeUntil, requested: true }
+  for (const limit of matching) reserveProbe(limit, next.task, now, true)
 }
 
 export async function setRetryMinutes(tx: Tx, minutes: number | undefined) {
   const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
+  if (!Object.keys(scopes).length) return
   const waiting = await waits(tx)
   for (const limit of Object.values(scopes)) {
     if (limit.drain) continue
@@ -329,28 +410,32 @@ export async function migrateCooldown(tx: Tx, pause: PauseDocState) {
   if (!pause.limit) return
   const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns
   const scope = providerScope(pause.limit.provider)
-  if (!Object.hasOwn(scopes, scope)) {
-    const minutes = autoPlayMinutes(pause)
-    const step = pause.backoff?.[pause.limit.provider] ?? 0
-    const next = pause.nextPlay
-    const limit = cooldown(
-      pause.limit,
-      scope,
-      step,
-      {
-        until:
-          next?.at ??
-          backoff(pause.since ?? pause.limit.at, minutes ?? defaultAutoPlayMinutes, step),
-        window: next?.window,
-      },
-      minutes !== undefined,
-    )
-    scopes[scope] = limit
-    await announce(tx, limit)
-  }
+  if (Object.hasOwn(scopes, scope)) return
+  const minutes = autoPlayMinutes(pause)
+  const step = pause.backoff?.[pause.limit.provider] ?? 0
+  const next = pause.nextPlay
+  const limit = cooldown(
+    pause.limit,
+    scope,
+    step,
+    {
+      until:
+        next?.at ?? backoff(pause.since ?? pause.limit.at, minutes ?? defaultAutoPlayMinutes, step),
+      window: next?.window,
+    },
+    minutes !== undefined,
+  )
+  scopes[scope] = limit
+  const ultimate = (await tx.doc(Standing, ROOT)).ultimate ?? limit.conversationId
+  await tx.appendEntry(ultimate, { kind: 'pause.cooldown', data: notice(limit) })
 }
 
 export async function modelCooling(tx: Tx, model: ModelRef, now: number) {
-  const scope = current((await tx.doc(Cooldowns, ROOT)).cooldowns, model)
-  return !!scope && (!scope.drain || scope.drain.until > now)
+  for (const limit of applicable((await tx.doc(Cooldowns, ROOT)).cooldowns, model)) {
+    if (!limit.drain || limit.drain.next > now) return true
+    const pending = await Promise.all(limit.drain.pending.map((id) => tx.task(id)))
+    if (pending.some((task) => task && !task.abortRequested && task.state.status !== 'terminal'))
+      return true
+  }
+  return false
 }

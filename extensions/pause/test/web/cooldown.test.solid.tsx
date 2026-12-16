@@ -176,9 +176,9 @@ it('shows a cooldown only in affected composers and defers to manual Pause', asy
     }),
   )
   await tick()
-  expect(page.querySelector('[data-origin-composer] [data-pause-cooldown-hint]')?.textContent).toBe(
-    'Waiting on rate limit',
-  )
+  expect(
+    page.querySelector('[data-origin-composer] [data-pause-cooldown-hint]')?.getAttribute('title'),
+  ).toBe('Waiting on rate limit')
   expect(page.querySelector('[data-other-composer]')?.textContent).toBe('')
   expect(page.querySelector('[data-pause-play]')).toBeNull()
 

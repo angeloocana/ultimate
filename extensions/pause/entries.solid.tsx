@@ -204,20 +204,19 @@ export function Cooldown(props: { entry: EntryRecord }) {
     () => active()?.retryAt !== undefined || active()?.probeUntil !== undefined,
   )
   const probing = () => (active()?.probeUntil ?? 0) > now()
-  const canRetry = () => waiting() > 0 && !probing() && !pause()?.paused
+  const canRetry = () => waiting() > 0 && !active()?.recovering && !probing() && !pause()?.paused
+  const open = () => !!active() && (!active()?.recovering || waiting() > 0)
   return (
     <Show when={notice()}>
       {(data) => (
         <Card
-          attention={!!active()}
-          class={
-            active() ? 'border-warning/40 border-l-warning bg-warning/5' : 'border-l-warning/60'
-          }
+          attention={open()}
+          class={open() ? 'border-warning/40 border-l-warning bg-warning/5' : 'border-l-warning/60'}
           data-pause-cooldown
         >
           <LimitHeading model={data().model} provider={data().provider} />
           <div class="px-3 pb-2">
-            <Show when={active()}>
+            <Show when={open()}>
               <p class="mb-1 text-[12px] text-muted-foreground" aria-live="polite">
                 {waiting() === 0
                   ? 'No conversations waiting'
@@ -227,12 +226,17 @@ export function Cooldown(props: { entry: EntryRecord }) {
             </Show>
             <Origin conversationId={data().conversationId} entryId={props.entry.id} />
           </div>
-          <Show when={active()}>
+          <Show when={open() && active()}>
             {(current) => (
               <footer class="space-y-1.5 border-t border-warning/20 px-3 py-2">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex min-w-0 flex-col text-[12px] wrap-anywhere text-muted-foreground">
-                    <RetrySchedule at={current().retryAt} now={now()} window={current().window} />
+                    <Show
+                      when={!current().recovering}
+                      fallback="Capacity confirmed. Resuming waiting runs…"
+                    >
+                      <RetrySchedule at={current().retryAt} now={now()} window={current().window} />
+                    </Show>
                   </div>
                   <Button
                     aria-label={`Try again after ${providerName(data().provider)} rate limit #${props.entry.id}`}
