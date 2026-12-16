@@ -10,20 +10,12 @@ import {
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { settled } from '../../lib/errors.shared.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import { LimitsApi } from '../limits/api.ts'
 import { SummaryAdmission } from '../conversations/api.ts'
 import { PauseApi } from './api.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
 import { autoPlayMinutes } from './autoplay.shared.ts'
-import {
-  AutoPlayAction,
-  PauseAction,
-  PauseDoc,
-  PlayAction,
-  RetryLimitAction,
-  StateAction,
-} from './refs.ts'
+import { AutoPlayAction, PauseAction, PauseDoc, PlayAction, StateAction } from './refs.ts'
 import type { PauseDocState, PauseNote, PauseState, RunningTask } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { hold, release } from '../../lib/harness-hold.ts'
@@ -32,7 +24,6 @@ import {
   migrateCooldown,
   modelCooling,
   modelCooldowns,
-  retryLimit,
   setRetryMinutes,
 } from './cooldown.ts'
 
@@ -290,18 +281,5 @@ export const actions = {
   autoPlay: implementAction(AutoPlayAction, (args, { host }) =>
     serializePause(host, () => setAutoPlay(host, (args as { minutes?: unknown } | null)?.minutes)),
   ),
-  retryLimit: implementAction(RetryLimitAction, (args, { host }) => {
-    if (!isObject(args) || typeof args.scope !== 'string' || typeof args.episode !== 'string')
-      throw new Error('Open the rate-limit card to retry its waiting work.')
-    const { scope, episode } = args
-    return serializePause(host, async () => {
-      await host.harness().commit(async (tx) => {
-        if ((await tx.doc(State, ROOT_CONVERSATION_ID)).paused)
-          throw new Error('Ultimate is paused. Press Play before retrying a rate limit.')
-        await retryLimit(tx, scope, episode, Date.now())
-      }, context)
-      return state(host)
-    })
-  }),
 }
-export const userActions = ['pause', 'play', 'autoPlay', 'retryLimit']
+export const userActions = ['pause', 'play', 'autoPlay']

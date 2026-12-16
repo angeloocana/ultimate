@@ -10,6 +10,6 @@ A retryable 429 starts a cooldown in the same commit that records the response. 
 
 The request sleeps inside its existing generation or compaction. Its input, completed tools, and native retry budget stay with it. The deadline survives restart. One request checks capacity at a time; after a success, other waiting requests are let through gradually. The original run settles its input and delivery normally. A parent waiting on a child can still be steered or stopped; unrelated work is not held. Stop cancels a sleeping request, and deliberately selecting a different model wakes it to check the new model. No provider or model is selected automatically.
 
-The amber card links to where the limit first hit. **Try again** wakes one waiting request in that scope, not the host or other scopes. Only affected composers show the wait. Optional keep-warm pings and automatic summaries skip a known cooling model. Manual Pause still holds background tasks and outside timers can check `PauseApi.paused()`.
+The amber card links to where the limit first hit. Only affected composers show the wait. Optional keep-warm pings and automatic summaries skip a known cooling model. Manual Pause still holds background tasks and outside timers can check `PauseApi.paused()`.
 
 On first open after upgrading, an old automatic rate-limit pause becomes a scoped cooldown. If the user also pressed Pause, the manual hold remains.
