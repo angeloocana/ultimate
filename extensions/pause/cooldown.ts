@@ -233,7 +233,6 @@ export function modelCooldowns(
 ): ModelRequestPolicy {
   return {
     wakeOnModelChange: wakeModelChange,
-    cooling: modelCooling,
     admit,
     async respond(tx, request, message) {
       const scopes = (await tx.doc(Cooldowns, ROOT)).cooldowns

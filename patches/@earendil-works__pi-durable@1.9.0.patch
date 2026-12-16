@@ -791,7 +791,7 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
 index 62b1853..259493b 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -15,6 +15,25 @@ export type ModelRef = {
+@@ -15,6 +15,23 @@ export type ModelRef = {
      readonly provider: string;
      readonly modelId: string;
  };
@@ -811,13 +811,11 @@ index 62b1853..259493b 100644
 +    respond(tx: Tx, request: ModelRequest, message: AssistantMessage): void | Promise<void>;
 +    /** Reconsider a parked request after the host stores a deliberate model change. */
 +    wakeOnModelChange?(tx: Tx, conversationId: ConversationId): void | Promise<void>;
-+    /** Optional host-owned requests may skip a model that is waiting for capacity. */
-+    cooling?(tx: Tx, model: ModelRef, now: number): boolean | Promise<boolean>;
 +}
  export type UserInput = UserMessage["content"];
  /**
   * The entry an input is placed as, instead of `pi.user`: an application kind, and data the transcript shows, such as its
-@@ -443,6 +462,8 @@ export interface Extension<Tool extends ToolRegistration = ToolRegistration> {
+@@ -443,6 +460,8 @@ export interface Extension<Tool extends ToolRegistration = ToolRegistration> {
      readonly tools?: readonly Tool[];
      readonly sections?: readonly PromptSection<Tool>[];
      readonly hooks?: readonly HookRegistration[];
@@ -826,7 +824,7 @@ index 62b1853..259493b 100644
      /** Apply where this extension is selected, in order. */
      readonly wraps?: readonly Wrap<Tool>[];
      /** Resolved by name for every task, whichever conversations select this extension. */
-@@ -923,6 +944,9 @@ export interface Harness extends Session {
+@@ -923,6 +942,9 @@ export interface Harness extends Session {
       * never do.
       */
      resume(): void;

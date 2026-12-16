@@ -12,6 +12,7 @@ import { implementAction } from '../../lib/actions.ts'
 import { settled } from '../../lib/errors.shared.ts'
 import { isObject } from '../../lib/object.shared.ts'
 import { LimitsApi } from '../limits/api.ts'
+import { SummaryAdmission } from '../conversations/api.ts'
 import { PauseApi } from './api.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
 import { autoPlayMinutes } from './autoplay.shared.ts'
@@ -235,6 +236,7 @@ export default function pauseExtension(host: Host) {
     paused: () => sharedPauseFlag(host).paused,
     cooling: (model, now) => host.harness().commit((tx) => modelCooling(tx, model, now), context),
   })
+  host.implement(SummaryAdmission, { cooling: modelCooling })
   host.want(LimitsApi)
   host.onOpen(() =>
     serializePause(host, async () => {

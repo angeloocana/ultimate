@@ -16,7 +16,6 @@ import type {
 import { AgentDoc, configure as configureAgent } from '@earendil-works/pi-durable'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { onCommit } from '../lib/commits.ts'
-import { modelRequestPolicy } from '../lib/model-requests.ts'
 import { sliceWhole } from '../lib/format.shared.ts'
 import { errorMessage, inProcess } from '../lib/errors.shared.ts'
 import type {
@@ -1014,7 +1013,10 @@ export async function createApi(
                     )
                 }
               }
-              const policy = modelRequestPolicy(host.registry.snapshot())
+              const policy = host.registry
+                .snapshot()
+                .installed()
+                .find((extension) => extension.modelRequestPolicy)?.modelRequestPolicy
               if (!configure.model || !policy?.wakeOnModelChange)
                 await conversation.configure(configure, context)
               else
