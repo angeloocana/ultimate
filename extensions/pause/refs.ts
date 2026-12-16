@@ -71,11 +71,6 @@ export type ModelCooldown = CooldownNotice & {
 export type CooldownState = { cooldowns: Record<string, ModelCooldown> }
 /** Per-project model cooldowns, on conversation 1. */
 export const CooldownDoc = docRef<CooldownState>('pause.cooldowns')
-/** Try one already waiting request on this scope. Does not resume manual Pause or change any model. */
-export const RetryLimitAction = actionRef<{ scope: string; episode: string }, PauseState>(
-  'pause',
-  'retryLimit',
-)
 /** No arguments → the pause and the foreground tasks still running. */
 export const StateAction = actionRef<null, PauseState>('pause', 'state')
 /**
