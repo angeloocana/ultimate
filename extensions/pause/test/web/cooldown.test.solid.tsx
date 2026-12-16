@@ -2,17 +2,7 @@ import type { TaskGraphNode } from '@earendil-works/pi-durable'
 import { expect, it, vi } from 'vitest'
 import { parseConversationId, parseTaskId } from '../../../../lib/ids.shared.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
-import {
-  act,
-  actions,
-  approval,
-  pause,
-  refetchState,
-  retryWith,
-  setCooldowns,
-  setTasks,
-  tick,
-} from './status-harness.ts'
+import { pause, refetchState, setCooldowns, setTasks, tick } from './status-harness.ts'
 import { ScopedConversation, type EntryRecord } from '@/sdk/solid'
 import { AutoPlayedNote, Cooldown, Held, Limit } from '../../entries.solid.tsx'
 import { cooldownSignal } from '../../cooldown.shared.ts'
@@ -48,12 +38,7 @@ const task = (id: number, overrides: Partial<TaskGraphNode> = {}): TaskGraphNode
   conversations: [],
   ...overrides,
 })
-const label = 'Try again after Claude rate limit #12'
-const retryButton = (page: HTMLElement) =>
-  page.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-const retryCalls = () => actions.filter((call) => call.name === 'retryLimit')
-
-it('retries only the scoped episode, asks for agent approval, and preserves the deadline after a failed request', async () => {
+it('shows the scoped wait and reset time, with only the origin link on the cooldown card', async () => {
   vi.setSystemTime(since)
   await refetchState()
   const page = renderSolid(() => (
@@ -72,44 +57,19 @@ it('retries only the scoped episode, asks for agent approval, and preserves the 
   expect(card.textContent).toContain('Claude rate limit')
   expect(card.textContent).toContain('claude-opus')
   expect(card.textContent).toContain('1 conversation waiting')
+  expect(card.textContent).toContain('Retry after')
   expect(card.textContent).toContain('Opus weekly reset')
   expect(card.querySelector('time')?.dateTime).toBe(deadline.toISOString())
   expect(card.querySelectorAll('[data-conversation-ref="42"]')).toHaveLength(1)
+  const links = card.querySelectorAll('a, button, [role="button"]')
+  expect(links).toHaveLength(1)
+  expect(links[0].getAttribute('href')).toBe('?conversation=42')
+  expect(links[0].getAttribute('aria-label')).toBe('Open origin #42 (rate limit #12)')
   expect(page.querySelector('[data-pause="running"]')?.textContent).toBe('Pause')
   expect(page.querySelector('[data-pause-play]')).toBeNull()
-
-  approval.given = false
-  await act(label, 'press', undefined, false)
-  expect(retryCalls()).toEqual([])
-  approval.given = true
-  await act(label, 'press')
-  expect(retryCalls()).toEqual([
-    { name: 'retryLimit', args: { scope: notice.scope, episode: notice.episode }, source: 'agent' },
-  ])
-  const retry = Promise.withResolvers<Response>()
-  retryWith(() => retry.promise)
-  retryButton(page).click()
-  await tick()
-  expect(retryButton(page).getAttribute('aria-busy')).toBe('true')
-  retryButton(page).click()
-  await tick()
-  expect(retryCalls()).toEqual([
-    { name: 'retryLimit', args: { scope: notice.scope, episode: notice.episode }, source: 'agent' },
-    {
-      name: 'retryLimit',
-      args: { scope: notice.scope, episode: notice.episode },
-      source: 'person',
-    },
-  ])
-  retry.resolve(Response.json({ error: 'Could not start retry' }, { status: 503 }))
-  await tick()
-  expect(card.querySelector('[role="alert"]')?.textContent).toContain('Could not start retry')
-  expect(card.hasAttribute('data-attention')).toBe(true)
-  expect(card.querySelector('time')?.dateTime).toBe(deadline.toISOString())
-  expect(retryButton(page).hasAttribute('aria-disabled')).toBe(false)
 })
 
-it('tracks current deadlines and waiters, and retires the card when its episode is replaced', async () => {
+it('keeps the schedule legible during the automatic probe, then shows the drain until it ends', async () => {
   vi.setSystemTime(since)
   const page = renderSolid(() => <Cooldown entry={entry(12, 'pause.cooldown', notice)} />)
   await tick()
@@ -117,24 +77,25 @@ it('tracks current deadlines and waiters, and retires the card when its episode 
   await tick()
   const card = page.querySelector('[data-pause-cooldown]')!
   expect(card.textContent).toContain('No conversations waiting')
-  expect(card.textContent).toContain('Manual retry only')
-  expect(retryButton(page).getAttribute('aria-disabled')).toBe('true')
+  expect(card.textContent).toContain('Automatic retries are off')
+  expect(card.textContent).toContain('Switch models or stop a waiting run.')
 
+  vi.setSystemTime(deadline)
   setTasks(task(1), task(2, { conversationId: other }))
   setCooldowns({ ...notice, retryAt: deadline.getTime(), probeUntil: Date.now() + 1000 })
   await tick()
   expect(card.textContent).toContain('2 conversations waiting')
   expect(card.textContent).toContain('Trying one request')
-  expect(retryButton(page).getAttribute('aria-disabled')).toBe('true')
+  expect(card.textContent).toContain('Retry window open since')
   expect(card.querySelector('time')?.dateTime).toBe(deadline.toISOString())
 
   await tick(1000)
   expect(card.textContent).not.toContain('Trying one request')
-  expect(retryButton(page).hasAttribute('aria-disabled')).toBe(false)
-  setCooldowns({ ...notice, retryAt: since.getTime() })
+  setCooldowns({ ...notice, recovering: true })
   await tick()
   expect(card.querySelector('time')).toBeNull()
-  expect(card.textContent).toContain('Retry window open')
+  expect(card.textContent).toContain('Capacity confirmed. Resuming waiting runs…')
+  expect(card.textContent).not.toContain('Automatic retries are off')
 
   setCooldowns({ ...notice, episode: 'later' })
   await tick()
@@ -142,7 +103,6 @@ it('tracks current deadlines and waiters, and retires the card when its episode 
   expect(card.textContent).toContain('Claude rate limit')
   expect(card.textContent).not.toContain('continued')
   expect(card.textContent).not.toContain('waiting')
-  expect(retryButton(page)).toBeNull()
 })
 
 it('shows a cooldown only in affected composers and defers to manual Pause', async () => {
@@ -187,7 +147,9 @@ it('shows a cooldown only in affected composers and defers to manual Pause', asy
   expect(page.querySelector('[data-pause-cooldown-hint]')).toBeNull()
   expect(page.querySelectorAll('[data-pause-hint]')).toHaveLength(2)
   expect(page.querySelector('[data-pause-play]')).not.toBeNull()
-  expect(retryButton(page).getAttribute('aria-disabled')).toBe('true')
+  expect(page.querySelector('[data-pause-cooldown]')?.textContent).toContain(
+    'Manual Pause is active.',
+  )
 })
 
 it('preserves the origin or child link on historical notices without promising that work continued', () => {

@@ -1,26 +1,23 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { Hourglass, Play, RotateCw } from '@lucide/solid'
+import { Hourglass, Play } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
-import { Show, createMemo, createSignal } from 'solid-js'
+import { Show, createMemo } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   Card,
   ROOT,
-  api,
-  errorMessage,
   formatDuration,
   formatTime,
   switchConversation,
   useDocOf,
   useNow,
   useTasks,
-  writingAs,
   type EntryRecord,
 } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { cooldownWaiters } from './parked.web.ts'
 import { unwrappedProviderError } from './provider-error.web.ts'
-import { CooldownDoc, PauseDoc, RetryLimitAction } from './refs.ts'
+import { CooldownDoc, PauseDoc } from './refs.ts'
 import type { AutoPlayed, CooldownNotice, HeldNote, PauseNote, RateLimit } from './refs.ts'
 
 const providerName = (provider: string) =>
@@ -118,22 +115,28 @@ const windowLabels = new Map([
 
 function RetrySchedule(props: { at?: number; window?: string; now: number }) {
   return (
-    <Show when={props.at !== undefined} fallback="Manual retry only">
-      <Show when={props.at! > props.now} fallback="Retry window open">
-        <span class="font-medium text-foreground">
-          Retry after{' '}
-          <time class="tabular-nums" datetime={new Date(props.at!).toISOString()}>
-            {formatTime(props.at!)}
-            {' · '}
-            {retryDay.format(props.at)}
-          </time>
-        </span>
-        <span class="text-muted-foreground">
-          {props.window
-            ? `${windowLabels.get(props.window) ?? props.window.replaceAll('_', ' ')} reset`
-            : 'retry delay'}
-        </span>
-      </Show>
+    <Show
+      when={props.at !== undefined}
+      fallback={
+        <>
+          <span class="font-medium text-foreground">Automatic retries are off</span>
+          <span>Switch models or stop a waiting run.</span>
+        </>
+      }
+    >
+      <span class="font-medium text-foreground">
+        {props.at! > props.now ? 'Retry after' : 'Retry window open since'}{' '}
+        <time class="tabular-nums" datetime={new Date(props.at!).toISOString()}>
+          {formatTime(props.at!)}
+          {' · '}
+          {retryDay.format(props.at)}
+        </time>
+      </span>
+      <span>
+        {props.window
+          ? `${windowLabels.get(props.window) ?? props.window.replaceAll('_', ' ')} reset`
+          : 'retry delay'}
+      </span>
     </Show>
   )
 }
@@ -188,7 +191,6 @@ export function Cooldown(props: { entry: EntryRecord }) {
   const cooldowns = useDocOf(() => ROOT, CooldownDoc)
   const pause = useDocOf(() => ROOT, PauseDoc)
   const graph = useTasks()
-  const [error, setError] = createSignal<string>()
   const active = createMemo(() => {
     const data = notice()
     if (!data) return undefined
@@ -204,7 +206,6 @@ export function Cooldown(props: { entry: EntryRecord }) {
     () => active()?.retryAt !== undefined || active()?.probeUntil !== undefined,
   )
   const probing = () => (active()?.probeUntil ?? 0) > now()
-  const canRetry = () => waiting() > 0 && !active()?.recovering && !probing() && !pause()?.paused
   const open = () => !!active() && (!active()?.recovering || waiting() > 0)
   return (
     <Show when={notice()}>
@@ -228,48 +229,17 @@ export function Cooldown(props: { entry: EntryRecord }) {
           </div>
           <Show when={open() && active()}>
             {(current) => (
-              <footer class="space-y-1.5 border-t border-warning/20 px-3 py-2">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex min-w-0 flex-col text-[12px] wrap-anywhere text-muted-foreground">
-                    <Show
-                      when={!current().recovering}
-                      fallback="Capacity confirmed. Resuming waiting runs…"
-                    >
-                      <RetrySchedule at={current().retryAt} now={now()} window={current().window} />
-                    </Show>
-                  </div>
-                  <Button
-                    aria-label={`Try again after ${providerName(data().provider)} rate limit #${props.entry.id}`}
-                    data-agent-confirm="Tries one waiting request for this limit without changing models."
-                    class="pointer-coarse:min-h-9"
-                    disabled={!canRetry()}
-                    focusableWhenDisabled
-                    onClick={(_event, { source }) => {
-                      setError(undefined)
-                      const { scope, episode } = data()
-                      return api
-                        .action(RetryLimitAction, { scope, episode }, { conversationId: ROOT })
-                        .catch((failure: unknown) =>
-                          writingAs(source, () => setError(errorMessage(failure))),
-                        )
-                    }}
-                    pendingAnnouncement="Requesting a retry"
-                    size="sm"
-                    variant="outline"
+              <footer class="space-y-1.5 border-t border-warning/20 px-3 py-2 text-[12px] wrap-anywhere text-muted-foreground">
+                <div class="flex flex-col">
+                  <Show
+                    when={!current().recovering}
+                    fallback="Capacity confirmed. Resuming waiting runs…"
                   >
-                    <RotateCw aria-hidden="true" class="size-3 in-data-pending:animate-spin" />
-                    Try again
-                  </Button>
+                    <RetrySchedule at={current().retryAt} now={now()} window={current().window} />
+                  </Show>
                 </div>
                 <Show when={pause()?.paused}>
-                  <p class="text-[12px] text-muted-foreground">
-                    Retry unavailable during manual Pause.
-                  </p>
-                </Show>
-                <Show when={error()}>
-                  <p class="text-[12px] wrap-anywhere text-error" role="alert">
-                    {error()}
-                  </p>
+                  <p>Manual Pause is active.</p>
                 </Show>
               </footer>
             )}
