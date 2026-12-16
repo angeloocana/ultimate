@@ -29,11 +29,10 @@ import type {
   Usage,
 } from '@earendil-works/pi-ai'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Trees } from './api.ts'
+import { SummaryAdmission, Trees } from './api.ts'
 import { summaryModel } from './summary-model.ts'
 import { isInput } from '../../lib/entries.shared.ts'
 import { errorMessage } from '../../lib/errors.shared.ts'
-import { modelRequestPolicy } from '../../lib/model-requests.ts'
 import { affinity, sideSession } from '../../lib/side-session.ts'
 import type { SummaryModel, SummaryModelHost } from './summary-model.ts'
 import type { SummaryRecord, SummaryStatus, SummaryDiscard } from './types.ts'
@@ -683,12 +682,12 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
           }
           model = await runtime.memo('model', chosen, context)
         }
-        const policy = modelRequestPolicy(runtime.registry)
-        if (!result && !response && model && policy?.cooling) {
+        const admission = !result && !response && model ? host.want?.(SummaryAdmission) : undefined
+        if (model && admission) {
           const ref = { provider: model.provider, modelId: model.id }
           let skip = false
           await runtime.commit(async (tx) => {
-            skip = (await policy.cooling?.(tx, ref, runtime.now())) === true
+            skip = await admission.cooling(tx, ref, runtime.now())
             return skip ? clearPending(tx) : undefined
           }, context)
           if (skip) return

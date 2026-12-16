@@ -1184,7 +1184,10 @@ function quietTask(host: ExtensionHost) {
                 save: (answer) => runtime.memo(`response:${memo}`, answer, ctx),
               },
             )
-            if (!['stop', 'length'].includes(response.stopReason) || !response.text.trim())
+            if (
+              response &&
+              (!['stop', 'length'].includes(response.stopReason) || !response.text.trim())
+            )
               throw new Error(
                 `summaryModel failed (${response.stopReason}): ${response.text || 'no answer'}`,
               )

@@ -2,7 +2,7 @@
  * Conversations: titles, summaries, the summary model and concluding conversations. Other extensions read what a
  * conversation is about and ask the summary model through this service.
  */
-import type { ConversationId, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
+import type { ConversationId, ModelRef, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { defineDoc } from '@earendil-works/pi-durable'
 import { defineApi } from '../../shared/extension-api.ts'
@@ -12,6 +12,7 @@ import type { ConversationSubject, KeptWork, OverviewState } from './types.ts'
 import type {
   accountResponse,
   askSummaryModel,
+  ResponseReceipt,
   setAutomaticSummaries,
   SummaryRequest,
 } from './summary.ts'
@@ -59,8 +60,10 @@ export type ConversationsService = {
    * (`false`) an ordinary conversation again. Subagents sets it on residents, workspaces on landers.
    */
   setStanding(tx: Tx, id: ConversationId, standing: boolean): Promise<void>
-  /** Ask a summary model once with a system prompt and input, or return the response the receipt already holds. */
-  askSummaryModel: typeof askSummaryModel
+  /** Ask once or return the saved response. Returns undefined without sending if the model is cooling. */
+  askSummaryModel(...args: Parameters<typeof askSummaryModel>): Promise<ResponseReceipt | undefined>
+  /** Check cooldown before a custom summary request that does not use `askSummaryModel`. */
+  summaryCooling(model: ModelRef, caller: Context): Promise<boolean>
   /** Add a summary model response's usage to the conversation's `pi.usage` inside `tx`, after asking. */
   accountResponse: typeof accountResponse
   /**
@@ -100,6 +103,14 @@ export type TreesService = {
  * a branch's summary writes its abstract into the tally. Lineage provides it.
  */
 export const Trees = defineApi<TreesService>()('conversations.trees')
+export type SummaryAdmissionService = {
+  /** Read in `tx` whether an uncached summary request for `model` should skip while it cools. */
+  cooling(tx: Tx, model: ModelRef, now: number): Promise<boolean>
+}
+/** Optional admission policy for uncached summary requests. */
+export const SummaryAdmission = defineApi<SummaryAdmissionService>()(
+  'conversations.summary-admission',
+)
 export type ReleaseService = {
   /** Free what concluded conversations `ids` and their owned descendants hold; returns the work kept, and why. */
   release(ids: ConversationId[], caller: Context): Promise<KeptWork[]>

@@ -246,6 +246,7 @@ function recorder(host: ExtensionHost) {
       signal,
       { model },
     )
+    if (!response) throw new Error('The summary model is cooling down; try recording again later.')
     const noBrief = 'The summary model did not return a brief; check the summary model in Settings.'
     if (response.stopReason !== 'stop') throw new Error(noBrief)
     let result: unknown

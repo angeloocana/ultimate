@@ -129,7 +129,7 @@ export async function summaryFor(
   file: string,
   range: string,
   commitMessages: () => Promise<string>,
-  askWhenNotPolling?: (input: string) => Promise<string | undefined>,
+  askWhenNotPolling?: (input: string) => Promise<string | null | undefined>,
 ): Promise<string[] | undefined> {
   const cached = await readJson<{ range?: string; lines?: string[] }>(file, {})
   if (cached.range === range) return cached.lines?.length ? cached.lines : undefined
@@ -137,6 +137,7 @@ export async function summaryFor(
   const text = await askWhenNotPolling(sliceWhole(await commitMessages(), SUMMARY_INPUT_CAP)).catch(
     meansNone,
   )
+  if (text === null) return undefined
   const attemptedSummaryLines = text === undefined ? [] : summaryLines(text)
   await writeJson(file, { range, lines: attemptedSummaryLines })
   return attemptedSummaryLines.length ? attemptedSummaryLines : undefined

@@ -582,7 +582,7 @@ export default function codemode(host: ExtensionHost) {
                 save: (received) => runtime.memo('response', received, ctx),
               },
             )
-            if (response.stopReason === 'stop') summary = parseSummary(response.text)
+            if (response?.stopReason === 'stop') summary = parseSummary(response.text)
           }
         } catch (error) {
           if (runtime.signal.aborted) throw error

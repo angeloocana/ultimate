@@ -16,12 +16,15 @@ import {
   ProviderDoc,
   UsageDoc,
 } from '@earendil-works/pi-durable'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { onCommit } from '../../../lib/commits.ts'
 import type { ActionContext } from '../../../server/actions.ts'
+import type { ExtensionHost } from '../../../server/extensions.ts'
+import { ConversationsApi, SummaryAdmission } from '../api.ts'
+import type { ConversationsService, SummaryAdmissionService } from '../api.ts'
 import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
-import { actions } from '../server.ts'
+import conversations, { actions } from '../server.ts'
 import { summaryModelStatus } from '../summary-model.ts'
 import { parseSummaryModel } from '../summary-model-ref.shared.ts'
 import { requestSummary, Summaries, summaryBehavior } from '../summary.ts'
@@ -32,7 +35,7 @@ import {
   SummaryDiscarded,
   TitleChanged,
 } from '../entries.shared.ts'
-import type { SummaryHost } from '../summary.ts'
+import type { ResponseReceipt, SummaryHost } from '../summary.ts'
 import { temp, until } from '../../../test/helpers.ts'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -83,6 +86,59 @@ function summaryProvider(provider: string, ids: string[]) {
     } as typeof handle.provider,
   }
 }
+
+it('skips only uncached requests for the cooling model through ConversationsApi', async () => {
+  const models = createModels()
+  const acme = summaryProvider('acme', ['mini', 'large'])
+  const other = summaryProvider('other', ['mini'])
+  models.setProvider(acme.provider)
+  models.setProvider(other.provider)
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models, registry: createRegistry() },
+    context,
+  )
+  cleanups.push(() => harness.close(context))
+  let limited = false
+  const cooling = vi.fn<SummaryAdmissionService['cooling']>(
+    async (_tx, model) => limited && model.provider === 'acme' && model.modelId === 'mini',
+  )
+  const implement = vi.fn<ExtensionHost['implement']>()
+  const host: Pick<ExtensionHost, 'harness' | 'implement' | 'want' | 'onOpen' | 'resource'> = {
+    harness: () => harness,
+    implement,
+    want: (token) =>
+      (token.name === SummaryAdmission.name ? { cooling } : undefined) as typeof token.service,
+    onOpen: () => {},
+    resource: (_key, create) => create(),
+  }
+  conversations(host as ExtensionHost)
+  const [[token, service]] = implement.mock.calls
+  expect(token).toBe(ConversationsApi)
+  const api = service as ConversationsService
+  const ask = (receipt: Parameters<ConversationsService['askSummaryModel']>[4]) =>
+    api.askSummaryModel(models, 'Summarize.', 'Source text.', new AbortController().signal, receipt)
+  const model = { provider: 'acme', id: 'mini', thinking: 'off' } as const
+  const response = await ask({ model })
+  expect(response).toMatchObject({ provider: 'acme', model: 'mini', stopReason: 'stop' })
+  limited = true
+
+  const save = vi.fn<(received: ResponseReceipt) => Promise<ResponseReceipt>>(
+    async (received) => received,
+  )
+  expect(await ask({ model, save })).toBeUndefined()
+  expect(acme.requests.map((request) => request.model)).toEqual(['acme/mini'])
+  expect(save).not.toHaveBeenCalled()
+  expect(await ask({ model: { ...model, id: 'large' } })).toMatchObject({ model: 'large' })
+  expect(await ask({ model: { ...model, provider: 'other' } })).toMatchObject({ provider: 'other' })
+
+  cooling.mockClear()
+  expect(await ask({ model, response, save })).toBe(response)
+  expect(cooling).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+  expect(acme.requests.map((request) => request.model)).toEqual(['acme/mini', 'acme/large'])
+  expect(other.requests.map((request) => request.model)).toEqual(['other/mini'])
+})
 
 async function launch({
   user,

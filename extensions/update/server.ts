@@ -299,6 +299,7 @@ async function ask(host: ExtensionHost, input: string) {
     AbortSignal.timeout(60_000),
     { model },
   )
+  if (!response) return null
   return response.stopReason === 'stop' ? response.text : undefined
 }
 
