@@ -10,7 +10,7 @@ import {
   useDocOf,
   useTasks,
 } from '@/sdk/solid'
-import { AutoPlayedNote, Held, Limit, Note } from './entries.solid.tsx'
+import { AutoPlayedNote, Cooldown, Held, Limit, Note } from './entries.solid.tsx'
 import { parkedConversations } from './parked.web.ts'
 import { PauseAction, PauseDoc, PlayAction } from './refs.ts'
 import { Hint, Item, Play } from './status.solid.tsx'
@@ -30,13 +30,15 @@ export default defineWebExtension({
       { component: Item, order: -3, phone: true },
       { component: Play, order: -3, phone: true },
     ],
-    'composer.status': [Hint],
+    'composer.status': [{ component: Hint, order: -1 }],
   },
   entries: {
     'pause.note': Note,
-    'pause.limit': attention(Limit),
+    'pause.limit': Limit,
     'pause.autoplay': AutoPlayedNote,
     'pause.held': Held,
+    'pause.cooldown': attention(Cooldown),
+    'pause.cooldown-child': Held,
   },
   commands: [
     {
