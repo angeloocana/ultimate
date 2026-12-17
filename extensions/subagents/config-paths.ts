@@ -1,5 +1,6 @@
+import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 function destination(path: string, cwd: string) {
@@ -9,9 +10,24 @@ function destination(path: string, cwd: string) {
   return resolve(cwd, named)
 }
 
+function onDisk(path: string): string {
+  if (existsSync(path)) return realpathSync.native(path)
+  const parent = dirname(path)
+  return parent === path ? path : join(onDisk(parent), basename(path))
+}
+
 const inside = (root: string, target: string) => {
   const rest = relative(root, target)
   return rest && !rest.startsWith('..') && !rest.startsWith('/') ? rest.split('/') : undefined
+}
+
+function allowed(target: string, roots: { project: string; userHome: string }) {
+  if (target === join(roots.project, '.gitignore')) return true
+  return [roots.project, roots.userHome].some((root) => {
+    const [first, second, ...rest] = inside(root, target) ?? []
+    if (first !== '.ultimate' || second === undefined) return false
+    return !rest.length || !['extensions', 'projects'].includes(second.toLowerCase())
+  })
 }
 
 export function isConfigPath(
@@ -19,12 +35,10 @@ export function isConfigPath(
   roots: { cwd: string; project: string; userHome: string },
 ) {
   const target = destination(path, roots.cwd)
-  if (target === join(roots.project, '.gitignore')) return true
-  return [roots.project, roots.userHome].some((root) => {
-    const [first, second, ...rest] = inside(root, target) ?? []
-    if (first !== '.ultimate' || second === undefined) return false
-    return !rest.length || !['extensions', 'projects'].includes(second)
-  })
+  return (
+    allowed(target, roots) &&
+    allowed(onDisk(target), { project: onDisk(roots.project), userHome: onDisk(roots.userHome) })
+  )
 }
 
 export const configPathRefusal = (path: string, roots: { project: string; userHome: string }) =>
