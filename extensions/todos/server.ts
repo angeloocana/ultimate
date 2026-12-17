@@ -1,4 +1,4 @@
-import { int, obj, opt, str } from '@earendil-works/pi-schema'
+import { int, nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
 import {
   defineDoc,
@@ -76,6 +76,13 @@ function validPriority(value: unknown) {
   return priority
 }
 
+function validConversation(value: unknown) {
+  if (value === undefined) return undefined
+  if (!Number.isInteger(value) || (value as number) < 1)
+    throw new Error('conversation must be a conversation id, a positive integer such as 1234')
+  return value as number
+}
+
 function validDue(value: unknown) {
   if (value === undefined) return undefined
   if (!isCalendarDay(value)) throw new Error('due must be a calendar date (YYYY-MM-DD)')
@@ -102,12 +109,8 @@ export async function add(tx: Tx, input: Untrusted<AddTodoArgs>): Promise<Todo> 
   if (!owner) throw new Error("owner must be 'user' or 'ultimate'")
   const priority = validPriority(input.priority)
   const due = validDue(input.due)
-  const todo = await append(tx, {
-    text,
-    owner,
-    ...(priority === undefined ? {} : { priority }),
-    ...(due === undefined ? {} : { due }),
-  })
+  const conversation = validConversation(input.conversation)
+  const todo = await append(tx, { text, owner, priority, due, conversation })
   if (receipts && typeof key === 'string') {
     receipts.keys.push({ key, todo: copyTodoBeyondTransaction(todo) })
     receipts.keys.splice(0, receipts.keys.length - KEY_LIMIT)
@@ -115,7 +118,9 @@ export async function add(tx: Tx, input: Untrusted<AddTodoArgs>): Promise<Todo> 
   return todo
 }
 
-type CarriedTodo = Pick<Todo, 'text' | 'owner' | 'priority' | 'due'> & { at?: number }
+type CarriedTodo = Pick<Todo, 'text' | 'owner' | 'priority' | 'due' | 'conversation'> & {
+  at?: number
+}
 
 async function append(tx: Tx, item: CarriedTodo): Promise<Todo> {
   const todos = await tx.doc(Todos, ROOT_CONVERSATION_ID)
@@ -126,6 +131,7 @@ async function append(tx: Tx, item: CarriedTodo): Promise<Todo> {
     at: item.at ?? Date.now(),
     ...(item.priority === undefined ? {} : { priority: item.priority }),
     ...(item.due === undefined ? {} : { due: item.due }),
+    ...(item.conversation === undefined ? {} : { conversation: item.conversation }),
   }
   todos.items.push(todo)
   return copyTodoBeyondTransaction(todo)
@@ -142,10 +148,14 @@ export async function update(tx: Tx, input: Untrusted<UpdateTodoArgs>) {
   const text = input.text === undefined ? undefined : validText(input.text)
   const priority = validPriority(input.priority)
   const due = input.due === null ? undefined : validDue(input.due)
+  const conversation =
+    input.conversation === null ? undefined : validConversation(input.conversation)
   if (text !== undefined) todo.text = text
   if (priority !== undefined) todo.priority = priority
   if (due !== undefined) todo.due = due
   else if (input.due === null) delete todo.due
+  if (conversation !== undefined) todo.conversation = conversation
+  else if (input.conversation === null) delete todo.conversation
   return copyTodoBeyondTransaction(todo)
 }
 
@@ -174,6 +184,7 @@ function metadata(todo: Todo, today: string) {
     const status = dueStatus(todo.due, today)
     fields.push(`due: ${todo.due}${status ? ` (${status})` : ''}`)
   }
+  if (todo.conversation !== undefined) fields.push(`work: #${todo.conversation}`)
   return fields.length ? ` [${fields.join(', ')}]` : ''
 }
 
@@ -325,7 +336,7 @@ export default function todosExtension(host: ExtensionHost) {
       defineTool({
         name: 'todo',
         deferred: true,
-        description: `The project's to-dos, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?}, done {id}, update {id, text?, priority?, due?} for an open one, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. Use priority 'high', 'normal' or 'low' and a local calendar due date (YYYY-MM-DD). The user manages to-dos in the Inbox; never add one for a question, which already appears there. Keep open loops here, not in codemode store. Other projects read this list with ultimate.doc('todos', 1, {project}) and ask you to add through tools.tell.`,
+        description: `The project's to-dos, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?, conversation?}, done {id}, update {id, text?, priority?, due?, conversation?} for an open one, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. Use priority 'high', 'normal' or 'low' and a local calendar due date (YYYY-MM-DD). Set conversation to the branch id that carries the work (null clears it): the Work overview reads only this link, never #ids in the text. The user manages to-dos in the Inbox; never add one for a question, which already appears there. Keep open loops here, not in codemode store. Other projects read this list with ultimate.doc('todos', 1, {project}) and ask you to add through tools.tell.`,
         parameters: obj({
           action: strEnum(['add', 'done', 'list', 'update']),
           text: opt(str({ maxLength: TEXT_CHARS })),
@@ -333,6 +344,7 @@ export default function todosExtension(host: ExtensionHost) {
           priority: opt(strEnum(PRIORITIES)),
           due: opt(str({ description: 'Local calendar date (YYYY-MM-DD)' })),
           id: opt(int({ minimum: 1 })),
+          conversation: opt(nullable(int({ minimum: 1 }))),
         }),
         execute: async function executeOnceWithoutReplay(args, api, ctx) {
           const result = await api.commit(async (tx) => {
@@ -342,8 +354,14 @@ export default function todosExtension(host: ExtensionHost) {
               )
             const today = localDay(Date.now())
             if (args.action === 'add') {
-              const { text, owner, priority, due } = args
-              const todo = await add(tx, { text, owner, priority, due })
+              const { text, owner, priority, due, conversation } = args
+              const todo = await add(tx, {
+                text,
+                owner,
+                priority,
+                due,
+                conversation: conversation ?? undefined,
+              })
               return `Added ${todo.id} for ${todo.owner}${metadata(todo, today)}: ${todo.text}`
             }
             if (args.action === 'done') {
@@ -351,8 +369,8 @@ export default function todosExtension(host: ExtensionHost) {
               return `Done ${todo.id}: ${todo.text}`
             }
             if (args.action === 'update') {
-              const { id, text, priority, due } = args
-              const todo = await update(tx, { id, text, priority, due })
+              const { id, text, priority, due, conversation } = args
+              const todo = await update(tx, { id, text, priority, due, conversation })
               return `Updated ${todo.id}${metadata(todo, today)}: ${todo.text}`
             }
             return (

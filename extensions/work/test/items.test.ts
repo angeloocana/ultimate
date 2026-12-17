@@ -1,0 +1,132 @@
+import type { ConversationId } from '@earendil-works/pi-durable'
+import { expect, it } from 'vitest'
+import { workItems } from '../items.web.ts'
+import type { Facts } from '../items.web.ts'
+import type { Todo } from '../../todos/refs.ts'
+
+const id = (n: number) => n as ConversationId
+const todo = (n: number, fields: Partial<Todo> = {}): Todo => ({
+  id: n,
+  text: `To-do ${n}`,
+  owner: 'ultimate',
+  at: n,
+  ...fields,
+})
+const idle = (title: string, inputAt = 0): Facts => ({ title, inputAt })
+
+type Input = Parameters<typeof workItems>[0]
+
+function rows(input: Partial<Omit<Input, 'facts'>> & { facts?: Record<number, Facts> }) {
+  const facts = input.facts ?? {}
+  return workItems({
+    branches: Object.keys(facts).map((key) => id(Number(key))),
+    todos: [],
+    questions: [],
+    timers: [],
+    ...input,
+    facts: (n) => facts[n],
+  }).map(({ key, section, reason, priority, next, todos }) => ({
+    key,
+    section,
+    reason,
+    ...(priority ? { priority } : {}),
+    ...(next ? { next } : {}),
+    ...(key.startsWith('conversation:') && todos.length ? { todos } : {}),
+  }))
+}
+
+it('joins a to-do to a branch only by its link and shows a recheck as a next check, not a resume', () => {
+  const recheck = Date.UTC(2026, 11, 17, 17, 36)
+  expect(
+    rows({
+      facts: {
+        100: { ...idle('Try the two-line layout'), timer: { name: 'A7 recheck', at: recheck } },
+        200: idle('Older idle branch'),
+      },
+      todos: [
+        todo(1, { text: 'Trial on #100 rechecks at 12:36', priority: 'high' }),
+        todo(2, { text: 'Same trial', priority: 'high', conversation: 100 }),
+        todo(3, { text: 'Follow-up', priority: 'low', conversation: 100 }),
+        todo(4, { text: 'Done one', conversation: 200, done: 9 }),
+      ],
+      timers: [{ name: 'A7 recheck', nextAt: recheck, subscribers: [100] }],
+    }),
+  ).toEqual([
+    {
+      key: 'conversation:100',
+      section: 'scheduled',
+      reason: 'Idle',
+      priority: 'high',
+      next: { label: 'Next check · A7 recheck', at: recheck },
+      todos: [2, 3],
+    },
+    { key: 'todo:1', section: 'backlog', reason: 'To-do · No linked work', priority: 'high' },
+    { key: 'conversation:200', section: 'backlog', reason: 'Idle · No scheduled check found' },
+  ])
+})
+
+it('keeps unknowns visible: stale links, questions from elsewhere and timers that wake no branch', () => {
+  expect(
+    rows({
+      facts: { 100: { ...idle('Asks'), question: 51, preview: true } },
+      todos: [
+        todo(1, { conversation: 999 }),
+        todo(2, { owner: 'user' }),
+        todo(3, { owner: 'user', conversation: 100 }),
+      ],
+      questions: [
+        { id: 51, from: id(100), at: 1, title: 'Approve the preview?' },
+        { id: 52, from: id(5), at: 2, title: 'Which plan?' },
+      ],
+      timers: [{ name: 'Nightly backup', nextAt: 50, subscribers: [5] }],
+    }),
+  ).toEqual([
+    {
+      key: 'conversation:100',
+      section: 'approval',
+      reason: 'Preview awaits you',
+      priority: 'normal',
+      todos: [3],
+    },
+    { key: 'message:52', section: 'approval', reason: 'Question for you' },
+    {
+      key: 'automation:Nightly backup',
+      section: 'scheduled',
+      reason: 'Automation',
+      next: { label: 'Next run', at: 50 },
+    },
+    {
+      key: 'todo:1',
+      section: 'backlog',
+      reason: 'To-do · #999 is not an open branch',
+      priority: 'normal',
+    },
+  ])
+})
+
+it('orders blocked work by why it waits, and running work by priority then age', () => {
+  expect(
+    rows({
+      facts: {
+        1: {
+          ...idle('Rate limited'),
+          working: true,
+          waiting: 'Waiting on rate limit · retry 13:00',
+        },
+        2: { ...idle('Paused'), paused: true, working: true },
+        3: { ...idle('Asked @ultimate'), replyFrom: '@ultimate' },
+        4: { ...idle('Failed'), failed: true },
+        5: { ...idle('Landing', 9), landing: 'landing' },
+        6: { ...idle('Working', 1), working: true },
+      },
+      todos: [todo(9, { conversation: 5, priority: 'high' })],
+    }).map(({ key, section, reason }) => `${section} ${key} ${reason}`),
+  ).toEqual([
+    'blocked conversation:1 Waiting on rate limit · retry 13:00',
+    'blocked conversation:2 Paused',
+    'blocked conversation:3 Waits on @ultimate',
+    'blocked conversation:4 Last run failed',
+    'running conversation:5 Landing',
+    'running conversation:6 Working',
+  ])
+})

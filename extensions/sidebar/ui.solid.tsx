@@ -18,6 +18,8 @@ export { RowEnd } from './points.web.ts'
 export { Unlisted } from './points.web.ts'
 /** The project switcher shown below the project heading on phones, provided by `projects`. */
 export { ProjectSwitch } from './points.web.ts'
+/** Every open branch, as the sidebar's In flight lists them (not concluded, not landed since its latest input). */
+export { useOpenBranches } from './flights.solid.tsx'
 
 /** Folder `folder`'s colour, shaded apart from its `family` (the other folders shown beside it), as the sidebar draws it. */
 export function ProjectSwatch(props: {

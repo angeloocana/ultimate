@@ -161,6 +161,24 @@ it('updates an open to-do in place, refusing unknown ids, bad text and done ones
   await expect(update(tx, { id: added.id, text: 'Too late' })).rejects.toThrow('already done')
 })
 
+it('links a to-do to the conversation carrying its work without touching its text', async () => {
+  const { tx } = fakeTx()
+  const added = await add(tx, { text: 'Trial #4321 at 12:36', owner: 'ultimate', priority: 'high' })
+  expect(added.conversation).toBeUndefined()
+  const linked = await update(tx, { id: added.id, conversation: 1234 })
+  expect(linked).toEqual({ ...added, conversation: 1234 })
+  expect(await update(tx, { id: added.id, priority: 'low' })).toMatchObject({ conversation: 1234 })
+  const cleared = await update(tx, { id: added.id, conversation: null })
+  expect(cleared).toEqual({ ...added, priority: 'low' })
+  expect((await add(tx, { text: 'New', owner: 'ultimate', conversation: 7 })).conversation).toBe(7)
+  await expect(update(tx, { id: added.id, conversation: 0 })).rejects.toThrow(
+    'conversation must be a conversation id',
+  )
+  await expect(add(tx, { text: 'Bad', owner: 'user', conversation: '#12' })).rejects.toThrow(
+    'conversation must be a conversation id',
+  )
+})
+
 it('gives @ultimate a baseline, then only added, updated, reopened and closed to-dos', async () => {
   const { tx } = fakeTx()
   const content = async () => (await noteFor(tx, ULTIMATE, 0))?.entries[0].model[0].content
