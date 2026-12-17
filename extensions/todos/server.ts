@@ -6,9 +6,10 @@ import {
   defineTool,
   GenerationTask,
   hook,
+  InboxDoc,
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, Tx } from '@earendil-works/pi-durable'
+import type { ConversationId, EntryId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction, unwrap } from '../../lib/actions.ts'
 import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
@@ -33,7 +34,10 @@ export const Todos = defineDoc<{ next: number; items: Todo[] }>({
   fork: 'initial',
   initial: () => ({ next: 1, items: [] }),
 })
-const LastOpenListCommittedWithInput = defineDoc<{ key?: string }>({
+type OpenItems = Record<string, { owner: Todo['owner']; details: string }>
+type OpenSnapshot = { head: EntryId | null; next: number; open: OpenItems }
+
+const LastOpenListCommittedWithInput = defineDoc<{ snapshot?: OpenSnapshot; key?: string }>({
   kind: 'todos.seen',
   checkpointWhen: checkpointEvery(100),
   version: 1,
@@ -173,39 +177,104 @@ function metadata(todo: Todo, today: string) {
   return fields.length ? ` [${fields.join(', ')}]` : ''
 }
 
+const details = (todo: Todo, today: string) => `${metadata(todo, today)}: ${todo.text}`
+const EMPTY_LIST = 'No to-dos are open.'
+
 function listText(items: readonly Todo[], today: string) {
   const open = items.filter((item) => item.done === undefined)
   if (!open.length) return undefined
   const mine = open.filter((item) => item.owner === 'ultimate')
   const theirs = open.filter((item) => item.owner === 'user')
-  const line = (todo: Todo) => `- ${todo.id}${metadata(todo, today)}: ${todo.text}`
+  const line = (todo: Todo) => `- ${todo.id}${details(todo, today)}`
   return [
     ...(mine.length ? ['Yours:', ...mine.map(line)] : []),
     ...(theirs.length ? ["The user's:", ...theirs.map(line)] : []),
   ].join('\n')
 }
 
+function changesText(previous: OpenSnapshot, open: OpenItems) {
+  const lines = []
+  for (const [id, item] of Object.entries(open)) {
+    const before = previous.open[id]
+    if (before?.owner === item.owner && before.details === item.details) continue
+    const change = before ? 'Updated' : Number(id) < previous.next ? 'Reopened' : 'Added'
+    lines.push(`- ${change} ${id} for ${item.owner}${item.details}`)
+  }
+  for (const id of Object.keys(previous.open)) {
+    if (!(id in open)) lines.push(`- Closed ${id}`)
+  }
+  if (!lines.length) return undefined
+  if (!Object.keys(open).length) lines.push(EMPTY_LIST)
+  return `To-do changes:\n${lines.join('\n')}`
+}
+
+async function notedBeforeFirstInputAfterHead(
+  tx: Tx,
+  conversationId: ConversationId,
+  head: EntryId,
+) {
+  let cursor: Parameters<Tx['scanEntries']>[2]
+  do {
+    const page = await tx.scanEntries(
+      { conversationId, minEntryId: head, order: 'ascending' },
+      100,
+      cursor,
+    )
+    for (const entry of page.items) {
+      if (entry.input === true) return false
+      if (entry.kind === 'todos.note') return true
+    }
+    cursor = page.next
+  } while (cursor !== undefined)
+  return false
+}
+
 export async function noteFor(tx: Tx, conversationId: ConversationId, now: number) {
-  const items = (await tx.doc(Todos, ROOT_CONVERSATION_ID)).items
-  const text = listText(items, localDay(now))
-  const key = text ?? ''
+  const { items, next } = await tx.doc(Todos, ROOT_CONVERSATION_ID)
+  const today = localDay(now)
+  const open = Object.fromEntries(
+    items
+      .filter((item) => item.done === undefined)
+      .map((item) => [item.id, { owner: item.owner, details: details(item, today) }] as const),
+  )
   const seen = await tx.doc(LastOpenListCommittedWithInput, conversationId)
-  if ((seen.key ?? '') === key) return undefined
-  seen.key = key
+  const previous = seen.snapshot
+  const marker = await tx.latestHeadMarker(conversationId)
+  const head = marker?.id ?? null
+  const pendingHead = (await tx.doc(InboxDoc, conversationId)).items.some(
+    (item) =>
+      item.mode === 'write' &&
+      (item.entry.head === 'self' ||
+        (typeof item.entry.head === 'number' &&
+          (marker === undefined || item.entry.head >= marker.head))),
+  )
+  let content: string
+  if (
+    previous &&
+    !pendingHead &&
+    (previous.head === head ||
+      (head !== null && (await notedBeforeFirstInputAfterHead(tx, conversationId, head))))
+  ) {
+    const changes = changesText(previous, open)
+    if (!changes) {
+      previous.head = head
+      previous.next = next
+      return undefined
+    }
+    content = changes
+  } else {
+    const text = listText(items, today)
+    if (!text && !previous && seen.key === undefined && !pendingHead) return undefined
+    content = text ? `Open to-dos (todo tool: done when finished):\n${text}` : EMPTY_LIST
+  }
+  seen.snapshot = { head, next, open }
+  delete seen.key
   return {
     entries: [
       {
         kind: 'todos.note',
-        data: { open: items.filter((item) => item.done === undefined).length },
-        model: [
-          {
-            role: 'user' as const,
-            content: text
-              ? `Open to-dos (todo tool: done when finished):\n${text}`
-              : 'No to-dos are open.',
-            timestamp: now,
-          },
-        ],
+        data: { open: Object.keys(open).length },
+        model: [{ role: 'user' as const, content, timestamp: now }],
       },
     ],
   }

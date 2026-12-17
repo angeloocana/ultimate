@@ -26,6 +26,7 @@ function fakeTx() {
   return {
     docs,
     tx: {
+      latestHeadMarker: async () => undefined,
       doc: async (
         { definition: def }: { definition: { kind: string; initial: () => object } },
         id: number,
@@ -160,24 +161,33 @@ it('updates an open to-do in place, refusing unknown ids, bad text and done ones
   await expect(update(tx, { id: added.id, text: 'Too late' })).rejects.toThrow('already done')
 })
 
-it('tells @ultimate the open list only when it changed', async () => {
+it('gives @ultimate a baseline, then only added, updated, reopened and closed to-dos', async () => {
   const { tx } = fakeTx()
   const content = async () => (await noteFor(tx, ULTIMATE, 0))?.entries[0].model[0].content
   expect(await content()).toBeUndefined()
   await add(tx, { text: 'Mine', owner: 'ultimate' })
   await add(tx, { text: 'Theirs', owner: 'user' })
+  await add(tx, { text: 'Dormant', owner: 'user', priority: 'low' })
+  await mark(tx, 3, true)
+  await add(tx, { text: 'Unchanged', owner: 'ultimate' })
   expect(await content()).toBe(
-    "Open to-dos (todo tool: done when finished):\nYours:\n- 1: Mine\nThe user's:\n- 2: Theirs",
+    "Open to-dos (todo tool: done when finished):\nYours:\n- 1: Mine\n- 4: Unchanged\nThe user's:\n- 2: Theirs",
   )
   expect(await content()).toBeUndefined()
-  await update(tx, { id: 1, text: 'Mine, now cheaper' })
-  expect(await content()).toBe(
-    "Open to-dos (todo tool: done when finished):\nYours:\n- 1: Mine, now cheaper\nThe user's:\n- 2: Theirs",
-  )
-  expect(await content()).toBeUndefined()
-  await mark(tx, 1, true)
+
+  await update(tx, { id: 1, text: 'Mine, now cheaper', priority: 'high' })
   await mark(tx, 2, true)
-  expect(await content()).toBe('No to-dos are open.')
+  await mark(tx, 3, false)
+  await add(tx, { text: 'New loop', owner: 'user' })
+  expect(await content()).toBe(
+    'To-do changes:\n- Updated 1 for ultimate [priority: high]: Mine, now cheaper\n- Reopened 3 for user [priority: low]: Dormant\n- Added 5 for user: New loop\n- Closed 2',
+  )
+  expect(await content()).toBeUndefined()
+
+  for (const id of [1, 3, 4, 5]) await mark(tx, id, true)
+  expect(await content()).toBe(
+    'To-do changes:\n- Closed 1\n- Closed 3\n- Closed 4\n- Closed 5\nNo to-dos are open.',
+  )
   expect(await content()).toBeUndefined()
 })
 
@@ -185,14 +195,19 @@ it('updates the open note at local midnight on the due day and the next day only
   const { tx } = fakeTx()
   const due = '2026-11-23'
   await add(tx, { text: 'Submit the form', owner: 'user', priority: 'high', due })
+  await add(tx, { text: 'No due date', owner: 'ultimate' })
   const content = async (day: number, hour = 0) =>
     (await noteFor(tx, ULTIMATE, new Date(2026, 10, day, hour).getTime()))?.entries[0].model[0]
       .content
   expect(await content(21)).toContain(`priority: high, due: ${due}]`)
   expect(await content(22, 23)).toBeUndefined()
-  expect(await content(23)).toContain(`due: ${due} (today)`)
+  expect(await content(23)).toBe(
+    `To-do changes:\n- Updated 1 for user [priority: high, due: ${due} (today)]: Submit the form`,
+  )
   expect(await content(23, 23)).toBeUndefined()
-  expect(await content(24)).toContain(`due: ${due} (overdue)`)
+  expect(await content(24)).toBe(
+    `To-do changes:\n- Updated 1 for user [priority: high, due: ${due} (overdue)]: Submit the form`,
+  )
   expect(await content(25)).toBeUndefined()
 })
 

@@ -16,10 +16,12 @@ belongs to @ultimate: it is deferred and named in `agents/ultimate.md`, and any 
 coordinator that wants something on the list asks @ultimate. `update` changes an open to-do's text, priority or
 due date in place, keeping its id, owner and added time; a done one is refused and keeps its text.
 
-Whenever the open list changed since @ultimate last heard it, the input that starts its next run goes in after a
-`todos.note` entry listing its open to-dos and the user's, by id (`No to-dos are open.` once the last one is ticked).
-Due-today and overdue status use the host’s calendar, so the note can change without an edit; it never starts a
-run on its own. An unchanged list adds nothing. The note is never part of the system prompt, so the prompt cache holds.
+Before the input that starts @ultimate's next run, a model-only `todos.note` gives the full open list on first use
+or after a context reset or compaction. Later notes list only Added, Updated, Reopened, and Closed to-dos by ID.
+Open changes give the owner and current details; closing the last item also says `No to-dos are open.`
+The private snapshot and note commit together with the input, including when a queued context write lands before
+it. Due-today and overdue status use the host's calendar, so only affected items can change without an edit.
+Unchanged lists add nothing. Notes never start a run or enter the system prompt, so the prompt cache holds.
 
 ## Other projects
 
