@@ -9,6 +9,7 @@ import {
   events,
   formatAgo,
   formatTime,
+  notify,
   showSurface,
   switchConversation,
   useDocOf,
@@ -39,11 +40,17 @@ function useOpen() {
       return
     }
     if (item.automation !== undefined) {
-      openAutomation(item.automation)
+      openAutomation(item.automation, () => standing()?.ultimate)
       return
     }
     const id = item.conversation ?? standing()?.ultimate
-    if (id === undefined) return
+    if (id === undefined) {
+      notify({
+        level: 'error',
+        message: '@ultimate has not started yet: open it from the sidebar, then try again.',
+      })
+      return
+    }
     showSurface('agent')
     switchConversation(id)
   }
