@@ -122,7 +122,7 @@ function Row(props: { item: Item; now: number }) {
         >
           {(next) => (
             <span class="font-mono text-[11px] tabular-nums">
-              {next().label} ·{' '}
+              · {next().label} ·{' '}
               <time datetime={new Date(next().at).toISOString()}>{when(next().at, props.now)}</time>
             </span>
           )}
