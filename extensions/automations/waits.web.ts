@@ -7,6 +7,7 @@ export function timerWaits(
   return (automations ?? [])
     .filter((a) => a.enabled)
     .map((a) => ({
+      id: a.id,
       name: a.name,
       nextAt: a.nextAt,
       subscribers: a.subscribers.flatMap((subscriber) => {

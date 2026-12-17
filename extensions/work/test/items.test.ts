@@ -77,8 +77,12 @@ it('keeps unknowns visible: stale links, questions from elsewhere and timers tha
       questions: [
         { id: 51, from: id(100), at: 1, title: 'Approve the preview?' },
         { id: 52, from: id(5), at: 2, title: 'Which plan?' },
+        { id: 53, from: id(5), at: 3, title: 'Which day?' },
       ],
-      timers: [{ name: 'Nightly backup', nextAt: 50, subscribers: [5] }],
+      timers: [
+        { id: 'A3', name: 'Nightly backup', nextAt: 50, subscribers: [5] },
+        { id: 'A4', name: 'Nightly backup', nextAt: 60, subscribers: [] },
+      ],
     }),
   ).toEqual([
     {
@@ -88,12 +92,18 @@ it('keeps unknowns visible: stale links, questions from elsewhere and timers tha
       priority: 'normal',
       todos: [3],
     },
-    { key: 'message:52', section: 'approval', reason: 'Question for you' },
+    { key: 'questions:5', section: 'approval', reason: '2 questions for you' },
     {
-      key: 'automation:Nightly backup',
+      key: 'automation:A3',
       section: 'scheduled',
       reason: 'Automation',
       next: { label: 'Next run', at: 50 },
+    },
+    {
+      key: 'automation:A4',
+      section: 'scheduled',
+      reason: 'Automation',
+      next: { label: 'Next run', at: 60 },
     },
     {
       key: 'todo:1',
@@ -114,7 +124,7 @@ it('orders blocked work by why it waits, and running work by priority then age',
           waiting: 'Waiting on rate limit · retry 13:00',
         },
         2: { ...idle('Paused'), paused: true, working: true },
-        3: { ...idle('Asked @ultimate'), replyFrom: '@ultimate' },
+        3: { ...idle('Paused while rate limited'), paused: true, waiting: 'Retry 14:00' },
         4: { ...idle('Failed'), failed: true },
         5: { ...idle('Landing', 9), landing: 'landing' },
         6: { ...idle('Working', 1), working: true },
@@ -124,7 +134,7 @@ it('orders blocked work by why it waits, and running work by priority then age',
   ).toEqual([
     'blocked conversation:1 Waiting on rate limit · retry 13:00',
     'blocked conversation:2 Paused',
-    'blocked conversation:3 Waits on @ultimate',
+    'blocked conversation:3 Retry 14:00',
     'blocked conversation:4 Last run failed',
     'running conversation:5 Landing',
     'running conversation:6 Working',

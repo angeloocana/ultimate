@@ -23,11 +23,10 @@ export type Facts = {
   waiting?: string
   working?: boolean
   failed?: boolean
-  replyFrom?: string
   timer?: { name: string; at: number }
 }
 
-export type Timer = { name: string; nextAt: number; subscribers: readonly number[] }
+export type Timer = { id?: string; name: string; nextAt: number; subscribers: readonly number[] }
 export type Question = {
   id: number
   from: ConversationId | 'user' | 'remote'
@@ -46,6 +45,7 @@ export type Item = {
   priority?: TodoPriority
   conversation?: ConversationId
   question?: number
+  automation?: string
   todos: number[]
 }
 
@@ -69,11 +69,10 @@ function branchState(facts: Facts): BranchItem {
       section: 'running',
       reason: facts.landing === 'landing' ? 'Landing' : 'Submitted to the lander',
     }
-  if (facts.paused) return { section: 'blocked', reason: 'Paused' }
   if (facts.waiting) return { section: 'blocked', reason: facts.waiting }
+  if (facts.paused) return { section: 'blocked', reason: 'Paused' }
   if (facts.working) return { section: 'running', reason: 'Working' }
   if (facts.failed) return { section: 'blocked', reason: 'Last run failed' }
-  if (facts.replyFrom) return { section: 'blocked', reason: `Waits on ${facts.replyFrom}` }
   if (facts.timer)
     return {
       section: 'scheduled',
@@ -135,24 +134,30 @@ export function workItems(input: {
       todos: todos.map((todo) => todo.id),
     })
   }
+  const asked = new Map<string, Question[]>()
   for (const question of input.questions) {
     if (typeof question.from === 'number' && open.has(question.from)) continue
+    asked.set(String(question.from), [...(asked.get(String(question.from)) ?? []), question])
+  }
+  for (const [from, questions] of asked) {
+    const [first] = questions.toSorted((a, b) => a.at - b.at)
     items.push({
-      key: `message:${question.id}`,
+      key: `questions:${from}`,
       kind: 'question',
       section: 'approval',
-      title: question.title,
-      reason: 'Question for you',
-      at: question.at,
-      question: question.id,
-      ...(typeof question.from === 'number' ? { conversation: question.from } : {}),
+      title: first.title,
+      reason: questions.length === 1 ? 'Question for you' : `${questions.length} questions for you`,
+      at: first.at,
+      question: first.id,
+      ...(typeof first.from === 'number' ? { conversation: first.from } : {}),
       todos: [],
     })
   }
   for (const timer of input.timers) {
     if (timer.subscribers.some((id) => open.has(id as ConversationId))) continue
     items.push({
-      key: `automation:${timer.name}`,
+      key: `automation:${timer.id ?? timer.name}`,
+      ...(timer.id === undefined ? {} : { automation: timer.id }),
       kind: 'automation',
       section: 'scheduled',
       title: timer.name,

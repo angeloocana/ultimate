@@ -12,6 +12,7 @@ import {
 import type { ConversationId, EntryId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction, unwrap } from '../../lib/actions.ts'
+import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
 import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
@@ -78,9 +79,9 @@ function validPriority(value: unknown) {
 
 function validConversation(value: unknown) {
   if (value === undefined) return undefined
-  if (!Number.isInteger(value) || (value as number) < 1)
+  if (!isPositiveSafeInteger(value))
     throw new Error('conversation must be a conversation id, a positive integer such as 1234')
-  return value as number
+  return value
 }
 
 function validDue(value: unknown) {

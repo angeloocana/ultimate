@@ -140,7 +140,8 @@ working (purple), watching or scheduled (green), paused and done (grey).
 - **Automations tab** (right panel, after Activity; palette "Automations…"): every automation, worst first, with its
   trigger in words, state line, what a fire does, an enable switch, Run now or Restart, Edit and Delete. A script's
   "script" opens its watcher beside the script detail (pid, uptime, exit, fires, live output or source). Expanding a
-  row lists its runs. The panel follows the shown conversation: a watcher shows its script.
+  row lists its runs. The panel follows the shown conversation: a watcher shows its script. Other extensions open one
+  automation with its row expanded through `useOpenAutomation()` (`ui.solid.tsx`).
 - **Sidebar** (`sidebar.top`): up to five active automations, hidden when none; **status-line chip**: the active count
   in the worst colour. Both open the panel.
 - **Transcript:** the `automation` call and the inputs `automations.fired`, `.failed`, `.escalated`, `.writing` render

@@ -16,6 +16,7 @@ import { AutomationForm } from './form.solid.tsx'
 import { useAutomations, useRunSignature, useShown } from './live.solid.tsx'
 import { attention, lookOf, looks, worstFirst } from './looks.web.ts'
 import { Heading } from './parts.solid.tsx'
+import { EXPANDED } from './navigation.web.ts'
 import { AutomationRow } from './row.solid.tsx'
 import { ScriptDetail } from './script.solid.tsx'
 import type { Automation } from './refs.ts'
@@ -33,7 +34,7 @@ export function AutomationsPanel() {
   const list = () => polled().data ?? []
   const refreshList = () => polled().refetch()
   const commands = useCommands()
-  const [expanded, setExpanded] = useExtensionUiState<string[]>('expanded', [])
+  const [expanded, setExpanded] = useExtensionUiState<string[]>(EXPANDED, [])
   const [editor, setEditor] = createSignal<{
     automation?: Automation
     opener: HTMLElement | null

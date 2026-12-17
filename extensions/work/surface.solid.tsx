@@ -3,19 +3,20 @@ import { For, Show, createMemo } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   Header,
+  ROOT,
   Sidebar,
-  api,
   cn,
   events,
   formatAgo,
   formatTime,
-  openPanel,
   showSurface,
   switchConversation,
+  useDocOf,
   useNow,
 } from '@/sdk/solid'
+import { useOpenAutomation } from '../automations/ui.solid.tsx'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
-import { StandingAction } from '../subagents/refs.ts'
+import { StandingDoc } from '../subagents/refs.ts'
 import { useWork } from './data.solid.tsx'
 import { SECTIONS, sectionTitle } from './items.web.ts'
 import type { Item, Section } from './items.web.ts'
@@ -29,19 +30,23 @@ function when(at: number, now: number) {
   return today ? formatTime(at) : `${day.format(at)} ${formatTime(at)}`
 }
 
-async function open(item: Item) {
-  if (item.question !== undefined) {
-    events.emit('inbox:open', { key: `message:${item.question}` })
-    return
-  }
-  if (item.kind === 'automation') {
+function useOpen() {
+  const standing = useDocOf(() => ROOT, StandingDoc)
+  const openAutomation = useOpenAutomation()
+  return (item: Item) => {
+    if (item.question !== undefined) {
+      events.emit('inbox:open', { key: `message:${item.question}` })
+      return
+    }
+    if (item.automation !== undefined) {
+      openAutomation(item.automation)
+      return
+    }
+    const id = item.conversation ?? standing()?.ultimate
+    if (id === undefined) return
     showSurface('agent')
-    openPanel('automations')
-    return
+    switchConversation(id)
   }
-  const id = item.conversation ?? (await api.action(StandingAction, { name: 'ultimate' }))
-  showSurface('agent')
-  switchConversation(id)
 }
 
 const target = (item: Item) =>
@@ -53,13 +58,13 @@ const target = (item: Item) =>
         ? `#${item.conversation}`
         : '@ultimate'
 
-function Row(props: { item: Item; now: number }) {
+function Row(props: { item: Item; now: number; open: (item: Item) => void }) {
   return (
     <Button
       aria-label={`Open ${props.item.title} (${target(props.item)})`}
       class="flex w-full flex-col items-stretch gap-1 px-3 py-2.5 text-left focus-visible:ring-1"
       data-work-row={props.item.key}
-      onClick={() => open(props.item)}
+      onClick={() => props.open(props.item)}
       size={null}
       variant={null}
     >
@@ -132,14 +137,19 @@ function Row(props: { item: Item; now: number }) {
   )
 }
 
-function Group(props: { section: Section; items: readonly Item[]; now: number }) {
+function Group(props: {
+  section: Section
+  items: readonly Item[]
+  now: number
+  open: (item: Item) => void
+}) {
   return (
     <section aria-label={sectionTitle[props.section]} data-work-section={props.section}>
       <h2 class="section-label px-3 pt-4 pb-1">
         {sectionTitle[props.section]} · {props.items.length}
       </h2>
       <For each={props.items} keyed={(item) => item.key}>
-        {(item) => <Row item={item()} now={props.now} />}
+        {(item) => <Row item={item()} now={props.now} open={props.open} />}
       </For>
     </section>
   )
@@ -148,6 +158,7 @@ function Group(props: { section: Section; items: readonly Item[]; now: number })
 export function Work() {
   const work = useWork()
   const now = useNow(60_000)
+  const open = useOpen()
   const groups = createMemo(() =>
     SECTIONS.map((section) => ({
       section,
@@ -183,7 +194,14 @@ export function Work() {
                 }
               >
                 <For each={groups()} keyed={(group) => group.section}>
-                  {(group) => <Group items={group().items} now={now()} section={group().section} />}
+                  {(group) => (
+                    <Group
+                      items={group().items}
+                      now={now()}
+                      section={group().section}
+                      open={open}
+                    />
+                  )}
                 </For>
               </Show>
             </Show>
