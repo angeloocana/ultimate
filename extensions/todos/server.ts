@@ -208,7 +208,7 @@ function changesText(previous: OpenSnapshot, open: OpenItems) {
   return `To-do changes:\n${lines.join('\n')}`
 }
 
-async function notedBeforeFirstInputAfterHead(
+async function baselineBeforeFirstInputAfterHead(
   tx: Tx,
   conversationId: ConversationId,
   head: EntryId,
@@ -222,7 +222,8 @@ async function notedBeforeFirstInputAfterHead(
     )
     for (const entry of page.items) {
       if (entry.input === true) return false
-      if (entry.kind === 'todos.note') return true
+      if (entry.kind === 'todos.note' && (entry.data as { baseline?: boolean })?.baseline)
+        return true
     }
     cursor = page.next
   } while (cursor !== undefined)
@@ -248,13 +249,13 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
         (typeof item.entry.head === 'number' &&
           (marker === undefined || item.entry.head >= marker.head))),
   )
-  let content: string
-  if (
+  const inContext =
     previous &&
     !pendingHead &&
     (previous.head === head ||
-      (head !== null && (await notedBeforeFirstInputAfterHead(tx, conversationId, head))))
-  ) {
+      (head !== null && (await baselineBeforeFirstInputAfterHead(tx, conversationId, head))))
+  let content: string
+  if (inContext) {
     const changes = changesText(previous, open)
     if (!changes) {
       previous.head = head
@@ -273,7 +274,7 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
     entries: [
       {
         kind: 'todos.note',
-        data: { open: Object.keys(open).length },
+        data: { open: Object.keys(open).length, baseline: !inContext },
         model: [{ role: 'user' as const, content, timestamp: now }],
       },
     ],
