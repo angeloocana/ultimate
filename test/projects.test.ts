@@ -75,14 +75,14 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     join(a.host.home, 'ultimate.lock'),
     JSON.stringify({ pid: process.pid, port: a.port, project: aRoot }),
   )
-  const b = await launch(bRoot)
-  expect(b.vite.config.cacheDir).toBe(join(b.host.home, 'vite'))
   // Capture the actual ExtensionHost via an extension action, not a parallel test API.
   await mkdir(join(bRoot, '.ultimate/extensions/inventory'), { recursive: true })
   await writeFile(
     join(bRoot, '.ultimate/extensions/inventory/server.ts'),
     `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
   )
+  const b = await launch(bRoot)
+  expect(b.vite.config.cacheDir).toBe(join(b.host.home, 'vite'))
   await until(() =>
     b.extensions
       .info()
