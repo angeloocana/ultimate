@@ -10,10 +10,13 @@ afterEach(async () => {
   Reflect.deleteProperty(globalThis, 'testSettingsLoads')
 })
 
-const counted = `
+const source = `
 import { defineExtension } from '@earendil-works/pi-durable'
 export const reloadOnSettings = true
-export default () => {
+import { readFileSync } from 'node:fs'
+export default (host) => {
+  if (JSON.parse(readFileSync(host.userHome + '/.ultimate/settings.json', 'utf8')).broken)
+    throw new Error('broken settings')
   globalThis.testSettingsLoads = (globalThis.testSettingsLoads ?? 0) + 1
   return defineExtension({ name: 'counted' })
 }
@@ -34,7 +37,7 @@ it('reinstalls a reloadOnSettings extension once per settings change, and on eve
     "export default { root: 'web', optimizeDeps: { noDiscovery: true }, server: { watch: { useFsEvents: false, usePolling: false } } }",
   )
   await mkdir(join(root, 'extensions/counted'), { recursive: true })
-  await writeFile(join(root, 'extensions/counted/server.ts'), counted)
+  await writeFile(join(root, 'extensions/counted/server.ts'), source)
   const home = await temp()
   const settings = join(home, '.ultimate/settings.json')
   await mkdir(join(home, '.ultimate'))
@@ -65,4 +68,14 @@ it('reinstalls a reloadOnSettings extension once per settings change, and on eve
   new ProjectTrustStore(join(home, '.ultimate')).set(root, true)
   server.vite.watcher.emit('change', join(home, '.ultimate/trust.json'))
   await until(() => loads() === 7)
+
+  // A failed install keeps the old facet; restoring the settings it was installed with reinstalls it.
+  const info = () => server.extensions.info().find((entry) => entry.name === 'counted')!
+  await writeFile(settings, '{"broken":true}')
+  server.vite.watcher.emit('change', settings)
+  await until(() => info().server?.error !== undefined)
+  await writeFile(settings, '{"touched":2}')
+  server.vite.watcher.emit('change', settings)
+  await until(() => loads() === 8)
+  expect(info().server?.error).toBeUndefined()
 })

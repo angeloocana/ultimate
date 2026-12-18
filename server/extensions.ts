@@ -321,6 +321,7 @@ export async function loadExtensions(
       ...[...documents.values()].flat(),
     ].find((doc) => doc.definition.kind === kind)
   const openers = new Map<Opener, string>()
+  const appliedSettings = new Map<string, string>()
   type OpenRun = { run: Promise<void>; opened: AsyncDisposableStack; ending?: Promise<void> }
   const openRuns = new Map<Opener, OpenRun>()
   const runOpener = (callback: Opener) => {
@@ -336,6 +337,7 @@ export async function loadExtensions(
         const message = String(error)
         const record = records.get(name)
         if (record?.server) record.server.error = message
+        appliedSettings.delete(name)
         notice(`Extension ${name} onOpen failed: ${message}`)
         try {
           await opened.disposeAsync()
@@ -687,7 +689,6 @@ export async function loadExtensions(
     join(host.userHome, '.ultimate/trust.json'),
   ]
   let previousSettings: string | undefined
-  const appliedSettings = new Map<string, string>()
   let diagnostics: string[] = []
   const discoveryFailed = new Set<string>()
   async function discover() {
@@ -881,6 +882,7 @@ export async function loadExtensions(
           replaced = true
         } catch (error) {
           await dispose(facetHost)
+          appliedSettings.delete(name)
           record.server = {
             ...(previous?.server ?? { tools: [], sections: [], hooks: 0, docs: [] }),
             error: String(error),
