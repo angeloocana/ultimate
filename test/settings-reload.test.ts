@@ -1,0 +1,57 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { fauxServer, linkDependencies, temp, until } from './helpers.ts'
+
+const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => server.close()))
+  Reflect.deleteProperty(globalThis, 'testSettingsLoads')
+})
+
+const counted = `
+import { defineExtension } from '@earendil-works/pi-durable'
+export const reloadOnSettings = true
+export default () => {
+  globalThis.testSettingsLoads = (globalThis.testSettingsLoads ?? 0) + 1
+  return defineExtension({ name: 'counted' })
+}
+export const actions = { reload: (_, { host }) => host.reloadExtensions() }`
+
+// One settings write reaches the loader several times (the root watcher's "appeared", Vite's change, a late FSEvents
+// echo); each reinstalled every reloadOnSettings extension, so tailscale tore its Serve mapping down twice.
+it('reinstalls a reloadOnSettings extension once per settings change, and on every forced reload', async () => {
+  const root = await temp('ultimate-settings-reload-')
+  await linkDependencies(root)
+  await mkdir(join(root, 'web'))
+  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
+  await writeFile(
+    join(root, 'vite.config.ts'),
+    "export default { root: 'web', optimizeDeps: { noDiscovery: true }, server: { watch: { useFsEvents: false, usePolling: false } } }",
+  )
+  await mkdir(join(root, 'extensions/counted'), { recursive: true })
+  await writeFile(join(root, 'extensions/counted/server.ts'), counted)
+  const home = await temp()
+  const settings = join(home, '.ultimate/settings.json')
+  await mkdir(join(home, '.ultimate'))
+  await writeFile(settings, '{}')
+  const server = await fauxServer({ ultimateRoot: root, home, userHome: home })
+  servers.push(server)
+  const loads = () => (globalThis as { testSettingsLoads?: number }).testSettingsLoads ?? 0
+  const reload = () =>
+    server.extensions.invoke('counted', 'reload', null, new AbortController().signal)
+  expect(loads()).toBe(1)
+
+  await writeFile(settings, '{"touched":1}')
+  server.vite.watcher.emit('change', settings)
+  server.vite.watcher.emit('change', settings)
+  await until(() => loads() === 2)
+  await reload()
+  expect(loads()).toBe(3)
+  await writeFile(settings, '{"touched":2}')
+  server.vite.watcher.emit('change', settings)
+  await until(() => loads() === 4)
+  server.vite.watcher.emit('change', settings)
+  await reload()
+  expect(loads()).toBe(5)
+})

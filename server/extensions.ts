@@ -634,7 +634,7 @@ export async function loadExtensions(
       .then(() => {
         if (closed) return undefined
         beforeReload()
-        return heldForNewCore() ? undefined : reloadSettings()
+        return heldForNewCore() ? undefined : reloadSettings(true)
       })
     const recoveredQueueForLaterReloads = work.catch(() => changed())
     chain = recoveredQueueForLaterReloads
@@ -685,6 +685,7 @@ export async function loadExtensions(
     join(host.userHome, '.ultimate/trust.json'),
   ]
   let previousSettings: string | undefined
+  let appliedSettings: string | undefined
   let diagnostics: string[] = []
   const discoveryFailed = new Set<string>()
   async function discover() {
@@ -725,6 +726,7 @@ export async function loadExtensions(
     }
     const folders = winners.map((winner) => winner.name)
     const settings = winners.settings
+    if (!selected) appliedSettings = JSON.stringify(settings.contents)
     diagnostics = [
       ...settings.notices,
       ...projectDiagnostics(host.projectRoot, host.userHome),
@@ -914,8 +916,10 @@ export async function loadExtensions(
     missingApis = missing
     await changed()
   }
-  async function reloadSettings() {
+  async function reloadSettings(force = false) {
     const winners = await discover()
+    const contents = JSON.stringify(winners.settings.contents)
+    const changedSettings = force || contents !== appliedSettings
     await reload(
       new Set(
         winners
@@ -926,7 +930,7 @@ export async function loadExtensions(
               previous.enabled !== entry.enabled ||
               previous.path !== entry.path ||
               targets.get(entry.name) !== entry.target ||
-              settingsReloads.has(entry.name)
+              (changedSettings && settingsReloads.has(entry.name))
             )
           })
           .map((entry) => entry.name),
@@ -934,6 +938,7 @@ export async function loadExtensions(
       undefined,
       winners,
     )
+    appliedSettings = contents
   }
   await reload()
   let reloadAllAfterGraphReplacement = false
