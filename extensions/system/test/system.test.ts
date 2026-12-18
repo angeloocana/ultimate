@@ -351,6 +351,35 @@ it("groups each conversation's tool and model calls into runs split by quiet, op
   await expect(f.lanesAt(0, { since: 'soon' })).rejects.toThrow('since')
 })
 
+it('reads only new spawn events on each poll and keeps the newest per conversation', async () => {
+  const events = [event(1, 'subagents.started', 0, { id: 9, agent: 'worker', parent: 7 })]
+  const f = await fixture(events)
+  const recent = vi.spyOn(f.ctx.host.eventLog, 'recent')
+  f.call('edit', 100, { kind: 'tool', conversation: 9 })
+  f.call('read', 100, { kind: 'tool', conversation: 11 })
+  expect((await f.lanesAt(150)).lanes.find((lane) => lane.conversation === 9)?.agent).toBe('worker')
+  events.push(
+    event(2, 'x.other', 110, {}),
+    event(3, 'subagents.started', 120, { id: 11, agent: 'scout', parent: 7 }),
+    event(4, 'subagents.started', 130, { id: 9, agent: 'reviewer', parent: 7 }),
+    event(5, 'x.other', 140, {}),
+  )
+  recent.mockClear()
+  const byId = new Map(
+    (await f.lanesAt(150)).lanes.map((lane) => [lane.conversation as number, lane]),
+  )
+  expect([byId.get(9)?.agent, byId.get(11)?.agent, byId.get(7)?.runs]).toEqual([
+    'reviewer',
+    'scout',
+    [],
+  ])
+  const spawnReads = recent.mock.calls.flatMap(([options = {}]) =>
+    options.events?.[0]?.kind === 'event.subagents.started' ? [[options.since, options.order]] : [],
+  )
+  expect(spawnReads).toEqual([[1, 'ascending']])
+  f.trace.close()
+})
+
 it('links each lane to its parent and the call that spawned it, exact or inferred', async () => {
   const iso = (seconds: number) => new Date(T0 + seconds * 1000).toISOString()
   const events: EventRecord[] = []

@@ -1,4 +1,4 @@
-import { parseEntryId } from '../../lib/ids.shared.ts'
+import { offsetEntryId, parseEntryId } from '../../lib/ids.shared.ts'
 import { sliceWhole } from '../../lib/format.shared.ts'
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { parseConversationId } from '../../lib/ids.shared.ts'
@@ -269,21 +269,31 @@ const MAX_LANES_WITH_PARENTS = 40
 const MAX_CALLS_PER_RUN = 200
 
 type Fact = Omit<Lane, 'conversation' | 'runs' | 'spawn'> & {
+  event: EntryId
   at: string
   context?: EventRecord['context']
 }
 
+type SpawnFacts = { facts: Map<number, Fact>; read?: EntryId }
+const spawnFactsByHost = new WeakMap<ExtensionHost, SpawnFacts>()
+
 async function newestSpawnFactsByConversation(host: ExtensionHost) {
-  const facts = new Map<number, Fact>()
-  let before: EntryId | undefined
+  let state = spawnFactsByHost.get(host)
+  if (!state) spawnFactsByHost.set(host, (state = { facts: new Map() }))
+  const head = (await host.eventLog.recent({ limit: 1 }))[0]?.id
+  if (head === undefined || (state.read !== undefined && head <= state.read)) return state.facts
+  let since = state.read
   for (;;) {
     const page = await host.eventLog.recent({
       events: [Started],
-      ...(before === undefined ? {} : { before }),
+      ...(since === undefined ? {} : { since }),
+      before: offsetEntryId(head, 1),
+      order: 'ascending',
       limit: 500,
     })
-    for (const { data, at, context } of page) {
-      if (typeof data.id !== 'number' || facts.has(data.id)) continue
+    for (const { id, data, at, context } of page) {
+      since = id
+      if (typeof data.id !== 'number' || (state.facts.get(data.id)?.event ?? 0) > id) continue
       const kind = data.kind
       const caller = context?.conversationId
       const parent =
@@ -294,7 +304,8 @@ async function newestSpawnFactsByConversation(host: ExtensionHost) {
             : typeof data.parent === 'number'
               ? parseConversationId(data.parent)
               : undefined
-      facts.set(data.id, {
+      state.facts.set(data.id, {
+        event: id,
         at,
         ...(context ? { context } : {}),
         ...(typeof data.agent === 'string' ? { agent: data.agent } : {}),
@@ -303,9 +314,10 @@ async function newestSpawnFactsByConversation(host: ExtensionHost) {
         ...(parent === undefined ? {} : { parent }),
       })
     }
-    if (page.length < 500) return facts
-    before = page.at(-1)!.id
+    if (page.length < 500) break
   }
+  state.read = Math.max(state.read ?? 0, head) as EntryId
+  return state.facts
 }
 
 type Sent = { from: ConversationId; to: ConversationId }
