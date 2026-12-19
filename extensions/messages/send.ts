@@ -1,8 +1,9 @@
 import type { ConversationId, EntryId, TaskId, Tx } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { defineDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Standing } from '../subagents/api.ts'
+import { ReportEntry, Standing, Subagents } from '../subagents/api.ts'
+import { BackgroundGroups } from '../coding-tools/api.ts'
 import { AskedCalls, Messages, MessageSent } from './api.ts'
 import type { Message, Question } from './api.ts'
 import type { Via } from './refs.ts'
@@ -52,6 +53,29 @@ const answerSummary = (text: string) => {
   return picks.length ? picks.join(' ') : (lines[0] ?? '')
 }
 
+async function checkChildWait(tx: Tx, branch: ConversationId, child: number, taskId?: TaskId) {
+  const { run, tools } = await tx.doc(LiveDoc, branch)
+  if (tools?.length !== 1 || tools[0].taskId !== taskId)
+    throw new Error('waitForChild ends your run: call message directly and alone.')
+  const input = run?.inputs.length === 1 ? await tx.submission(run.inputs[0]) : undefined
+  const report =
+    input?.type === 'input' && input.status === 'placed'
+      ? await tx.entry(ReportEntry, input.entry)
+      : undefined
+  if (!report || report.data.failed || report.data.sender !== child)
+    throw new Error(
+      'Use waitForChild only for a successful report from that child alone. Answer this run normally.',
+    )
+  const id = report.data.sender
+  if (
+    !(await tx.doc(Subagents, branch)).agents[id] ||
+    (await tx.conversation(id))?.owner?.conversationId !== branch
+  )
+    throw new Error(`Only wait for your own child. Use subagent list to check #${id}.`)
+  if (!(await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length)
+    throw new Error(`#${id} has no running background command. Check its latest report instead.`)
+}
+
 export async function send(
   host: ExtensionHost,
   from: ConversationId | 'user',
@@ -60,6 +84,7 @@ export async function send(
     text: string
     reply?: boolean
     steer?: boolean
+    waitForChild?: number
     re?: number
     images?: ImagesRef
     dismiss?: boolean
@@ -136,6 +161,11 @@ export async function send(
     if (requestId !== undefined && requests?.ids[requestId] !== undefined)
       return requests.ids[requestId]
     if (callId !== undefined && receipt?.ids[callId] !== undefined) return receipt.ids[callId]
+    if (input.waitForChild !== undefined) {
+      if (from === 'user' || parent !== undefined || starter !== to)
+        throw new Error('Only a branch can use waitForChild, in a message to its starter.')
+      await checkChildWait(tx, from, input.waitForChild, taskId)
+    }
     const stillTakes = (m: Message) => (input.dismiss ? openQuestion(m) : answerable(m))
     let answersReplaced: number | undefined
     if (answerId !== undefined) {
