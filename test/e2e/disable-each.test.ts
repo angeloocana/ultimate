@@ -57,21 +57,29 @@ it('knows optional extensions and the core tier', () => {
   expect(core).toEqual(expect.arrayContaining(['conversations', 'subagents', 'workspaces']))
 })
 
-/** What turning each required built-in off keeps off with it: the default-on built-ins that declare `requires`. */
-const keptOff: Record<string, string[]> = {
-  dictation: ['side-chat'],
-  'page-agent': ['side-chat'],
-  questions: ['inbox'],
-  'read-aloud': ['side-chat'],
-  system: ['ui'],
+/**
+ * What turning each required built-in off keeps off with it, in the order reported: each default-on built-in that
+ * declares `requires`, with the requirement of its own that is off.
+ */
+const keptOff: Record<string, [name: string, requires: string][]> = {
+  dictation: [['side-chat', 'dictation']],
+  inbox: [['work', 'inbox']],
+  'page-agent': [['side-chat', 'page-agent']],
+  questions: [
+    ['inbox', 'questions'],
+    ['work', 'inbox'],
+  ],
+  'read-aloud': [['side-chat', 'read-aloud']],
+  system: [['ui', 'system']],
 }
 
 it.concurrent.each(defaultOn)('boots cleanly with %s disabled', async (name) => {
   const state = await boot([name])
-  const off = [name, ...(keptOff[name] ?? [])]
+  const kept = keptOff[name] ?? []
+  const off = [name, ...kept.map(([other]) => other)]
   expect(state.enabled.toSorted()).toEqual(enabledByDefault.filter((entry) => !off.includes(entry)))
   expect(state.diagnostics).toEqual(
-    (keptOff[name] ?? []).map((other) => `${other} stays off: it requires ${name}, which is off`),
+    kept.map(([other, requires]) => `${other} stays off: it requires ${requires}, which is off`),
   )
   expect(state.tools).toContain('bash')
 })
