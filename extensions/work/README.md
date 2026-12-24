@@ -22,5 +22,5 @@ a priority; then the time that matters (next check, else latest input); then key
 another day with its date, in the browser's time zone. A next check is when something looks again, never a promise
 that work resumes.
 
-A row opens its conversation (a question in Inbox, an automation in the Automations panel, an unlinked to-do in
-@ultimate's conversation). Nothing here writes; to link a to-do, @ultimate runs `todo update {id, conversation}`.
+A row opens its conversation (a question in Inbox, an automation in the Automations panel, a to-do without an open
+branch in its own dialog, `todos:open`). Nothing here writes; to link a to-do, @ultimate runs `todo update {id, conversation}`.

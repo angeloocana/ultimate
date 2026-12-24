@@ -1,26 +1,12 @@
 import { Briefcase } from '@lucide/solid'
 import { For, Show, createMemo } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
-import {
-  Header,
-  ROOT,
-  Sidebar,
-  cn,
-  events,
-  formatAgo,
-  formatTime,
-  notify,
-  showSurface,
-  switchConversation,
-  useDocOf,
-  useNow,
-} from '@/sdk/solid'
-import { useOpenAutomation } from '../automations/ui.solid.tsx'
+import { Header, Sidebar, cn, formatAgo, formatTime, useNow } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
-import { StandingDoc } from '../subagents/refs.ts'
 import { useWork } from './data.solid.tsx'
 import { SECTIONS, sectionTitle } from './items.web.ts'
 import type { Item, Section } from './items.web.ts'
+import { useOpen } from './open.solid.tsx'
 
 const tagClass = 'shrink-0 rounded border border-border/70 px-1 font-mono text-[10px] leading-4'
 const amber = 'text-amber-700 dark:text-amber-300'
@@ -31,31 +17,6 @@ function when(at: number, now: number) {
   return today ? formatTime(at) : `${day.format(at)} ${formatTime(at)}`
 }
 
-function useOpen() {
-  const standing = useDocOf(() => ROOT, StandingDoc)
-  const openAutomation = useOpenAutomation()
-  return (item: Item) => {
-    if (item.question !== undefined) {
-      events.emit('inbox:open', { key: `message:${item.question}` })
-      return
-    }
-    if (item.automation !== undefined) {
-      openAutomation(item.automation, () => standing()?.ultimate)
-      return
-    }
-    const id = item.conversation ?? standing()?.ultimate
-    if (id === undefined) {
-      notify({
-        level: 'error',
-        message: '@ultimate has not started yet: open it from the sidebar, then try again.',
-      })
-      return
-    }
-    showSurface('agent')
-    switchConversation(id)
-  }
-}
-
 const target = (item: Item) =>
   item.question !== undefined
     ? 'in Inbox'
@@ -63,7 +24,7 @@ const target = (item: Item) =>
       ? 'in Automations'
       : item.conversation !== undefined
         ? `#${item.conversation}`
-        : '@ultimate'
+        : `to-do ${item.todos[0]}`
 
 function Row(props: { item: Item; now: number; open: (item: Item) => void }) {
   return (

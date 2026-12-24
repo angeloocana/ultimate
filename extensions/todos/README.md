@@ -40,6 +40,9 @@ shows where it went and whether a reply arrived, without leaving the Inbox.
 
 ## Extensions
 
+The `todos:open {id}` browser event opens one to-do of either owner in a dialog over the current surface, with the
+same controls as **@ultimate’s tasks** (Work's unlinked rows send it).
+
 The `todos.references` Solid point (`TodoReferences` in `ui.solid.tsx`) receives `{ id, text }` for the opened
 Inbox to-do. Use it to render references alongside the to-do's actions; it does not change the list row or title.
 User extensions can declare the point by that name with `definePoint` from `@/sdk/solid`.

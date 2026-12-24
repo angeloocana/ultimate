@@ -9,7 +9,7 @@ import { EXPANDED, openAutomation } from './navigation.web.ts'
  */
 export function useOpenAutomation() {
   const [, setExpanded] = useUiState<string[]>(`ext.automations.${EXPANDED}`, [])
-  return (id: string, home: () => ConversationId | undefined) => {
+  return (id: string, home: () => ConversationId) => {
     setExpanded((previous) => [...new Set([...previous, id])])
     openAutomation(
       id,
@@ -17,10 +17,7 @@ export function useOpenAutomation() {
         showSurface,
         openPanel,
         switchConversation,
-        leaveWatcher: () => {
-          const to = home()
-          if (to !== undefined) switchConversation(to)
-        },
+        leaveWatcher: () => switchConversation(home()),
       },
       (ref) => api.action(ref),
     )

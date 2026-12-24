@@ -3,13 +3,14 @@ import { settle } from '@ui-sdk/core/testing'
 import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button.solid.tsx'
-import { ExtensionName, definePoint, provide } from '@/sdk/solid'
+import { ExtensionName, ROOT, definePoint, events, provide } from '@/sdk/solid'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
 import type { SystemInfo, UiUpdateRequest } from '../../../../shared/protocol.ts'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
+import { TodosDoc } from '../../refs.ts'
 import type { Todo } from '../../refs.ts'
 
 const harness = vi.hoisted(() => ({
@@ -76,7 +77,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 })
 
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
-import { InboxTodoControls, TodoPane, TodoText } from '../../inbox.solid.tsx'
+import { InboxTodoControls, OpenedTodo, TodoPane, TodoText } from '../../inbox.solid.tsx'
 
 const agent = createAgent()
 const todo = (id: number, owner: Todo['owner'], text: string): Todo => ({
@@ -273,4 +274,34 @@ it('adds, edits, acts on and follows up Inbox to-dos as the agent that pressed t
     args: { submissionId: 412 },
     conversation: 69,
   })
+})
+
+it('opens one of @ultimate’s to-dos by id without looking up or starting @ultimate', async ({
+  onTestFinished,
+}) => {
+  store.start()
+  onTestFinished(() => store.stop())
+  harness.sources.at(-1)!.open()
+  renderSolid(() => (
+    <ExtensionName value="todos">
+      <OpenedTodo />
+    </ExtensionName>
+  ))
+  await settle()
+  flush()
+  harness.actions.length = 0
+  events.emit('todos:open', { id: 8 })
+  flush()
+  await settle()
+  await vi.waitFor(() => expect(harness.subscriptions!.of(ROOT)).toBeDefined())
+  harness.subscriptions!.of(ROOT)!.send('doc', {
+    kind: TodosDoc.kind,
+    value: { next: 9, items: [todo(7, 'ultimate', 'Another'), todo(8, 'ultimate', 'Ship it')] },
+  })
+  await settle()
+  flush()
+  const shown = [...document.querySelectorAll('[role="dialog"] [data-managed-todo]')]
+  expect(shown.map((row) => row.getAttribute('data-managed-todo'))).toEqual(['8'])
+  expect(shown[0].textContent).toContain('Ship it')
+  expect(harness.actions).toEqual([])
 })
