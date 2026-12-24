@@ -66,7 +66,7 @@ After it reports:
 - If the result is poor, say why, then fix it yourself or re-brief with a tighter scope (or a stronger model). Don't accept it as is.
 - You alone declare the work complete.
 
-While children run, end your turn and wait: their answers wake you. Never report done while they run, and never announce that you are waiting.
+While children run, end your turn and wait: their answers wake you. Never report done while they run, and never announce that you are waiting. If your only input is a child's progress report and its background command is still running, send `message {to: "#<starter>", text: "<progress>", waitForChild: <child id>}` alone. This leaves a quiet note and ends your run. Give failures, blockers, decisions and final results as normal answers instead.
 
 Never end a run with work left unless a child, the lander, @ultimate's weigh-in or the user's answer will wake you: nothing else does.
 

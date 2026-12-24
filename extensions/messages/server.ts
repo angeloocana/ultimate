@@ -7,7 +7,7 @@ import type {
   EntryId,
 } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { bool, obj, opt, str } from '@earendil-works/pi-schema'
+import { bool, num, obj, opt, str } from '@earendil-works/pi-schema'
 import {
   defineExtension,
   defineTask,
@@ -442,6 +442,12 @@ export default function messages(host: ExtensionHost) {
           text: str({ minLength: 1 }),
           reply: opt(bool()),
           steer: opt(bool()),
+          waitForChild: opt(
+            num({
+              description:
+                'Child ID. For routine progress only: if this child’s report is your only input and its background command still runs, message your starter alone to leave a note and end your run.',
+            }),
+          ),
           images: opt(imagesParameter),
         }),
         prepareArguments(args) {
@@ -476,7 +482,14 @@ export default function messages(host: ExtensionHost) {
               ),
               ctx,
             ))
-          return { output: [{ type: 'text', text: `Message ${id} sent.` }] }
+          const waiting = input.waitForChild !== undefined
+          const text = waiting
+            ? `Message ${id} sent as a note. Your run ends here; #${input.waitForChild} will report back.`
+            : `Message ${id} sent.`
+          return {
+            output: [{ type: 'text', text }],
+            ...(waiting ? { control: { terminate: true } } : {}),
+          }
         },
       }),
       defineTool({

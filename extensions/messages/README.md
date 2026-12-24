@@ -61,6 +61,10 @@ Beyond the tests, these paths were seen working in real use:
 
 - **Notes.** A one-way message from a subagent to its parent, or from a branch to its starter (`board.started`), is a
   note (`delivery: 'note'`): it starts no run, and the recipient reads it with its next request.
+- **Quiet wait.** A branch handling just a successful report from its own child can call `message` to its starter with
+  `waitForChild: <child id>` while that child's background command runs. Call it directly and alone. It leaves the
+  usual note and ends the run without a second answer. A completion queued during the call starts the next run.
+  Without this option nothing changes: a running server alone never silences a final answer.
 - **Reports.** After each run of a branch, its final answer goes to its starter. When nothing of the branch is under
   way (run, queued input, busy subagent, pending submission, open question to the user) it wakes
   the starter as a report; otherwise it goes as a note, since the branch will run again. A branch that was concluded
