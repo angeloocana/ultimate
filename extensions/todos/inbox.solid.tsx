@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.solid.tsx'
-import { Provided, ROOT, api, errorMessage, events, useDocOf } from '@/sdk/solid'
+import { Provided, ROOT, api, errorMessage, events, useDocOf, useEvent } from '@/sdk/solid'
 import { FollowUp } from '../inbox/ui.solid.tsx'
 import { StandingAction } from '../subagents/refs.ts'
 import { TodoEditor } from './editor.solid.tsx'
@@ -180,13 +180,34 @@ export function InboxTodoControls() {
   )
 }
 
-function ManagedTodos(props: { group: Group }) {
+export function OpenedTodo() {
+  const [id, setId] = createSignal<number>()
+  const [open, setOpen] = createSignal(false)
+  useEvent('todos:open', (value) => {
+    setId((value as { id: number }).id)
+    setOpen(true)
+  })
+  return (
+    <Dialog open={open()} onOpenChange={setOpen}>
+      <DialogContent class={dialog}>
+        <Show when={id()} keyed>
+          {(opened) => <ManagedTodos only={opened} />}
+        </Show>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ManagedTodos(
+  props: { group: Group; only?: undefined } | { only: number; group?: undefined },
+) {
   const doc = useDocOf(() => ROOT, TodosDoc)
   const [edit, setEdit] = createSignal<Todo>()
   const [start, setStart] = createSignal<Todo>()
   const { failure, run } = useTodoAction()
   const items = createMemo(() => {
     const all = doc()?.items ?? []
+    if (props.only !== undefined) return all.filter((todo) => todo.id === props.only)
     return props.group === 'completed'
       ? all.filter((todo) => todo.done !== undefined).toSorted((a, b) => b.done! - a.done!)
       : all.filter((todo) => todo.owner === 'ultimate' && todo.done === undefined)
@@ -196,7 +217,9 @@ function ManagedTodos(props: { group: Group }) {
       when={edit()}
       fallback={
         <div class="grid min-w-0 gap-3">
-          <DialogTitle>{groupTitle(props.group)}</DialogTitle>
+          <DialogTitle>
+            {props.group === undefined ? `To-do #${props.only}` : groupTitle(props.group)}
+          </DialogTitle>
           <Show
             when={items().length}
             fallback={
@@ -281,17 +304,23 @@ function ManagedTodos(props: { group: Group }) {
   )
   return (
     <Show when={start()} fallback={managed()}>
-      {(todo) => <StartTodo todo={todo()} back={() => setStart(undefined)} />}
+      {(todo) => (
+        <StartTodo
+          back={() => setStart(undefined)}
+          backLabel={props.group === undefined ? 'Back to the to-do' : 'Back to @ultimate’s tasks'}
+          todo={todo()}
+        />
+      )}
     </Show>
   )
 }
 
-function StartTodo(props: { todo: Todo; back: () => void }) {
+function StartTodo(props: { todo: Todo; back: () => void; backLabel: string }) {
   return (
     <div class="grid min-w-0 gap-3" data-start-todo={props.todo.id}>
       <div class="flex min-w-0 items-center gap-1">
         <Button
-          aria-label="Back to @ultimate’s tasks"
+          aria-label={props.backLabel}
           class="-ml-2 size-9"
           onClick={() => props.back()}
           size="icon"

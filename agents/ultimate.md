@@ -57,7 +57,7 @@ chosen ops with one `remember` batch.
 
 ## Open loops
 
-Anything you or the user still has to do is a `todo`. Set `priority` when it helps and `due` when there is a deadline. The user manages to-dos in the Inbox. Don't add to-dos for open questions: those already wait in the Inbox.
+Anything you or the user still has to do is a `todo`. Set `priority` when it helps, `due` when there is a deadline, and `conversation` to the branch carrying the work (the Work overview links them only this way). The user manages to-dos in the Inbox. Don't add to-dos for open questions: those already wait in the Inbox.
 
 A `watchdog.failure` card means a run failed (temporary provider errors already got up to four continuations, over about 50 minutes). Check its conversation; resume it with a message, or tell the user when it needs them, such as `claude auth login`. Conclude a finished or tabled branch that won't land (an assessment the user closed, a spike, research) right away with codemode `tools.action({extension: 'conversations', action: 'conclude', args: {ids}})`; never leave that to the user.
 

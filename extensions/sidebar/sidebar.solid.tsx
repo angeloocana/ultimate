@@ -52,11 +52,12 @@ import { conversationState, stateTone, stateWord, waitingOnUser } from '../messa
 import { StartedDoc } from '../messages/refs.ts'
 import { talkToUltimate } from '../subagents/ui.solid.tsx'
 import { PendingAction } from '../workspaces/refs.ts'
-import { Landed, useLandings } from './landed.solid.tsx'
+import { useFlights } from './flights.solid.tsx'
+import { Landed } from './landed.solid.tsx'
 import { LanderState } from './lander.solid.tsx'
 import { RowEnd, UnderRow, UnderUltimate } from './points.web.ts'
 import { Project } from './project.solid.tsx'
-import { InFlight, inFlight, MemoryRow, StandingFlights } from './root.solid.tsx'
+import { InFlight, MemoryRow, StandingFlights } from './root.solid.tsx'
 import { ChildRow, Row, RowMenu } from './rows.solid.tsx'
 import {
   shell,
@@ -81,52 +82,7 @@ export function Conversations() {
 function Tree() {
   const data = useData()
   const system = useSystem()
-  const listed = createMemo(() =>
-    data.topLevel().filter((c) => !standingAgent(c) && !data.hidden().has(c.id)),
-  )
-  const hidden = createMemo(() =>
-    data.topLevel().filter((c) => !standingAgent(c) && data.hidden().has(c.id)),
-  )
-  const rootIds = createMemo(() =>
-    listed()
-      .filter((c) => data.roots().has(c.id))
-      .map((c) => c.id),
-  )
-  const landings = useLandings(rootIds)
-  const branches = createMemo(() => {
-    const result = new Map<ConversationId, ConversationId[]>()
-    for (const c of data.topLevel()) {
-      if (data.roots().has(c.id) || !c.branchOf) continue
-      const source = c.branchOf.conversationId
-      const group = result.get(source) ?? []
-      group.push(c.id)
-      result.set(source, group)
-    }
-    return result
-  })
-  const flights = createMemo(() => {
-    const open = new Set<ConversationId>()
-    const visit = (parent: ConversationId) => {
-      for (const id of branches().get(parent) ?? []) {
-        if (data.hidden().has(id)) continue
-        if (
-          inFlight(
-            data.byConversation(id),
-            data.index(),
-            data.underway(id) !== undefined,
-            landings(),
-          )
-        )
-          open.add(id)
-        visit(id)
-      }
-    }
-    for (const id of rootIds()) visit(id)
-    return data
-      .topLevel()
-      .filter((c) => open.has(c.id))
-      .map((c) => c.id)
-  })
+  const { listed, hidden, rootIds, landings, branches, flights } = useFlights(data)
   const starters = mapArray(flights, (id) => {
     const started = useDocOf(() => id, StartedDoc)
     return () => ({ id, by: started()?.by })

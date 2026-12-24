@@ -3,6 +3,8 @@ import { inProcess } from '../../lib/errors.shared.ts'
 import { ListAction } from './refs.ts'
 import type { AutomationListItem } from './refs.ts'
 
+export const EXPANDED = 'expanded'
+
 type FetchList = (ref: typeof ListAction) => Promise<AutomationListItem[]>
 
 type PanelShell = {
@@ -17,11 +19,15 @@ export function openAutomationsPanel(shell: PanelShell) {
 
 export function openAutomation(
   id: string,
-  shell: PanelShell & { switchConversation: (id: ConversationId) => void },
+  shell: PanelShell & {
+    switchConversation: (id: ConversationId) => void
+    leaveWatcher?: () => void
+  },
   fetchList: FetchList,
 ) {
   const show = (to: ConversationId | undefined) => {
     if (to !== undefined) shell.switchConversation(to)
+    else shell.leaveWatcher?.()
     openAutomationsPanel(shell)
   }
   inProcess(

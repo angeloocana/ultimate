@@ -6,6 +6,7 @@ import {
   attention,
   defineWebExtension,
   getState,
+  formatTime,
   ParkedRuns,
   provide,
   RunWaitLabel,
@@ -33,7 +34,11 @@ function waiting(id: Accessor<ConversationId | undefined>) {
     const scopes = cooldowns()?.cooldowns
     if (current === undefined || !scopes) return undefined
     for (const [scope, conversations] of cooldownWaiters(graph())) {
-      if (scopes[scope] && conversations.has(current)) return 'waiting on rate limit'
+      const retryAt = scopes[scope]?.retryAt
+      if (scopes[scope] && conversations.has(current))
+        return retryAt === undefined
+          ? 'waiting on rate limit'
+          : `waiting on rate limit · retry ${formatTime(retryAt)}`
     }
     return undefined
   })
