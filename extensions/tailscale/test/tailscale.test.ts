@@ -153,7 +153,7 @@ async function repo(home: string) {
   await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(root, 'vite.config.ts'),
-    "export default { root: 'web', optimizeDeps: { noDiscovery: true } }",
+    "export default { root: 'web', optimizeDeps: { noDiscovery: true }, server: { watch: { useFsEvents: false, usePolling: false } } }",
   )
   await writeFile(join(root, 'web/index.html'), '<html>Preview</html>')
   await writeFile(
@@ -184,13 +184,20 @@ it('starts on a project enable, takes the allowlist only from user settings and 
   await until(async () => (await status()).state === 'ready')
   expect(await status()).toMatchObject({ state: 'ready', allow: ['owner@example.com'] })
   expect(server.system.current().access.origins).toHaveLength(1)
-  await writeFile(
+  // With several test servers in one machine under load, macOS sometimes never reports the write (seen in 3 of 30
+  // parallel runs). Emitting the change delivers each edit for certain; the loader counts it and the real event, when
+  // it comes, as one settings change.
+  const edit = async (file: string, content: string) => {
+    await writeFile(file, content)
+    server.vite.watcher.emit('change', file)
+  }
+  await edit(
     join(f.home, '.ultimate/settings.json'),
     '{"tailscale":{"allow":["changed@example.com"]}}',
   )
   await until(async () => (await status()).allow.includes('changed@example.com'))
   expect((await f.invocations()).filter((args) => args.includes('off'))).toHaveLength(1)
-  await writeFile(join(root, '.ultimate/settings.json'), '{}')
+  await edit(join(root, '.ultimate/settings.json'), '{}')
   await until(
     () => server.extensions.info().find((entry) => entry.name === 'tailscale')?.enabled === false,
   )
