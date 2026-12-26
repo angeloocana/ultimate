@@ -298,6 +298,7 @@ export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promi
   }
 }
 const lines = (text: string) => text.split('\n').filter(Boolean)
+const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const failure = (error: unknown) => {
   const output = error as Error & { stdout?: string; stderr?: string }
   return sliceWholeEnd(
@@ -848,7 +849,9 @@ export function createLander(
             const refsRoot = existsSync(scoped) ? scoped : path
             const refs = touchedBy(
               staleRefs(refsRoot, await projectFiles(refsRoot)),
-              lines(await git(refsRoot, 'diff', '--name-only', '--relative', base, 'HEAD')),
+              nulRecords(
+                await git(refsRoot, 'diff', '-z', '--name-only', '--relative', base, 'HEAD'),
+              ),
             ).map(formatStaleRef)
             checkedIntegration = await runtime.memo<CheckedIntegration>(
               `prepared:${id}:${attempt}`,
@@ -903,7 +906,7 @@ export function createLander(
             sha: integrated,
             base,
             commits: lines(await git(source, 'log', '--oneline', `${base}..${integrated}`)),
-            paths: lines(await git(source, 'diff', '--name-only', base, integrated)),
+            paths: nulRecords(await git(source, 'diff', '-z', '--name-only', base, integrated)),
             ...(refs?.length ? { refs } : {}),
             ...(weight ? { weight } : {}),
           }

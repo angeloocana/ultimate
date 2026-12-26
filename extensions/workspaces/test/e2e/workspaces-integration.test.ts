@@ -2984,6 +2984,7 @@ async function leftover(unlanded: boolean) {
     await f.service.land(id, context)
   }
   await git(workspace.source, 'worktree', 'remove', workspace.path)
+  await writeFile(join(f.projectRoot, '.git/info/exclude'), '.wrangler/\n')
   await mkdir(join(workspace.path, '.wrangler'), { recursive: true })
   await writeFile(join(workspace.path, '.wrangler/state.json'), '{}')
   return { f, id, workspace }
@@ -3341,4 +3342,58 @@ it.concurrent('says a landing is not pushed because the project setup is undecid
   expect(report).toContain("Not pushed: this project's .ultimate/ setup is undecided")
   const { results } = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
   expect(Object.values(results)).toMatchObject([{ setupUndecided: true }])
+})
+
+it.concurrent('release leaves a folder that replaced a checkout Git no longer lists', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await git(f.projectRoot, 'worktree', 'remove', workspace.path)
+  await mkdir(workspace.path)
+  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
+  expect(await f.service.release([id], context)).toEqual([
+    {
+      id,
+      uncommitted: 0,
+      unlanded: 0,
+      reason: expect.stringContaining('not a registered checkout'),
+    },
+  ])
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
+})
+
+it.concurrent('discard and release leave a checkout alone that another workspace path links to', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  const other = await f.create()
+  await f.service.ready(id, context)
+  await f.service.ready(other, context)
+  const workspace = (await f.service.get(id, context))!
+  const linked = (await f.service.get(other, context))!
+  await git(f.projectRoot, 'worktree', 'remove', workspace.path)
+  await symlink(linked.path, workspace.path)
+  await expect(f.service.discard(id, context)).rejects.toThrow('not a registered checkout')
+  expect(await f.service.release([id], context)).toMatchObject([
+    { id, reason: expect.stringContaining('not a registered checkout') },
+  ])
+  expect(await readFile(join(linked.path, 'base.txt'), 'utf8')).toBe('base')
+  expect(await git(f.projectRoot, 'worktree', 'list', '--porcelain')).toContain(
+    `worktree ${linked.path}`,
+  )
+})
+
+// Git quotes non-ASCII paths ("server/caf\303\251.ts"), and even with core.quotePath=false a tab or a double quote,
+// so a landed core change asked for no restart.
+it.concurrent('a landed core path with a non-ASCII character, tab or quote needs a restart', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await mkdir(join(workspace.path, 'server'))
+  await commit(workspace.path, 'server/café\t".ts')
+  const landed = await f.service.land(id, context)
+  expect(landed.paths).toEqual(['server/café\t".ts'])
+  expect(landed.needsRestart).toBe(true)
 })

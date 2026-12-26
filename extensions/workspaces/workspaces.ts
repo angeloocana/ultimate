@@ -183,12 +183,19 @@ async function listedBySource(workspace: WorkspaceIndex['items'][string]) {
   return false
 }
 async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
+  if (!(await lstat(workspace.path)).isDirectory()) return false
   const entries = await readdir(workspace.path, { withFileTypes: true })
   if (!entries.length) return true
   const paths = entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-  const ignored = await git(workspace.source, 'check-ignore', '--no-index', '--', ...paths).catch(
-    ignoring(isExitCode(1)),
-  )
+  const ignored = await git(
+    workspace.source,
+    '-c',
+    'core.quotePath=false',
+    'check-ignore',
+    '--no-index',
+    '--',
+    ...paths,
+  ).catch(ignoring(isExitCode(1)))
   const matched = new Set(ignored?.split('\n'))
   return paths.every((path) => matched.has(path))
 }
@@ -203,6 +210,9 @@ async function registration(workspace: WorkspaceIndex['items'][string]): Promise
   }
   try {
     if (!(await listedBySource(workspace))) return { state: 'absent', listed: false }
+    const leadsElsewhere =
+      (await onDisk(workspace.path)) && (await lstat(workspace.path)).isSymbolicLink()
+    if (leadsElsewhere) return { state: 'absent', listed: true }
     const common = await git(
       workspace.source,
       'rev-parse',
@@ -636,28 +646,17 @@ export function workspaces(host: Host) {
         const onDiskCheckout = await presentCheckout(id, context)
         const found = onDiskCheckout ? await registration(onDiskCheckout) : undefined
         const registered = found?.state === 'registered'
-        const leftoverFolder =
-          Boolean(onDiskCheckout) &&
-          found?.state === 'absent' &&
-          !found.listed &&
-          workspace.state === 'ready'
-        const owned = registered || leftoverFolder
-        const item: KeptWork =
+        const foreign =
+          found?.state === 'absent' && (found.listed || !(await onlyIgnored(workspace)))
+        const unusable =
           found?.state === 'unknown'
-            ? {
-                id,
-                uncommitted: 0,
-                unlanded: 0,
-                reason: `Workspace checkout registration is unknown: ${found.error}`,
-              }
-            : found?.state === 'absent' && found.listed
-              ? {
-                  id,
-                  uncommitted: 0,
-                  unlanded: 0,
-                  reason: `Workspace path is not a registered checkout: ${workspace.path}`,
-                }
-              : await workHeldByRegisteredCheckout(id, workspace, registered)
+            ? `Workspace checkout registration is unknown: ${found.error}`
+            : foreign
+              ? `Workspace path is not a registered checkout: ${workspace.path}`
+              : undefined
+        const item: KeptWork = unusable
+          ? { id, uncommitted: 0, unlanded: 0, reason: unusable }
+          : await workHeldByRegisteredCheckout(id, workspace, registered)
         if (retained.has(id)) item.descendant = retained.get(id)
         const reason = await host.harness().commit(async (tx) => {
           const live = await tx.doc(LiveDoc, id)
@@ -687,8 +686,7 @@ export function workspaces(host: Host) {
           kept.push(item)
           return
         }
-        if (!owned && !(await onDisk(workspace.source))) return
-        if (leftoverFolder) await rm(workspace.path, { recursive: true, force: true })
+        if (!onDiskCheckout && !(await onDisk(workspace.source))) return
         const remaining = await finishRemoval(id, workspace, context)
         if (remaining) kept.push(remaining)
       })
@@ -792,13 +790,15 @@ export function workspaces(host: Host) {
         const commits = (await git(workspace.path, 'log', '--oneline', `${head}..${tip}`))
           .split('\n')
           .filter(Boolean)
-        const files = (await git(workspace.path, 'diff', '--numstat', '--no-renames', head, tip))
-          .split('\n')
+        const files = (
+          await git(workspace.path, 'diff', '-z', '--numstat', '--no-renames', head, tip)
+        )
+          .split('\0')
           .filter(Boolean)
-          .map((line) => {
-            const [addedOrBinaryDash, removedOrBinaryDash, path] = line.split('\t')
+          .map((numstat) => {
+            const [addedOrBinaryDash, removedOrBinaryDash] = numstat.split('\t', 2)
             return {
-              path,
+              path: numstat.slice(addedOrBinaryDash.length + removedOrBinaryDash.length + 2),
               added: Number(addedOrBinaryDash) || 0,
               removed: Number(removedOrBinaryDash) || 0,
             }
