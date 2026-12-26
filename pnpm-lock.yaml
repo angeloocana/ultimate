@@ -14,7 +14,7 @@ patchedDependencies:
   '@earendil-works/pi-ai@1.11.0': 5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe
   '@earendil-works/pi-claude-code@0.1.0': f0fa11bbe2b74585eca68fe7e24b7a7cad599cc9ed3fc4e0b590d7a3bcb8e64b
   '@earendil-works/pi-coding-agent@1.11.0': d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399
-  '@earendil-works/pi-durable@1.11.0': fab66c102d60df3a602420f9342aa62d525141a81e69bb77f769ac752c247f9a
+  '@earendil-works/pi-durable@1.11.0': 24dba5c5ab02d895e197c91da052e92219075798dfda48f7584922155bbf5918
 
 importers:
 
@@ -37,7 +37,7 @@ importers:
         version: 1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4)
       '@earendil-works/pi-durable':
         specifier: 1.11.0
-        version: 1.11.0(patch_hash=fab66c102d60df3a602420f9342aa62d525141a81e69bb77f769ac752c247f9a)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)
+        version: 1.11.0(patch_hash=24dba5c5ab02d895e197c91da052e92219075798dfda48f7584922155bbf5918)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)
       '@earendil-works/pi-mcp':
         specifier: 1.11.0
         version: 1.11.0
@@ -3231,7 +3231,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-durable@1.11.0(patch_hash=fab66c102d60df3a602420f9342aa62d525141a81e69bb77f769ac752c247f9a)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)':
+  '@earendil-works/pi-durable@1.11.0(patch_hash=24dba5c5ab02d895e197c91da052e92219075798dfda48f7584922155bbf5918)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)':
     dependencies:
       '@earendil-works/chord': 1.11.0(patch_hash=bf7079dd2ef5bf038e12b8ddfec2dae9f928ec8a515ddd6ace34a56534389924)(esbuild@0.28.2)(ws@8.23.4)
       '@earendil-works/pi-ai': 1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)
