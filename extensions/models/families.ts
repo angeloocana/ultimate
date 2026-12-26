@@ -20,7 +20,7 @@ import type { Families, Feature, FamilySpec, ModelRef } from '../../lib/families
 import { mergeLayers, readFamilyLayers, writeFamilies } from '../../lib/families-settings.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { FamiliesView, FamilyUser, SaveFamilies } from './refs.ts'
-import { Family } from './api.ts'
+import { Family, ModelChange } from './api.ts'
 
 const featurePinsInSettings: Record<
   Feature,
@@ -273,8 +273,10 @@ async function followFamilies(
         (await tx.doc(Family, id)).name ??
         (running === runsKey(familyRuns(host, before, DEFAULT_FAMILY)) ? DEFAULT_FAMILY : null)
       const next = name && familyRuns(host, after, name)
-      if (next && runsKey(next) !== runsKey(familyRuns(host, before, name)))
+      if (next && runsKey(next) !== runsKey(familyRuns(host, before, name))) {
         await configure(tx, id, next)
+        await host.want(ModelChange)?.changed(tx, id)
+      }
     }
   }, BACKGROUND_CONTEXT)
 }

@@ -12,7 +12,7 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Family, LoginChanged } from './api.ts'
+import { Family, LoginChanged, ModelChange } from './api.ts'
 import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import {
@@ -125,6 +125,7 @@ export const actions = {
         const id = conversationId
         if (!(await tx.conversation(id))) throw new Error('Unknown conversation')
         await configure(tx, id, change)
+        await host.want(ModelChange)?.changed(tx, id)
         ;(await tx.doc(Family, id)).name = DEFAULT_FAMILY
       }, context)
     return null

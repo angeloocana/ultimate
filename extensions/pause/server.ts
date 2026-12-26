@@ -12,6 +12,7 @@ import { implementAction } from '../../lib/actions.ts'
 import { settled } from '../../lib/errors.shared.ts'
 import { LimitsApi } from '../limits/api.ts'
 import { SummaryAdmission } from '../conversations/api.ts'
+import { ModelChange } from '../models/api.ts'
 import { PauseApi } from './api.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
 import { autoPlayMinutes } from './autoplay.shared.ts'
@@ -25,6 +26,7 @@ import {
   modelCooling,
   modelCooldowns,
   setRetryMinutes,
+  wakeModelChange,
 } from './cooldown.ts'
 
 const State = defineDoc<PauseDocState>({
@@ -176,6 +178,7 @@ export default function pauseExtension(host: Host) {
     cooling: (model, now) => host.harness().commit((tx) => modelCooling(tx, model, now), context),
   })
   host.implement(SummaryAdmission, { cooling: modelCooling })
+  host.implement(ModelChange, { changed: wakeModelChange })
   host.want(LimitsApi)
   host.onOpen(() =>
     serializePause(host, async () => {

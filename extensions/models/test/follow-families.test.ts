@@ -1,9 +1,10 @@
 import { join, resolve } from 'node:path'
-import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
+import { fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { configure } from '@earendil-works/pi-durable'
+import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { expect, it } from 'vitest'
 import { Family } from '../api.ts'
+import { Cooldowns } from '../../pause/cooldown.ts'
 import { context } from '../../../server/harness.ts'
 import { fauxServer, post, removeTemp, temp, until } from '../../../test/helpers.ts'
 
@@ -103,6 +104,57 @@ it('moves standing conversations following an edited family, not branches or pin
     })
     expect(await agent(pinned)).toMatchObject(runs('other'))
     expect(await agent(branch.id)).toMatchObject(runs('old'))
+  } finally {
+    await server.close()
+    await removeTemp(home)
+  }
+})
+
+it('resumes a run waiting for a rate-limited model when its family moves to another provider', async () => {
+  const home = await temp('ultimate-family-cooldown-')
+  const limited = fauxProvider({ provider: 'limited' })
+  const spare = fauxProvider({ provider: 'spare' })
+  const server = await fauxServer({
+    ultimateRoot: resolve('.'),
+    projectRoot: home,
+    userHome: home,
+    home: join(home, 'state'),
+    faux: limited,
+  })
+  server.host.modelRuntime.registerNativeProvider(spare.provider)
+  const saveDefault = async (faux: typeof limited) => {
+    const { provider, id } = faux.getModel()
+    const saved = await post(server, '/api/extensions/models/actions/saveFamilies', {
+      args: { families: { default: { model: `${provider}/${id}` } }, assign: {}, unpin: [] },
+    })
+    expect(saved.status).toBe(200)
+  }
+  try {
+    await saveDefault(limited)
+    const id = (await post(server, '/api/conversations', {})).data.id as ConversationId
+    const { provider, id: modelId } = limited.getModel()
+    await server.harness.commit(async (tx) => {
+      await configure(tx, id, { model: { provider, modelId } })
+      ;(await tx.doc(Family, id)).name = 'default'
+    }, context)
+    await until(() => server.api.conversations().some((each) => each.id === id))
+    limited.setResponses([
+      fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'HTTP 429: rate limit' }),
+    ])
+    spare.setResponses([fauxAssistantMessage('Answered elsewhere')])
+    const conversation = (await server.harness.conversation(id, context))!
+    const submission = await conversation.submit({ type: 'input', content: 'go' }, context)
+    await until(
+      async () =>
+        Object.keys(
+          (await server.harness.snapshot(Cooldowns, ROOT_CONVERSATION_ID, context))?.waiters ?? {},
+        ).length === 1,
+    )
+
+    await saveDefault(spare)
+
+    expect((await submission.wait(context)).status).toBe('done')
+    expect(spare.state.callCount).toBe(1)
   } finally {
     await server.close()
     await removeTemp(home)

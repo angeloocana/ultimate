@@ -32,4 +32,10 @@ export type PinService = {
  * it falls back to the default model. Subagents provides it (it records which definition a conversation runs as).
  */
 export const Pin = defineApi<PinService>()('models.pin')
+export type ModelChangeService = {
+  /** Reconsider a run of conversation `id` that waits for its previous model, in the `tx` that changed the model. */
+  changed(tx: Tx, id: ConversationId): Promise<void>
+}
+/** The extension point told when a family or default change moves a conversation to another model. Pause provides it. */
+export const ModelChange = defineApi<ModelChangeService>()('models.change')
 export const tier = 'core'
