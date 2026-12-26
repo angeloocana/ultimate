@@ -5,9 +5,16 @@ import { readJson, updateJson } from './json-file.ts'
 export const userSettingsPath = (userHome: string) => join(userHome, '.ultimate/settings.json')
 
 export async function readSettings(path: string): Promise<JsonObject> {
-  const value = await readJson<unknown>(path, {})
+  let value: unknown
+  try {
+    value = await readJson<unknown>(path, {})
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    })
+  }
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Settings must be a JSON object')
+    throw new Error(`${path}: Settings must be a JSON object`)
   return value as JsonObject
 }
 

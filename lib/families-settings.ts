@@ -58,7 +58,7 @@ export async function readFamilyLayers(
   })
   const user = await readSettings(userSettingsPath(userHome)).catch(
     (error: unknown): JsonObject => {
-      errors.push(`${userSettingsPath(userHome)}: ${String(error)}`)
+      errors.push(String(error))
       return {}
     },
   )

@@ -217,6 +217,8 @@ it('keeps other settings keys and refuses a settings file that is not an object'
   await writeFile(path, '[]')
   await expect(readSettings(path)).rejects.toThrow('Settings must be a JSON object')
   await expect(updateSettings(path, () => {})).rejects.toThrow('Settings must be a JSON object')
+  await writeFile(path, '{broken')
+  await expect(readSettings(path)).rejects.toThrow(`${path}: `)
 })
 
 it('trims git output, reports a failed command with its stderr and explains why a folder is not isolatable', async () => {
