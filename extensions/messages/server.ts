@@ -7,7 +7,7 @@ import type {
   EntryId,
 } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
-import { bool, obj, opt, str } from '@earendil-works/pi-schema'
+import { bool, num, obj, opt, str } from '@earendil-works/pi-schema'
 import {
   defineExtension,
   defineTask,
@@ -450,6 +450,12 @@ export default function messages(host: ExtensionHost) {
           reply: opt(bool()),
           steer: opt(bool()),
           wake: opt(bool()),
+          waitForChild: opt(
+            num({
+              description:
+                'Child ID. For routine progress only: if this child’s report is your only input and its background command still runs, message your starter alone to leave a note and end your run.',
+            }),
+          ),
           machine: opt(str({ minLength: 1 })),
           images: opt(imagesParameter),
         }),
@@ -471,6 +477,8 @@ export default function messages(host: ExtensionHost) {
           const call = { taskId: api.taskId, callId: api.callId }
           const project = /^project:(.+)$/.exec(input.to)?.[1]
           if (project !== undefined) {
+            if (input.waitForChild !== undefined)
+              throw new Error('Only a branch can use waitForChild, in a message to its starter.')
             if (input.wake !== undefined || input.steer !== undefined || input.images !== undefined)
               throw new Error(
                 "A message to another project carries only text: leave out wake, steer and images. It always reaches that project's @ultimate as a waking message.",
@@ -515,6 +523,16 @@ export default function messages(host: ExtensionHost) {
             await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx)
           )?.messages.find((m) => m.id === id)?.to
           const recipient = typeof to === 'number' ? await recipientName(host, to, ctx) : undefined
+          if (input.waitForChild !== undefined)
+            return {
+              output: [
+                {
+                  type: 'text',
+                  text: `Message ${id} left as a note${recipient ? ` for ${recipient}` : ''}. Your run ends here; #${input.waitForChild} will report back.`,
+                },
+              ],
+              control: { terminate: true },
+            }
           const sent = wake === false ? 'left as a note' : 'sent'
           return {
             output: [
