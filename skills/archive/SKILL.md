@@ -74,7 +74,8 @@ Each archived feature has two parts:
    and entry to remember and waits for its confirmation before step 7.
 7. **Conclude** the branch: `tools.action({extension: 'conversations', action: 'conclude', args: {ids: [<id>]}})`.
    The result's `kept` names the checkouts it left in place (uncommitted or unlanded work, a busy or kept
-   descendant); report those as they are. Its unmerged branch stays; the archive ref keeps the commit after the branch is gone.
+   descendant); report those as they are. A branch listed in `refused` is still working and was left alone: ask the user
+   before you pass `force: true`, which stops it. Its unmerged branch stays; the archive ref keeps the commit after the branch is gone.
 8. Tell the user in one line: what was archived, the memory and the ref, and any checkout Conclude kept.
 
 ## Looking an archived feature up

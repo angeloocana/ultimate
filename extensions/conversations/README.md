@@ -54,14 +54,15 @@ conclude and retitle.
 
 Called from the browser with `api.action`, or from codemode with `tools.action({extension: 'conversations', …})`.
 
-- `conclude {ids}`: refuses the whole call for unknown ids, listed roots and standing agents (marked by the service's
+- `conclude {ids, force?}`: refuses the whole call for unknown ids, listed roots and standing agents (marked by the service's
   `setStanding`, never by label or title). Subagents among the ids are returned in `skipped` as `{ id, owner }`
   and left alone unless their owner is listed too, since they conclude with their owner. It adds the other ids to `ext.conversations.concluded` in one
   transaction. Then it stops them: `abort({ background: true })` ends every task they own, subagents included, and
   withdraws queued inputs, unless an agent concludes its own tree, since it would wait for itself. It then stops the
   tree's previews (`conversations.previews` point, instance provides it) and frees checkouts
   (`conversations.release`, workspaces provides it; unlanded or uncommitted work is kept). Returns
-  `{ concluded, skipped, stopped, previews, kept }`. Processes started by hand (`nohup`, `systemd-run`) keep running. Only this
+  `{ concluded, skipped, stopped, previews, kept, refused }`. An agent's call without `force: true` leaves a conversation
+  alone while it or one of its subagents is working, and lists it in `refused`; the user needs no `force`. Processes started by hand (`nohup`, `systemd-run`) keep running. Only this
   action stops work: the automatic conclude of a landed branch or a closed thread calls `concludeIn` once the
   conversation is idle.
 - `resume {ids}`: removes the ids and their concluded ancestors from the list; returns `{ resumed }`. The next input

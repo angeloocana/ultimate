@@ -143,9 +143,12 @@ export const actions = {
   activity: implementAction(ActivityAction, (args, { host, signal }) =>
     activityStats(host.harness(), conversationIds(args), withAbortSignal(signal, context)),
   ),
-  conclude: implementAction(ConcludeAction, async (args, { host, conversationId, device }) =>
-    concludeAndStopOtherTrees(host, conversationIds(args), device ? undefined : conversationId),
-  ),
+  conclude: implementAction(ConcludeAction, async (args, { host, conversationId, device, by }) => {
+    const ids = conversationIds(args)
+    const force = args && typeof args === 'object' && !Array.isArray(args) && args.force === true
+    const refuseBusy = !device && by.source === 'agent' && !force
+    return concludeAndStopOtherTrees(host, ids, device ? undefined : conversationId, refuseBusy)
+  }),
   resume: implementAction(ResumeAction, async (args, { host }) => {
     const ids = conversationIds(args)
     const resumed = await resume(host, ids)
@@ -191,11 +194,12 @@ export const actions = {
 async function concludeAndStopOtherTrees(
   host: ExtensionHost,
   ids: ConversationId[],
-  from?: ConversationId,
+  from: ConversationId | undefined,
+  refuseBusy: boolean,
 ) {
   const harness = host.harness()
-  const { concluded, skipped, tree, callerWouldWaitForItself } = await harness.commit(
-    async (tx) => {
+  const { concluded, skipped, tree, busy, refused, callerWouldWaitForItself } =
+    await harness.commit(async (tx) => {
       const topLevel: ConversationId[] = []
       const subagents: { id: ConversationId; owner: ConversationId }[] = []
       for (const id of ids) {
@@ -203,25 +207,28 @@ async function concludeAndStopOtherTrees(
         if (owner === undefined) topLevel.push(id)
         else subagents.push({ id, owner })
       }
-      const owned = topLevel.length
-        ? await concludeIn(host, tx, topLevel, from ?? 'user')
+      await validateConclusion(tx, topLevel)
+      const foreground = await foregroundConversations(tx)
+      const accepted: ConversationId[] = []
+      const refusedAsBusy: { id: ConversationId; reason: string }[] = []
+      for (const id of topLevel)
+        if (refuseBusy && [...(await ownedTree(tx, [id]))].some((each) => foreground.has(each)))
+          refusedAsBusy.push({ id, reason: 'busy: pass force: true to stop it' })
+        else accepted.push(id)
+      const owned = accepted.length
+        ? await concludeIn(host, tx, accepted, from ?? 'user')
         : new Set<ConversationId>()
       return {
-        concluded: topLevel,
+        concluded: accepted,
+        busy: foreground,
+        refused: refusedAsBusy,
         skipped: subagents,
         tree: owned,
         callerWouldWaitForItself: from !== undefined && owned.has(from),
       }
-    },
-    context,
-  )
+    }, context)
   const stopped: ConversationId[] = []
   if (!callerWouldWaitForItself) {
-    const busy = new Set(
-      (await harness.inspect(context)).tasks.flatMap(({ record: task }) =>
-        task.conversationId !== undefined && !task.background ? [task.conversationId] : [],
-      ),
-    )
     stopped.push(...[...tree].filter((id) => busy.has(id)).toSorted((a, b) => a - b))
     const includeBackgroundTasks = true
     for (const id of concluded)
@@ -231,8 +238,22 @@ async function concludeAndStopOtherTrees(
   }
   const previews = (await host.want(Previews)?.stop([...tree], context)) ?? []
   const kept = (await host.want(Release)?.release(concluded, context)) ?? []
-  return { concluded, skipped, stopped, previews, kept }
+  return { concluded, skipped, stopped, previews, kept, refused }
 }
+
+async function foregroundConversations(tx: Tx) {
+  const busy = new Set<ConversationId>()
+  for (const status of ['pending', 'running', 'waiting', 'sleeping', 'completing'] as const) {
+    let cursor: Cursor | undefined
+    do {
+      const page = await tx.scanTasks({ status, background: false }, 256, cursor)
+      for (const task of page.items) busy.add(task.conversationId)
+      cursor = page.next
+    } while (cursor !== undefined)
+  }
+  return busy
+}
+
 async function ownedTree(tx: Tx, ids: ConversationId[]) {
   const tree = new Set(ids)
   const owners = new Map<ConversationId, ConversationId>()
@@ -254,18 +275,21 @@ async function ownedTree(tx: Tx, ids: ConversationId[]) {
   }
   return tree
 }
-export async function concludeIn(
-  host: Pick<ExtensionHost, 'want' | 'emit'>,
-  tx: Tx,
-  ids: ConversationId[],
-  by: ConversationId | 'landing' | 'user',
-) {
+async function validateConclusion(tx: Tx, ids: ConversationId[]) {
   for (const id of ids) {
     const found = await tx.conversation(id)
     if (!found) throw new Error(`Unknown conversation ${id}`)
     if (found.owner) throw ownedError(id, found.owner.conversationId)
     await refuseFixed(tx, id, 'concluded')
   }
+}
+export async function concludeIn(
+  host: Pick<ExtensionHost, 'want' | 'emit'>,
+  tx: Tx,
+  ids: ConversationId[],
+  by: ConversationId | 'landing' | 'user',
+) {
+  await validateConclusion(tx, ids)
   const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
   const previous = ui['ext.conversations.concluded']
   ui['ext.conversations.concluded'] = [
