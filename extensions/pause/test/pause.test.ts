@@ -70,10 +70,10 @@ const streamTask = (released: Promise<void>) =>
 
 /** A faux harness with the pause extension and a `work` tool that runs until the test releases it, as bash would. */
 async function fixture(
-  options: { maxRetries?: number; swap?: HostOptions['swap']; claude?: true } = {},
+  options: { home?: string; maxRetries?: number; swap?: HostOptions['swap']; claude?: true } = {},
 ) {
-  const home = await temp('ultimate-pause-')
-  homes.push(home)
+  const home = options.home ?? (await temp('ultimate-pause-'))
+  if (options.home === undefined) homes.push(home)
   // Pi's retry backoff in 1 ms, so a retry the pause held runs at once after Play.
   await mkdir(join(home, '.pi'), { recursive: true })
   await writeFile(
@@ -311,7 +311,7 @@ it.each(['never paused', 'paused and played before'])(
     const home = await temp('ultimate-pause-copy-')
     homes.push(home)
     copyPaused(join(source.home, 'state.sqlite'), home)
-    const copy = await fixture(home)
+    const copy = await fixture({ home })
     copy.prepared.faux!.setResponses([fauxAssistantMessage([fauxText('after')])])
     const opened = await copy.open()
     expect((await copy.action('state')).paused).toBe(true)
