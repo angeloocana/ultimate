@@ -2,7 +2,7 @@
  * Conversations: titles, summaries, the summary model and concluding conversations. Other extensions read what a
  * conversation is about and ask the summary model through this service.
  */
-import type { ConversationId, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
+import type { ConversationId, ModelRef, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import { defineDoc } from '@earendil-works/pi-durable'
 import { defineApi } from '../../shared/extension-api.ts'
@@ -80,6 +80,14 @@ export type ConversationsService = {
    */
   submitAfter(tx: Tx, to: ConversationId, draft: SubmissionDraft): Promise<void>
 }
+export type SummaryAdmissionService = {
+  /** Read in `tx` whether an uncached summary request for `model` should skip while it cools. */
+  cooling(tx: Tx, model: ModelRef, now: number): Promise<boolean>
+}
+/** Optional admission policy for uncached summary requests. */
+export const SummaryAdmission = defineApi<SummaryAdmissionService>()(
+  'conversations.summary-admission',
+)
 export type ReleaseService = {
   /** Free what concluded conversations `ids` and their owned descendants hold; returns the work kept, and why. */
   release(ids: ConversationId[], caller: Context): Promise<KeptWork[]>

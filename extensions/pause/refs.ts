@@ -64,6 +64,19 @@ export type PauseState = {
 
 /** The pause, on conversation 1. */
 export const PauseDoc = docRef<PauseDocState>('pause.state')
+
+/** One episode of provider- or model-scoped throttling, as shown on its transcript card. */
+export type CooldownNotice = RateLimit & { scope: string; episode: string }
+/** The current retry schedule and whether a request is testing the limit. */
+export type ModelCooldown = CooldownNotice & {
+  retryAt?: number
+  window?: string
+  probeUntil?: number
+  recovering?: true
+}
+export type CooldownState = { cooldowns: Record<string, ModelCooldown> }
+/** Per-project model cooldowns, on conversation 1. */
+export const CooldownDoc = docRef<CooldownState>('pause.cooldowns')
 /** No arguments → the pause and the foreground tasks still running. */
 export const StateAction = actionRef<null, PauseState>('pause', 'state')
 /**
