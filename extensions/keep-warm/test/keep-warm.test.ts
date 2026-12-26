@@ -35,7 +35,7 @@ afterEach(async () => {
 
 async function fixture(
   modelId: 'priced' | 'free' | 'fiveMinute',
-  options: { provider?: 'claude-code' | 'anthropic'; ask?: boolean } = {},
+  options: { provider?: 'claude-code' | 'anthropic'; ask?: boolean; cooling?: boolean } = {},
 ) {
   const provider = options.provider ?? 'claude-code'
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -67,6 +67,7 @@ async function fixture(
   const lifecycle = openers()
   const services = apis()
   services.provided.set('conversations', { accountResponse })
+  services.provided.set('pause', { paused: () => false, cooling: async () => !!options.cooling })
   const notices: string[] = []
   const host = createTestExtensionHost({
     ...services,
@@ -133,7 +134,7 @@ async function fixture(
     },
     notices,
     pings: async () =>
-      (await harness.snapshot(EventFeed, ROOT_CONVERSATION_ID, context))!.events
+      ((await harness.snapshot(EventFeed, ROOT_CONVERSATION_ID, context))?.events ?? [])
         .filter((event) => event.name === 'keep-warm.ping')
         .map((event) => event.data),
   }
@@ -221,3 +222,13 @@ it.each(['claude-code', 'anthropic'] as const)(
     expect(f.calls()).toBe(calls + 1)
   },
 )
+
+it('skips an otherwise eligible ping while the model is cooling', async () => {
+  const f = await fixture('priced', { cooling: true })
+  await f.talk()
+  const calls = f.calls()
+  await f.advance(54 * MINUTE)
+  await until(async () => (await f.tasks())[0].state.status === 'terminal')
+  expect(f.calls()).toBe(calls)
+  expect(await f.pings()).toEqual([])
+})

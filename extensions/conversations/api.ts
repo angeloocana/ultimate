@@ -12,6 +12,7 @@ import type { ConversationSubject, KeptWork, OverviewState } from './types.ts'
 import type {
   accountResponse,
   askSummaryModel,
+  ResponseReceipt,
   featureIn,
   setAutomaticSummaries,
   setFeature,
@@ -64,8 +65,10 @@ export type ConversationsService = {
    * (`false`) an ordinary conversation again. Subagents sets it on residents, workspaces on landers.
    */
   setStanding(tx: Tx, id: ConversationId, standing: boolean): Promise<void>
-  /** Ask a summary model once with a system prompt and input, or return the response the receipt already holds. */
-  askSummaryModel: typeof askSummaryModel
+  /** Ask once or return the saved response. Returns undefined without sending if the model is cooling. */
+  askSummaryModel(...args: Parameters<typeof askSummaryModel>): Promise<ResponseReceipt | undefined>
+  /** Check cooldown before a custom summary request that does not use `askSummaryModel`. */
+  summaryCooling(model: ModelRef, caller: Context): Promise<boolean>
   /** Add a summary model response's usage to the conversation's `pi.usage` inside `tx`, after asking. */
   accountResponse: typeof accountResponse
   /**

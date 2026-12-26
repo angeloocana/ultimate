@@ -61,6 +61,7 @@ function narratorFor(host: ExtensionHost) {
         AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
         { model, maxTokens: 96 },
       )
+      if (!response) return { ok: false, reason: 'throttled' }
       if (response.stopReason !== 'stop' || !response.text.trim()) {
         if (!signal.aborted)
           console.warn('Compact transcript: the model did not return a live summary')

@@ -29,6 +29,7 @@ import type {
   Usage,
 } from '@earendil-works/pi-ai'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { SummaryAdmission } from './api.ts'
 import { summaryModel } from './summary-model.ts'
 import { isInput } from '../../lib/entries.shared.ts'
 import { affinity, sideSession } from '../../lib/side-session.ts'
@@ -391,7 +392,9 @@ export type SummaryRequest =
   | { reason: 'intent' }
   | { reason: 'reply'; generation: TaskId<GenerationResult> }
 
-export type SummaryHost = Pick<ExtensionHost, 'harness' | 'metadata'> & SummaryModelHost
+export type SummaryHost = Pick<ExtensionHost, 'harness' | 'metadata'> &
+  SummaryModelHost &
+  Partial<Pick<ExtensionHost, 'want'>>
 
 export async function setAutomaticSummaries(tx: Tx, id: ConversationId, enabled: boolean) {
   const state = await tx.doc(Summaries, id)
@@ -611,21 +614,32 @@ export function summaryBehavior(host: SummaryHost, generate = generateSummary) {
         let result: Awaited<ReturnType<typeof generate>> | undefined
         let summaryFailure: string | undefined
         result = await runtime.memo('reply', context)
+        const clearPending = async (tx: Tx) => {
+          const state = await tx.doc(Summaries, runtime.conversationId)
+          if (state.pending === task.id && state.revision === task.input.revision) {
+            delete state.pending
+            if (state.assessmentStatus === 'pending') delete state.assessmentStatus
+            if (state.status === 'pending') delete state.status
+          }
+          return terminal
+        }
         if (!result && !model) {
           const chosen = await summaryModel(host)
           if (!chosen) {
-            await runtime.commit(async (tx) => {
-              const state = await tx.doc(Summaries, runtime.conversationId)
-              if (state.pending === task.id && state.revision === task.input.revision) {
-                delete state.pending
-                if (state.assessmentStatus === 'pending') delete state.assessmentStatus
-                if (state.status === 'pending') delete state.status
-              }
-              return terminal
-            }, context)
+            await runtime.commit(clearPending, context)
             return
           }
           model = await runtime.memo('model', chosen, context)
+        }
+        const admission = !result && !response && model ? host.want?.(SummaryAdmission) : undefined
+        if (model && admission) {
+          const ref = { provider: model.provider, modelId: model.id }
+          let skip = false
+          await runtime.commit(async (tx) => {
+            skip = await admission.cooling(tx, ref, runtime.now())
+            return skip ? clearPending(tx) : undefined
+          }, context)
+          if (skip) return
         }
         try {
           if (!result && model) {

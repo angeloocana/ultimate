@@ -16,6 +16,7 @@ import { conversationIdentity } from '../../lib/ids.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
+import { PauseApi } from '../pause/api.ts'
 import { Standing } from '../subagents/api.ts'
 import { PingEvent } from './refs.ts'
 
@@ -98,6 +99,15 @@ function warmer(host: ExtensionHost) {
           return runtime.sleepUntil(renewed + DELAY, { phase: 'wait', renewed }, ctx)
         const ping = now < renewed + TTL && (await request(host, task.input, now, ctx))
         if (!ping) return runtime.commit(() => stop, ctx)
+        const pause = host.want(PauseApi)
+        if (
+          pause?.paused() ||
+          (await pause?.cooling(
+            { provider: ping.model.provider, modelId: ping.model.id },
+            runtime.now(),
+          ))
+        )
+          return runtime.commit(() => stop, ctx)
         const answer = await host.modelRuntime
           .streamSimple(
             ping.model,
@@ -177,6 +187,7 @@ export default function keepWarm(host: ExtensionHost) {
   const Warmer = warmer(host)
   const Schedule = scheduler(Warmer)
   host.need(ConversationsApi)
+  host.want(PauseApi)
   const schedule = hook(GenerationTask, {
     afterRun: (run) =>
       run.reason === 'answer' || run.reason === 'terminate'

@@ -68,7 +68,9 @@ type Options = {
   ask: (
     input: string,
     signal: AbortSignal,
-  ) => Promise<{ ok: true; text: string } | { ok: false; reason: 'no-model' | 'error' }>
+  ) => Promise<
+    { ok: true; text: string } | { ok: false; reason: 'no-model' | 'throttled' | 'error' }
+  >
   now?: () => number
   minIntervalMs?: number
   maxCacheEntries?: number
@@ -149,7 +151,7 @@ export function createNarrator({
         : { ok: false, reason: 'throttled' }
 
     const controller = new AbortController()
-    const fail = (reason: 'no-model' | 'error'): NarrateResponse => ({
+    const fail = (reason: 'no-model' | 'throttled' | 'error'): NarrateResponse => ({
       ok: false,
       reason,
       ...(cached && { line: cached.line }),

@@ -44,6 +44,14 @@ it('falls back to the commit list when the model is missing or fails, without as
   ).toBeUndefined()
 })
 
+it('does not cache a skipped request, so the next check can still summarize the range', async () => {
+  const file = join(await temp('ultimate-update-summary-'), 'summary.json')
+  expect(await summaryFor(file, 'a..b', log, async () => null)).toBeUndefined()
+  expect(await summaryFor(file, 'a..b', log, async () => 'A new review surface')).toEqual([
+    'A new review surface',
+  ])
+})
+
 it('keeps at most four plain lines', () => {
   expect(summaryLines('* one\n\n2) two\n• three\nfour\nfive')).toEqual([
     'one',

@@ -1,6 +1,6 @@
 import { sliceWhole } from '../../lib/format.shared.ts'
 import { conversationIdentity, parseConversationId } from '../../lib/ids.shared.ts'
-import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
+import type { ConversationId, Cursor, ModelRef, Tx } from '@earendil-works/pi-durable'
 import { join } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
@@ -45,6 +45,7 @@ import {
   Overview,
   Previews,
   Release,
+  SummaryAdmission,
   Thread,
 } from './api.ts'
 import {
@@ -335,6 +336,13 @@ export async function subject(
 export default (host: ExtensionHost) => {
   host.want(Release)
   host.want(Previews)
+  host.want(SummaryAdmission)
+  const summaryCooling = async (model: ModelRef, caller: Context) => {
+    const admission = host.want(SummaryAdmission)
+    return admission
+      ? host.harness().commit((tx) => admission.cooling(tx, model, Date.now()), caller)
+      : false
+  }
   host.implement(ConversationsApi, {
     subject: (id, caller) => subject(host, id, caller),
     concludeIn: (tx, ids, by) => concludeIn(host, tx, ids, by),
@@ -347,7 +355,15 @@ export default (host: ExtensionHost) => {
     setFeature,
     setStanding,
     submitAfter,
-    askSummaryModel,
+    askSummaryModel: async (models, systemPrompt, input, signal, receipt) => {
+      if (receipt.response) return receipt.response
+      const { provider, id } = receipt.model
+      if (await summaryCooling({ provider, modelId: id }, withAbortSignal(signal, context)))
+        return undefined
+      signal.throwIfAborted()
+      return askSummaryModel(models, systemPrompt, input, signal, receipt)
+    },
+    summaryCooling,
     accountResponse,
     concluded: async (caller) => {
       const ids = (await host.uiState(caller))['ext.conversations.concluded']

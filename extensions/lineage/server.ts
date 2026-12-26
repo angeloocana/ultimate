@@ -496,6 +496,8 @@ export default function lineageExtension(host: ExtensionHost) {
               modelVisibleCompactionIndexes.map((index) => view.entries[index]),
               modelVisibleCompactionIndexes.map((index) => view.contributions[index]),
             )
+            const session = await sideSession(api, api.conversationId, ctx)
+            if (await conversations.summaryCooling(agent.model, ctx)) return undefined
             const answer = await ask(
               api.models,
               (change) => host.harness().commit(change, ctx),
@@ -508,7 +510,7 @@ export default function lineageExtension(host: ExtensionHost) {
                 AbortSignal.timeout(300_000),
                 ...(ctx.abortSignal ? [ctx.abortSignal] : []),
               ]),
-              await sideSession(api, api.conversationId, ctx),
+              session,
             )
             summary = await api.memo('lineage.summary', answer, ctx)
           }

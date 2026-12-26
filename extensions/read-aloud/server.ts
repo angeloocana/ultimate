@@ -38,6 +38,7 @@ async function rewrite(host: ExtensionHost, markdown: string, signal: AbortSigna
     AbortSignal.any([signal, AbortSignal.timeout(REWRITE_TIMEOUT_MS)]),
     { model, maxTokens: 8192 },
   )
+  if (!response) return undefined
   const text = response.text.trim()
   const keptMostWords = words(text) >= words(plainSpeech(markdown)) * 0.6
   if (response.stopReason !== 'stop' || !text || !keptMostWords) {
@@ -72,6 +73,7 @@ export const actions = {
     const cached = cache.get(key)
     if (cached !== undefined) return { sections: parts.length, spoken: cached }
     const spoken = await rewrite(host, parts[section], signal)
+    if (spoken === undefined) return { sections: parts.length, spoken: plainSpeech(parts[section]) }
     cache.set(key, spoken)
     if (cache.size > CACHED_SECTIONS) cache.delete(cache.keys().next().value!)
     return { sections: parts.length, spoken }
