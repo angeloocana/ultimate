@@ -6,6 +6,7 @@ import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { registry, store } from '../../../../web/src/sdk/client.ts'
 import { provide } from '../../../../web/src/sdk/types.ts'
+import { InboxDoc } from '../../refs.ts'
 import { MessagesDoc } from '../../../messages/refs.ts'
 import type { InboxItem } from '../../points.web.ts'
 import { InboxItems } from '../../points.web.ts'
@@ -72,6 +73,11 @@ it('shows the waiting count on the app icon once it has loaded, and clears it at
   harness
     .server!.of(ROOT)!
     .send('doc', { kind: MessagesDoc.kind, value: { messages: [], next: 1 } })
+  flush()
+  await settle()
+  expect(setAppBadge).not.toHaveBeenCalled()
+
+  harness.server!.of(ROOT)!.send('doc', { kind: InboxDoc.kind, value: { items: [], next: 1 } })
   flush()
   await settle()
   expect(setAppBadge).toHaveBeenLastCalledWith(2)

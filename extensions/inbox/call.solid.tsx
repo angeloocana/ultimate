@@ -17,11 +17,17 @@ export function TodoCall(props: SolidToolProps) {
   const todos = useDocOf(() => ROOT, InboxDoc)
   const action = () => words(props.call.args.action)
   const owner = () => words(props.call.args.owner)
+  const outcome = () =>
+    action() === 'list'
+      ? null
+      : /^\w+ \d+(?: for \w+)?(?: \[([^\]]*)\])?: ([^]*)$/.exec(props.call.output)
+  const details = () => outcome()?.[1]
   const todoText = () => {
-    if (action() === 'add' || action() === 'update') return words(props.call.args.text)
+    const written = words(props.call.args.text)
+    if (written && (action() === 'add' || action() === 'update')) return written
     const id = props.call.args.id
     return (
-      /^Done \d+: ([^]*)$/.exec(props.call.output)?.[1] ??
+      outcome()?.[2] ??
       (typeof id === 'number'
         ? (todos()?.items.find((item) => item.id === id)?.text ?? (id ? `#${id}` : ''))
         : '')
@@ -34,7 +40,9 @@ export function TodoCall(props: SolidToolProps) {
         ? 'Done'
         : action() === 'update'
           ? 'Updated a to-do'
-          : 'Listed to-dos'
+          : action() === 'reopen'
+            ? 'Reopened'
+            : 'Listed to-dos'
   return (
     <Show
       when={props.call.status !== 'error' && props.call.status !== 'interrupted'}
@@ -50,6 +58,9 @@ export function TodoCall(props: SolidToolProps) {
                 <span class="rounded-full border border-border/70 px-1.5 leading-4">
                   {owner() === 'user' ? 'you' : '@ultimate'}
                 </span>
+              </Show>
+              <Show when={details()}>
+                <span>{details()}</span>
               </Show>
               <Show when={duration()}>
                 <span>{duration()}</span>

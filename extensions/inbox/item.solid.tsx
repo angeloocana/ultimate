@@ -6,7 +6,7 @@ import {
   Info,
   ListTodo,
   MessageCircleQuestionMark,
-  Play,
+  Pencil,
 } from '@lucide/solid'
 import { Dynamic } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
@@ -20,9 +20,7 @@ import {
   Provided,
   showSurface,
   switchConversation,
-  writingAs,
 } from '@/sdk/solid'
-import { StandingAction } from '../subagents/refs.ts'
 import type { Look, Row } from './items.web.ts'
 import { TodoActions } from './points.web.ts'
 import { DoneAction } from './refs.ts'
@@ -99,53 +97,64 @@ export function LookIcon(props: { look: Look | undefined; class?: string }) {
   )
 }
 
-export function ItemActions(props: { item: Item; children?: JSX.Element }) {
+export function attempts() {
   const [error, setError] = createSignal<string>()
-  const run = (action: Promise<unknown>) => {
+  const attempt = (action: Promise<unknown>) => {
     setError(undefined)
-    return action.catch((cause: unknown) => setError(errorMessage(cause)))
+    return action.then(
+      () => true,
+      (cause: unknown) => {
+        setError(errorMessage(cause))
+        return false
+      },
+    )
   }
-  const start = async (item: Item, source: string) => {
-    const id = await api.action(StandingAction, { name: 'ultimate' })
-    events.emit('ultimate:sent', { conversationId: id })
-    await writingAs(source, () => api.submit(todoPrompt(item), 'followUp', id))
-    writingAs(source, () => {
-      showSurface('agent')
-      switchConversation(id)
-    })
-  }
+  return { error, attempt }
+}
+
+export function Failure(props: { error: string | undefined }) {
+  return (
+    <Show when={props.error}>
+      <p role="alert" class="w-full font-mono text-[0.6875rem] break-words text-error">
+        {props.error}
+      </p>
+    </Show>
+  )
+}
+
+export function ItemActions(props: { item: Item; onEdit?: () => void; children?: JSX.Element }) {
+  const { error, attempt } = attempts()
   return (
     <div class="flex flex-wrap items-center gap-2" data-inbox-actions={props.item.id}>
       <Button
         aria-label={`${doneWord[props.item.kind]} #${props.item.id}: ${props.item.text}`}
-        onClick={() => run(api.action(DoneAction, { id: props.item.id }))}
+        onClick={() => attempt(api.action(DoneAction, { id: props.item.id }))}
         size="sm"
         variant="outline"
       >
         <Check class="size-3.5" /> {doneWord[props.item.kind]}
       </Button>
       <Show when={props.item.kind === 'todo'}>
-        <Button
-          aria-label={`${props.item.owner === 'user' ? 'Ask @ultimate to help with' : 'Have @ultimate work on'} #${props.item.id}`}
-          class="text-muted-foreground"
-          onClick={(_, details) => run(start(props.item, details.source))}
-          size="sm"
-          variant="ghost"
-        >
-          <Play class="size-3.5" />
-          {props.item.owner === 'user' ? 'Ask @ultimate to help' : 'Have @ultimate work on it'}
-        </Button>
+        <Show when={props.onEdit}>
+          {(edit) => (
+            <Button
+              aria-label={`Edit #${props.item.id}`}
+              class="text-muted-foreground"
+              onClick={() => edit()()}
+              size="sm"
+              variant="ghost"
+            >
+              <Pencil class="size-3.5" /> Edit
+            </Button>
+          )}
+        </Show>
         <Provided
           point={TodoActions}
-          input={{ item: props.item, prompt: todoPrompt(props.item), run }}
+          input={{ item: props.item, prompt: todoPrompt(props.item), run: attempt }}
         />
       </Show>
       <span class="ml-auto empty:hidden">{props.children}</span>
-      <Show when={error()}>
-        <p role="alert" class="w-full font-mono text-[0.6875rem] text-error">
-          {error()}
-        </p>
-      </Show>
+      <Failure error={error()} />
     </div>
   )
 }

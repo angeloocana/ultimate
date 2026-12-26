@@ -1,4 +1,4 @@
-The Inbox: everything that waits on the user, oldest first, answered in place. It is the first tab after Agent (surface id `board`, kept so a stored surface choice still opens it). Core tier.
+The Inbox: everything that waits on the user, most urgent first, answered in place. It is the first tab after Agent (surface id `board`, kept so a stored surface choice still opens it). Core tier.
 
 ## Items
 
@@ -7,10 +7,12 @@ The Inbox: everything that waits on the user, oldest first, answered in place. I
   replaced or closed, wherever that happened.
 - **To-dos, notices and failed runs** are inbox items in the `todos` document on conversation 1 (conversation scope,
   latest history, initial on fork). The document holds
-  `{ next, items: [{ id, kind: 'todo' | 'notice' | 'failure', text, owner: 'user' | 'ultimate', at, conversation?, done? }] }`,
+  `{ next, items: [{ id, kind: 'todo' | 'notice' | 'failure', text, owner: 'user' | 'ultimate', at, conversation?, done?, priority?, due? }] }`,
   oldest first. Version 2 added `kind`; a stored version 1 list reads as to-dos. Text is trimmed, nonempty and at most
   300 characters. Ticking keeps the newest 50 done items and drops older ones; open items are never dropped.
-  - A **to-do** is an item without a card: `todo` adds it, and the user adds one in the inbox's field.
+  - A **to-do** is an item without a card: `todo` adds it, and the user adds one in the inbox's field. `priority` is
+    `high`, `normal` (the default) or `low`; `due` is a calendar day (`YYYY-MM-DD`) in the reader's time zone;
+    `conversation` is the branch that carries its work, never read from its text. A done one can be reopened.
   - A **notice** is a server notice (an `ultimate.notice` event: an extension's `host.notice`, a failed build or
     cleanup). One stays open per text until it is dismissed. Toasts still flash for what answers the user's own
     action in the page (a failed command or action, a refused subscription), from this extension's overlay; they
@@ -20,10 +22,13 @@ The Inbox: everything that waits on the user, oldest first, answered in place. I
     by 'ultimate'.
 - **Provided items**: another extension puts its own things to do on the inbox (a command to run in a terminal,
   say) by providing the `InboxItems` point (`inbox.items`) from its `web.solid.tsx`:
-  `provide(InboxItems, () => items)`, where `items` is an accessor of `{ key, at, conversation?, tag, title, gist?, pane }[]`.
+  `provide(InboxItems, () => items)`, where `items` is an accessor of
+  `{ key, at, conversation?, tag, title, heading?, gist?, priority?, due?, pane }[]`, or of undefined until they are
+  loaded: the inbox waits for every source before it moves past a missing selection or counts on the app icon.
   `key` is unique across providers (`shell:12`), `at` is when it started waiting, `tag` is the row's kind tag,
-  `title` is one line of inline Markdown, and `pane` is the reading pane's content below the title, its buttons
-  included. A provider that throws is left out behind its inline error card.
+  `title` is one line of inline Markdown, `heading` can render it differently in the
+  pane, and `pane` is the reading pane's content below the title, its buttons included; a function renders only when
+  the item is shown. `priority` and `due` are a to-do's. A provider that throws is left out behind its inline error card.
 
 What waits on the user is every open question, provided item, notice and failure owned by the user, and the user's own
 to-dos. That is the count on the sidebar row, the surface's tab badge and the app icon. @ultimate's to-dos and
@@ -31,15 +36,18 @@ failures it was told of show only under their filter.
 
 ## Agents
 
-`todo {action: 'add', text, owner} | {action: 'done', id} | {action: 'update', id, text} | {action: 'list'}` belongs
-to @ultimate. It is deferred and named in `agents/ultimate.md`, and any other caller is refused. A coordinator that
-wants something on the list asks @ultimate. `update` rewrites an open to-do's text in place.
+`todo {action: 'add', text, owner, priority?, due?, conversation?} | {action: 'update', id, text?, priority?, due?,
+conversation?} | {action: 'done' | 'reopen', id} | {action: 'list'}` belongs to @ultimate. It is deferred and named in `agents/ultimate.md`, and any other caller is refused. A coordinator that
+wants something on the list asks @ultimate. `update` changes an open to-do in place; `null` clears its due date or
+conversation.
 
 The input that starts @ultimate's next run goes in after a `todos.note` entry when the open to-dos are news to it. Each
 context (a new conversation or thread, or what follows a compaction or reset) gets the whole list once: its open to-dos
-and the user's, by id. After that a note holds only what changed: added and reworded to-dos, `Done:` with the ids of
-closed ones, and how many are open (`No to-dos are open.` once the last one is ticked). `todos.seen` keeps, per
-conversation, the list last told and the context it was told in. The note is never part of the system prompt, so the
+and the user's, by id. After that a note holds only what changed: added and changed to-dos, `Reopened:` and `Done:` with
+their ids, and how many are open (`No to-dos are open.` once the last one is ticked). `todos.seen` keeps, per
+conversation, the list last told and the context it was told in. A line names
+priority (unless normal), due date and conversation: `- 12 [high, due 2027-03-04 (today), work #40]: …`; `(today)` and
+`(overdue)` follow the host's calendar. The note is never part of the system prompt, so the
 prompt cache holds.
 
 Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos', 1, { project })` (see
@@ -49,24 +57,27 @@ Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos'
 ## Surface
 
 - **Filter** (a segmented control, `ext.board.filter`, named before the rename and kept so the stored filter holds): For you (what waits on the user,
-  notices and failed runs included), Questions, To-dos, each with its count; a filter stored under an older name shows For you. Under it, **Add a to-do…** with an owner switch (you or @ultimate).
-- **List**: one row per item, with the asking branch's `#id` as the sidebar draws it and a kind tag (`question`,
+  notices and failed runs included), Questions, To-dos, each with its count; a filter stored under an older name shows For you. Under it, **Add a to-do…** with an owner switch (you or @ultimate); priority and due
+  date appear below once there is text.
+- **List**: overdue items first, then those due today, then the rest, each by priority, then age, then key
+  (`mostUrgentFirst`). One row per item, with the asking branch's `#id` as the sidebar draws it and a kind tag (`question`,
   `preview` when a question links a local preview, `to-do`, `notice`, `failure`, or a provider's tag). The title is
   the message's bold lead or first line, or the item's text, as plain text. Each row also shows the first question
-  as the gist and how long it has waited, amber past an hour.
+  as the gist and how long it has waited, amber past an hour. After the kind
+  tag it names a due date (`overdue` red, `due today` amber) and a priority other than normal (`high` amber).
 - **Reading pane** for the selected item: the title with inline Markdown and working links, then the rest of the text
   (messages' `Body`) and its forwarded images. A question also gets **Open preview** when it links one, **Open in
   branch #id**, and the answer card itself (messages' `Answers`). An inbox item
-  gets **Done** (to-do) or **Dismiss** (notice, failure); a to-do also gets ▶ **Ask @ultimate to help** or
-  **Have @ultimate work on it**, which sends @ultimate `Help me with to-do #<id>: …` or `Work on to-do #<id>: …` and
-  opens its conversation.
+  gets **Done** (to-do) or **Dismiss** (notice, failure). A to-do also shows its priority and due date, which save as
+  they are changed, **Edit** for its text, and what extensions add through `TodoActions` and `TodoReferences`
+  (`todos.references`, `{ id, text }`).
 - **Keys** (desktop): `j`/`k` move the selection, `⇧O` opens the branch, and the answer card's own keys answer the
   shown question.
 - **Phone**: the list full width; a tap shows the item full screen with a back arrow.
 - **History**: below the open work, also when there is none, three folded sections, newest closed first: **Answered
   questions** (each row shows the answer), **Completed to-dos** and **Dismissed items**. They follow the filter;
   @ultimate's completed to-dos show only under To-dos, its failures nowhere. An item opens read-only in the reading
-  pane, the answer above the original message. Replaced questions and those closed with their branch are left out, and
+  pane, the answer above the original message; a completed to-do offers **Reopen**. Replaced questions and those closed with their branch are left out, and
   provided items leave no history. The history is recent only: what the Messages log (300 messages) and the 50 done
   items still hold. The history selection and open sections belong to the page, so reading never moves
   `ext.board.selected`; `j`/`k` return to the open item, and `inbox:open` leaves the history.
@@ -75,7 +86,7 @@ Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos'
 The durable UI key `ext.board.selected` holds `{ key, at, open }`. When its entry leaves, the selection moves to the
 next one by age, so a newer arrival never takes its place. `?inbox=<key>` on load, and the `inbox:open {key}` event
 at runtime (a push notification's tap), open the surface at that entry. A plain number is a question's message id.
-A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a question switches the filter to Questions, and
+A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a question switches the filter to Questions, one to a to-do to To-dos, and
 `inbox:open {filter}` (⌘K Show open questions) sets the filter alone.
 
 ## Elsewhere
@@ -88,6 +99,8 @@ A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a q
 
 ## Actions
 
-- `add { text, owner, key? }` → the new to-do. A `key` (at most 200 characters) seen among the newest 500 returns the
+- `add { text, owner, key?, priority?, due?, conversation? }` → the new to-do. A `key` (at most 200 characters) seen among the newest 500 returns the
   to-do it first filed instead of adding a second, so a retry after a timeout files once.
 - `done { id }` → the item, ticked (a to-do) or dismissed (a notice or failure).
+- `update { id, text?, priority?, due?, conversation? }` → the changed open to-do; `null` clears `due` or `conversation`.
+- `reopen { id }` → the to-do, open again.

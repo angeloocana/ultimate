@@ -1,8 +1,9 @@
 import { Inbox as InboxGlyph } from '@lucide/solid'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Header, Sidebar, useEvent, useNow, useSurface, useUiState, useViewport } from '@/sdk/solid'
+import { localDay } from '../../lib/calendar-day.shared.ts'
 import { Badge, LinkOverlay, SidebarRow, Zero, showOnAppIcon } from './chrome.solid.tsx'
-import { FILTER, SURFACE, asFilter, filtered, toRow } from './items.web.ts'
+import { FILTER, SURFACE, asFilter, filtered, mostUrgentFirst, toRow } from './items.web.ts'
 import type { Filter, Section } from './items.web.ts'
 import { AddTodo, Filters } from './filters.solid.tsx'
 import { History } from './history.solid.tsx'
@@ -12,14 +13,15 @@ import { useSelection } from './selection.solid.tsx'
 import { Waiting } from './ui.solid.tsx'
 
 export function InboxSurface() {
-  const { all, entries: waiting, closed, failures } = Waiting()
+  const { all, entries: waiting, closed, failures, loaded } = Waiting()
   const [stored] = useUiState<Filter>(FILTER, 'all')
   const filter = () => asFilter(stored())
-  const entries = createMemo(() => filtered(all(), filter()))
   const viewport = useViewport()
   const phone = () => viewport() !== 'desktop'
   const now = useNow(60_000)
-  const { item: live, selected, setSelected } = useSelection(entries)
+  const today = createMemo(() => localDay(now()))
+  const entries = createMemo(() => mostUrgentFirst(filtered(all(), filter()), today()))
+  const { item: live, selected, setSelected } = useSelection(entries, loaded)
   const history = createMemo(() => filtered(closed(), filter()))
   const [pastKey, setPastKey] = createSignal<string>()
   const [unfolded, setUnfolded] = createSignal<readonly Section[]>([])

@@ -32,7 +32,7 @@ function load() {
   function Probe() {
     const [entries, setEntries] = createSignal<Entry[]>([])
     show = setEntries
-    choose = useSelection(entries).setSelected
+    choose = useSelection(entries, () => true).setSelected
     return null
   }
   renderSolid(() => <Probe />)

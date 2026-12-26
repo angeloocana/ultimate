@@ -3,10 +3,11 @@ import type { Nodes } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
+import { dueStatus } from '../../lib/calendar-day.shared.ts'
 import { closedWord, openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
 import type { InboxItem } from './points.web.ts'
-import type { Item } from './refs.ts'
+import type { Item, Priority } from './refs.ts'
 
 export const SURFACE = 'board'
 export const SELECTED = 'ext.board.selected'
@@ -38,6 +39,8 @@ export type Row = Anchor &
     closed?: string
     answer?: string
     call?: string
+    priority?: Priority
+    due?: string
   }
 
 const messageKey = (id: number) => `message:${id}`
@@ -150,7 +153,8 @@ export const late = (look: Look | undefined, at: number, now: number) =>
   (look === undefined || look === 'question' || look === 'preview') &&
   now - at > WAIT_WARNING_AFTER_MS
 
-export const filterFor = (key: string): Filter => (key.startsWith('message:') ? 'question' : 'all')
+export const filterFor = (key: string): Filter =>
+  key.startsWith('message:') ? 'question' : key.startsWith('todo:') ? 'todo' : 'all'
 
 export const filtered = (entries: readonly Entry[], filter: Filter) =>
   filter === 'all'
@@ -161,11 +165,36 @@ const byAge = (a: Anchor, b: Anchor) => a.at - b.at || (a.key < b.key ? -1 : a.k
 
 export function shown<T extends Anchor>(entries: readonly T[], selected: Selection): T | undefined {
   if (!selected) return entries[0]
-  return (
-    entries.find((entry) => entry.key === selected.key) ??
-    entries.find((entry) => byAge(entry, selected) > 0) ??
-    entries.at(-1)
-  )
+  const kept = entries.find((entry) => entry.key === selected.key)
+  if (kept) return kept
+  const oldestFirst = entries.toSorted(byAge)
+  return oldestFirst.find((entry) => byAge(entry, selected) > 0) ?? oldestFirst.at(-1)
+}
+
+const dueRank = { overdue: 0, today: 1, later: 2 }
+const priorityRank: Record<Priority, number> = { high: 0, normal: 1, low: 2 }
+const urgencyOf = ({ own, item }: Entry): { priority?: Priority; due?: string } => own ?? item ?? {}
+
+export function mostUrgentFirst(entries: readonly Entry[], today: string): Entry[] {
+  const due = (entry: Entry) => dueRank[dueStatus(urgencyOf(entry).due, today) ?? 'later']
+  const priority = (entry: Entry) => priorityRank[urgencyOf(entry).priority ?? 'normal']
+  return entries.toSorted((a, b) => due(a) - due(b) || priority(a) - priority(b) || byAge(a, b))
+}
+
+const sameYear = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const otherYear = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+export const dueTone = (due: string, today: string) =>
+  ({ overdue: 'text-error', today: amber, later: '' })[dueStatus(due, today) ?? 'later']
+
+export function dueWords(due: string, today: string) {
+  const status = dueStatus(due, today)
+  if (status) return status === 'overdue' ? 'overdue' : 'due today'
+  const day = new Date(`${due}T00:00`)
+  return `due ${(due.slice(0, 4) === today.slice(0, 4) ? sameYear : otherYear).format(day)}`
 }
 
 export const UNLOADED = 0
@@ -236,6 +265,9 @@ const textOf = (node: Nodes): string =>
 
 export const readerText = (title: string) => textOf(inline.parse(asOneParagraph(title))).trim()
 
+const bareObsidianUrl = /(?<!\]\(|<|`)obsidian:\/\/[^\s<>()]*[^\s<>().,;:!?'"]/g
+export const linkingObsidian = (text: string) => text.replace(bareObsidianUrl, '<$&>')
+
 export const tagOf = (entry: Entry) =>
   entry.message
     ? lookOf(entry)!
@@ -264,6 +296,7 @@ export function toRow(entry: Entry): Row {
   const { key, message, item, closed } = entry
   const at = closed?.at ?? entry.at
   const gist = message ? message.questions?.[0]?.text : item?.gist
+  const { priority, due } = urgencyOf(entry)
   return {
     key,
     at,
@@ -274,6 +307,7 @@ export function toRow(entry: Entry): Row {
     more: Math.max(0, (message?.questions?.length ?? 0) - 1),
     message: message?.id,
     look: lookOf(entry),
+    ...(!closed && { priority, due }),
     ...(closed && {
       closed: closedWords[sectionOf(entry)],
       call: message?.call,
