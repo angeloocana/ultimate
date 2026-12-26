@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { batch, deadline, debounce, every, nextTurn, pace, within } from '../lib/timers.shared.ts'
+import {
+  animationFrames,
+  batch,
+  deadline,
+  debounce,
+  every,
+  nextTurn,
+  pace,
+  within,
+} from '../lib/timers.shared.ts'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -99,4 +108,18 @@ it('refuses a delay past the setTimeout limit instead of firing at once', () => 
   deadline(2 ** 31 - 1, fn)
   vi.advanceTimersByTime(1000)
   expect(fn).not.toHaveBeenCalled()
+})
+
+it('stops animation frames when the callback cancels its own loop', () => {
+  const queue: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => queue.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  let frames = 0
+  const stop = animationFrames(() => {
+    frames += 1
+    if (frames === 2) stop()
+  })
+  for (let frame = 0; frame < 5 && queue.length > 0; frame++) queue.shift()!(0)
+  vi.unstubAllGlobals()
+  expect(frames).toBe(2)
 })

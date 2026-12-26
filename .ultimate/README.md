@@ -13,7 +13,8 @@ This setup enables `showme` and adds how the repository is landed and reviewed:
   each role needs. Any skill is still available through `/skill:<name>`.
 - `agents/reviewer-*.md`: independent correctness, simplicity and architecture reviews. The `reviewer` overlay starts
   the team in parallel and returns one verdict. When reviewing alone it can use the advisory `diff_scan` tool.
-- `skills/`: landing smoke checks, A/B runs through ultimate-eval, previews, provider checks and tracing where a file
+- `extensions/diff-scan/` + `review-rules.json`: the advisory read-only `diff_scan` tool over a review range.
+- `skills/`: landing smoke checks, old-database checks in a sandbox, A/B runs through ultimate-eval, previews, provider checks and tracing where a file
   came from.
 
 ## How to work with it

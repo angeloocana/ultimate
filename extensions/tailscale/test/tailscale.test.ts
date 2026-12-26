@@ -54,6 +54,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
 const config = JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8'));
+if (config.macApp && process.env.TAILSCALE_BE_CLI !== '1' && !process.env.TERM) { console.log('The Tailscale GUI failed to start: Cannot run Tailscale GUI. Another instance is already running.'); process.exit(0); }
 if (config.error && (!config.errorOn || args.join(' ') === config.errorOn)) { console.error(config.error); process.exit(1); }
 if (args[0] === 'status') console.log(config.statusJson ?? JSON.stringify(config.node));
 else if (args.join(' ') === 'serve status --json') console.log(JSON.stringify(config.serve));
@@ -152,7 +153,7 @@ async function repo(home: string) {
   return root
 }
 
-it('starts on a project enable, takes the allowlist only from user settings and tears down on live settings reload', async () => {
+it('starts on a project enable, takes the allowlist only from user settings, keeps serving through settings writes and tears down when disabled', async () => {
   const f = await fixture()
   const root = await repo(f.home)
   const server = await createServer({
@@ -176,15 +177,24 @@ it('starts on a project enable, takes the allowlist only from user settings and 
     '{"tailscale":{"allow":["changed@example.com"]}}',
   )
   await until(async () => (await status()).allow.includes('changed@example.com'))
-  expect((await f.invocations()).filter((args) => args.includes('off'))).toHaveLength(1)
+  // Toggling an extension in Settings writes settings.json and reloads; that used to reinstall tailscale and cut the
+  // tailnet response of the toggle itself ("Failed to fetch").
+  await writeFile(
+    join(f.home, '.ultimate/settings.json'),
+    '{"tailscale":{"allow":["changed@example.com"]},"extensions":{"disable":["unrelated"]}}',
+  )
+  await until(async () =>
+    (await server.extensions.info.diagnostics()).includes('Unknown extension: unrelated'),
+  )
+  expect((await f.invocations()).filter((args) => args.includes('off'))).toHaveLength(0)
+  expect(server.system.current().access.origins).toHaveLength(1)
   await writeFile(join(root, '.ultimate/settings.json'), '{}')
   await until(
     () => server.extensions.info().find((entry) => entry.name === 'tailscale')?.enabled === false,
   )
   await until(
-    async () => (await f.invocations()).filter((args) => args.includes('off')).length === 2,
+    async () => (await f.invocations()).filter((args) => args.includes('off')).length === 1,
   )
-  expect((await f.invocations()).filter((args) => args.includes('off'))).toHaveLength(2)
   await until(() => server.system.current().access.origins.length === 0)
 })
 
@@ -328,6 +338,19 @@ it('reports a missing DNS name on a running daemon as a metadata error', async (
   })
   expect(app.access.origins()).toEqual([])
   expect(await f.invocations()).toEqual([['status', '--json']])
+})
+// Seen on a Mac where Ultimate starts at login: without a terminal, the app's bundled binary tried to open its GUI
+// and printed that instead of status JSON.
+it('serves at login on a Mac by asking the app binary for its CLI', async () => {
+  const f = await fixture({ macApp: true })
+  vi.stubEnv('TERM', undefined)
+  vi.stubEnv('TAILSCALE_BE_CLI', undefined)
+  const app = await f.instance()
+  expect(await app.status()).toMatchObject({
+    state: 'ready',
+    url: 'https://rog.example.ts.net:4747',
+  })
+  expect(process.env.TAILSCALE_BE_CLI).toBeUndefined()
 })
 // Seen after a reboot: tailscaled reported Running before its status listed the owner's login.
 it('admits the owner once status reports the login it lacked at start', async () => {

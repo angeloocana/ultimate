@@ -56,6 +56,14 @@ type Listed = { provider: string; id: string }
 export const hasLogin = (available: readonly Listed[], ref: ModelRef | undefined) =>
   !!ref && available.some((model) => model.provider === ref.provider && model.id === ref.modelId)
 
+export function definitionFallback(definition: AgentDefinition, available: readonly Listed[]) {
+  const { family, runs } = definition
+  if (previewModel()) return undefined
+  if (family && runs?.via === 'family' && runs.family !== family) return `unknown family ${family}`
+  const model = runs?.model ?? definition.model
+  return model && !hasLogin(available, model) ? `${refName(model)} unavailable` : undefined
+}
+
 export function defaultModel(
   available: readonly Listed[],
   settings: Pick<SettingsManager, 'getDefaultProvider' | 'getDefaultModel'>,
@@ -208,6 +216,7 @@ export function definitionAgent(
 }
 
 export interface AgentDiscovery {
+  families: Families['families']
   definitions: (AgentDefinition & { source: Source })[]
   errors: { name: string; path: string; source: Source; error: string }[]
   replaced: { name: string; path: string; source: Source }[]
@@ -571,6 +580,7 @@ export async function discoverAgents(
   const decision = projectDecision(projectRoot, userHome)
   const families = await readFamilies(userHome, projectRoot)
   return {
+    families: families.families,
     definitions: [...definitions.values()].map((definition) => ({
       ...definition,
       runs: definitionRuns(definition, families),

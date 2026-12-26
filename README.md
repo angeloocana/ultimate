@@ -8,6 +8,11 @@
 > change things as I go, fundamental ones included, without migration paths or regard for anyone building on top.
 > Whether that works for you is your call. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+**Using Pi Roam?** Ultimate also exists as a set of plugins for
+[Pi Roam](https://github.com/earendil-works/pi/tree/main/apps/roam), on the branch
+[`roam`](https://github.com/HazAT/ultimate/tree/roam). It is the same way of working, built anew: one lasting
+conversation per project that hands work to other agents. This page is about the app, which doesn't need it.
+
 A coding agent you specialize for the project you work on. Start it in your repository and it is Pi's coding agent in a
 web UI. Then build what this project needs into it, such as custom tools, panels, subagents, skills, or whole screens,
 and keep them in the project's `.ultimate/` folder. Everyone who works on the project boots the same specialized agent,
@@ -92,14 +97,17 @@ and extensions/claude-code/README.md.
 Then:
 1. Check the prerequisites from README "Start": Node 26, pnpm, Git 2.54 or newer, and a Chromium for the screenshot tools. Tell me
    what is missing and how to install it on my system; ask before installing anything system-wide.
-2. Clone the repository unless I'm already in it, run `pnpm install`, then `pnpm add -g "$PWD"` so I get the
-   `ultimate` command; if pnpm's global bin is not on my PATH yet, `pnpm setup` adds it.
+2. Get Ultimate, either way (ask me which I prefer if I haven't said):
+   - nothing to install: `npx ultimate` (or `pnpx ultimate`) runs it; on first run it clones Ultimate at the
+     latest release into ~/.ultimate/clone and installs it (`npm install -g ultimate` keeps an `ultimate` command);
+   - or clone https://github.com/HazAT/ultimate yourself, run `pnpm install`, then `pnpm add -g "$PWD"`
+     (`pnpm setup` first if pnpm's global bin is not on my PATH). It updates to each release the same way.
 3. Model login, per "Recommended models": if `claude auth status` shows I'm logged in to Claude Code, Ultimate
    uses that login and this step is done. For Claude Code, install the CLI and let me run `claude auth login`
    myself; otherwise I log in from Ultimate's command palette (Ctrl+K, ⌘K on macOS) → "Log in to a provider".
    Never read, copy or handle my credentials.
-4. Start it: give me the command to run in my own terminal, `pnpm start` for Ultimate on its own repository or
-   `ultimate` inside one of my projects; don't keep it running as your background task, since your shell may kill
+4. Start it: give me the command to run in my own terminal, `npx ultimate` (or `ultimate` when installed) inside
+   one of my projects (or `pnpm start` in a clone of Ultimate's own repository); don't keep it running as your background task, since your shell may kill
    it and the page stops answering. It opens a window and prints its URL (the first free port from 4747, so not
    always 4747), where Get ready asks for a login and a model the first time. Branches and landing need my
    project to be a Git repository with a first commit; if it isn't one yet, offer `git init` and a first commit.
@@ -122,10 +130,16 @@ screenshot and browser tools need a Chromium: `/usr/bin/chromium`, Google Chrome
 `ULTIMATE_CHROMIUM=<path>`.
 
 ```bash
+cd ~/Projects/app && npx ultimate  # or pnpx ultimate; first run clones the latest release into ~/.ultimate/clone
+npm install -g ultimate           # optional: keep an `ultimate` command instead
+```
+
+To work on Ultimate itself, clone this repository instead:
+
+```bash
 pnpm install
 pnpm add -g "$PWD"  # once, in this clone, to get the `ultimate` command (`pnpm setup` first if pnpm's global bin is not on PATH)
 pnpm start          # Ultimate on its own repository; opens http://127.0.0.1:4747
-cd ~/Projects/app && ultimate  # or Ultimate on one of your projects
 ```
 
 - **First start** on a machine shows Get ready: log in to a provider and choose a model. Continue opens @ultimate;
@@ -152,17 +166,15 @@ bringing into your copy, changing nothing without your yes. See what's new, pull
 
 ### Recommended models
 
-We recommend running @ultimate and the coordinators on Claude Code Opus 5.5 (`claude-code/claude-opus-5-5`); the
-other agents are your choice. Both run on the default family, and the model you choose on Get ready becomes that
-family's model with thinking high, so it is what @ultimate, new conversations and branches start on. Get ready
-pre-selects Opus 5.5 when Claude Code is logged in, otherwise `openai-codex/gpt-6-astra` with a ChatGPT login,
-otherwise the first model you are logged in for. Later, the model picker changes only the conversation it is opened
-in; the default family is changed in Settings → Agents & model families (⌘K → **Model families…**). (This repository puts its
-coordinator on the `lead` family, set to Opus 5.5 with high thinking in `.ultimate/settings.json`.) To set Claude Code
-up, install the CLI (`npm install -g @anthropic-ai/claude-code`) and run `claude auth login`; ⌘K → **Claude Code
-setup…** shows the login status. The
-[Claude Code provider](extensions/claude-code/README.md) is experimental: it depends on Claude Code's protocol and
-account limits, and subscription coverage is not guaranteed.
+We recommend running @ultimate and the coordinators on Claude Code Opus 5.6 (`claude-code/claude-opus-5-6`); the other
+agents are your choice. Both run on the default family, and the model you choose on Get ready becomes that family's
+model with thinking high, so it is what @ultimate, new conversations and branches start on. Get ready pre-selects Opus
+5.6 when Claude Code is logged in, otherwise `openai-codex/gpt-6-astra` with a ChatGPT login, otherwise the first
+model you are logged in for. Later, the model picker changes only the conversation it is opened in; the default family
+is changed in Settings → Agents & model families (⌘K → **Model families…**). To set Claude Code up, install the CLI
+(`npm install -g @anthropic-ai/claude-code`) and run `claude auth login`; ⌘K → **Claude Code setup…** shows the login
+status. The [Claude Code provider](extensions/claude-code/README.md) is experimental: it depends on Claude Code's
+protocol and account limits, and subscription coverage is not guaranteed.
 
 ### Terminal status
 

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { isConfigPath } from '../config-paths.ts'
+import { configPathRefusal, isConfigPath } from '../config-paths.ts'
 
 const roots = { cwd: '/work/my-app', project: '/work/my-app', userHome: homedir() }
 const scratch = { ...roots, userHome: '/tmp/scratch-home' }
@@ -42,4 +42,14 @@ it('refuses configuration paths that a symlink points at code', () => {
   expect(isConfigPath('.ultimate/agents/index.ts', linked)).toBe(false)
   expect(isConfigPath('.ultimate/settings.json', linked)).toBe(true)
   expect(isConfigPath('.gitignore', linked)).toBe(true)
+})
+
+it('states the rule as trees with two exceptions, so an operations file reads as configuration', () => {
+  expect(allowed('.ultimate/ops/ultimate.service')).toBe(true)
+  const refusal = configPathRefusal('/work/my-app/src/index.ts', roots)
+  expect(refusal).toContain('/work/my-app/.gitignore')
+  expect(refusal).toContain('/work/my-app/.ultimate/')
+  expect(refusal).toContain(`${homedir()}/.ultimate/`)
+  expect(refusal).toContain('except their extensions/ and projects/')
+  expect(refusal).toContain('a systemd unit')
 })

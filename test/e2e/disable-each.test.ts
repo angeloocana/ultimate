@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { context } from '../../server/harness.ts'
 import { extensionGraph } from '../../scripts/deps.ts'
-import { fauxServer, removeTemp, temp } from '../helpers.ts'
+import { defaultOff } from '../../shared/extension-api.ts'
+import { fauxServer, removeTemp, sourceCopy, temp } from '../helpers.ts'
 
 // Each case boots its own server on its own home; a few at a time keep the machine responsive.
 vi.setConfig({ maxConcurrency: 6 })
@@ -12,10 +13,16 @@ const graph = extensionGraph(resolve('extensions'))
 const optional = [...graph].filter(([, entry]) => !entry.core).map(([name]) => name)
 const core = [...graph].filter(([, entry]) => entry.core).map(([name]) => name)
 
+let source: string
+let sources: string
+beforeAll(async () => {
+  sources = await temp('ultimate-disable-each-source-')
+  source = await sourceCopy(sources)
+})
+afterAll(() => removeTemp(sources))
+
 /** A faux server on the built-ins with `disable` in the user's settings, and what it reports. */
 async function boot(disable: string[]) {
-  // Each home holds a full source copy (about 1,000 files): it goes when its case ends, since deleting all of them in
-  // one afterAll took over its 10 s timeout under load.
   const home = await temp('ultimate-disable-each-')
   await mkdir(join(home, 'project'))
   await mkdir(join(home, '.ultimate'))
@@ -24,7 +31,7 @@ async function boot(disable: string[]) {
     JSON.stringify({ extensions: { disable } }),
   )
   const server = await fauxServer({
-    ultimateRoot: resolve('.'),
+    ultimateRoot: source,
     projectRoot: join(home, 'project'),
     userHome: home,
     home: join(home, 'state'),
@@ -34,6 +41,9 @@ async function boot(disable: string[]) {
     const agent = await server.root.agent(context)
     return {
       enabled: info.filter((entry) => entry.enabled).map((entry) => entry.name),
+      disabledByUser: info
+        .filter((entry) => !entry.enabled && entry.layer === 'user')
+        .map((entry) => entry.name),
       errors: info.flatMap((entry) => (entry.server?.error ? [entry.name] : [])),
       diagnostics: server.system.current().extensionDiagnostics,
       missing: server.extensions.catalogue().missing,
@@ -45,21 +55,30 @@ async function boot(disable: string[]) {
   }
 }
 
-/** What turning each required built-in off keeps off with it: the default-on built-ins that declare `requires`. */
-const keptOff: Record<string, string[]> = {
+const offWith: Record<string, string[]> = {
   system: ['ui'],
+  speech: ['gemini-voice', 'openai-voice', 'read-aloud'],
 }
+const cases = optional
+  .filter((name) => !defaultOff.includes(name))
+  .map((name) => ({
+    disable: [name],
+    diagnostics: (offWith[name] ?? []).map(
+      (dependent) => `${dependent} stays off: it requires ${name}, which is off`,
+    ),
+  }))
+if (defaultOff.length) cases.push({ disable: [...defaultOff], diagnostics: [] })
 
-it.concurrent.each(optional)('boots cleanly with %s disabled', async (name) => {
-  const state = await boot([name])
-  expect(state.enabled).not.toContain(name)
-  expect(state.errors).toEqual([])
-  expect(state.diagnostics).toEqual(
-    (keptOff[name] ?? []).map((other) => `${other} stays off: it requires ${name}, which is off`),
-  )
-  expect(state.missing).toEqual([])
-  expect(state.tools).toContain('bash')
-})
+for (const { disable, diagnostics } of cases) {
+  it.concurrent(`boots cleanly with ${disable.join(', ')} disabled`, async () => {
+    const state = await boot(disable)
+    expect(state.disabledByUser.toSorted()).toEqual(disable.toSorted())
+    expect(state.errors).toEqual([])
+    expect(state.diagnostics).toEqual(diagnostics)
+    expect(state.missing).toEqual([])
+    expect(state.tools).toContain('bash')
+  })
+}
 
 it.concurrent('keeps every core-tier extension enabled when settings disable them all', async () => {
   const state = await boot(core)

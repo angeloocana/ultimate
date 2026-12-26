@@ -735,6 +735,26 @@ it("reads another running project's history through its API, and names a project
   expect(unknown.text).toContain('poe2-rust')
 })
 
+it('refuses a project option on reads that only see this project, instead of answering locally', async () => {
+  const { server } = await fixture()
+  const result = await run(
+    server,
+    `const refused = {};
+    for (const name of ['extensions', 'uiState', 'models']) {
+      try { await ultimate[name]({ project: 'not-a-real-remote' }); refused[name] = 'answered' }
+      catch (error) { refused[name] = error.message }
+    }
+    return { refused, local: (await ultimate.extensions()).length > 0 };`,
+  )
+  const { refused, local } = result.value as { refused: Record<string, string>; local: boolean }
+  expect(local).toBe(true)
+  expect(refused.extensions).toContain(
+    "for another project's extensions read (await ultimate.system({ project })).extensions",
+  )
+  for (const message of Object.values(refused))
+    expect(message).toMatch(/reads only this project and takes no project option.*system, /)
+})
+
 it('lists conversations with their title and cwd, and applies optional windows', async () => {
   const { server } = await fixture()
   const create = async (title: string) =>
@@ -995,4 +1015,16 @@ it('gives a script without timeout_ms a 60 s deadline, which stops a spinning sc
   )
   const explicit = '// @options: {"timeout_ms":5}\nreturn 1'
   expect(withDefaultTimeout(explicit)).toBe(explicit)
+})
+
+it('tells the agent that ultimate.* globals return promises', async () => {
+  const { server } = await fixture()
+  const agent = await server.root.agent(context)
+  const section = server.host.registry.snapshot().extension('codemode')!.sections![0]
+  const guidance = await section.render(
+    { conversationId: server.root.id, agent } as Parameters<typeof section.render>[0],
+    context,
+  )
+  expect(guidance).toContain('Globals over the whole harness (all return promises;')
+  expect(guidance).toContain('await ultimate.apis()')
 })
