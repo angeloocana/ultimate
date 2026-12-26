@@ -119,6 +119,7 @@ type Host = Pick<
   | 'projectRoot'
   | 'harness'
   | 'projectSettings'
+  | 'projectSetup'
   | 'doc'
   | 'metadata'
   | 'notice'
@@ -267,6 +268,8 @@ const parseCheck = (value: unknown): Check | undefined => {
   if (timeout === undefined) return { command }
   return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
 }
+const setupUndecided =
+  "this project's .ultimate/ setup is undecided, so its lander.push setting is not read."
 export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promise<Settings> => {
   const lander = (await host.projectSettings()).lander as
     | { checks?: unknown; push?: unknown }
@@ -542,7 +545,12 @@ export function createLander(
       run.context,
     )
   const push = async (run: LandRun, settings: Settings, checkedCommit: string) => {
-    if (!settings.push) return { text: 'Not pushed.' }
+    if (!settings.push) {
+      const project = await host.projectSetup()
+      return project.config && project.decision === null
+        ? { text: `Not pushed: ${setupUndecided}`, setupUndecided: true as const }
+        : { text: 'Not pushed.' }
+    }
     const { source, target } = run.entry
     await step(run, `pushing to ${settings.push}`)
     try {
@@ -586,6 +594,7 @@ export function createLander(
       {
         ...landedOutcome(landed),
         ...(pushed.remote ? { pushed: pushed.remote } : {}),
+        ...(pushed.setupUndecided ? { setupUndecided: true } : {}),
         ...(installFailed ? { hint: installHint, output: installFailed } : {}),
         ...(needsRestart ? { needsRestart } : {}),
         ...(restartsItself ? { restartsItself } : {}),

@@ -66,6 +66,7 @@ export type LanderOutcome = {
   refs?: StaleReferenceWarning[]
   weight?: Weight
   pushed?: PushedRemoteBranch
+  setupUndecided?: boolean
   needsRestart?: boolean
   restartsItself?: boolean
   reason?: string
