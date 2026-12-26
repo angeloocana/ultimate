@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,10 +10,13 @@ function destination(path: string, cwd: string) {
   return resolve(cwd, named)
 }
 
-function onDisk(path: string): string {
+function onDisk(path: string): string | undefined {
   if (existsSync(path)) return realpathSync.native(path)
+  if (lstatSync(path, { throwIfNoEntry: false })) return undefined
   const parent = dirname(path)
-  return parent === path ? path : join(onDisk(parent), basename(path))
+  if (parent === path) return path
+  const real = onDisk(parent)
+  return real && join(real, basename(path))
 }
 
 const inside = (root: string, target: string) => {
@@ -26,7 +29,9 @@ function allowed(target: string, roots: { project: string; userHome: string }) {
   return [roots.project, roots.userHome].some((root) => {
     const [first, second, ...rest] = inside(root, target) ?? []
     if (first !== '.ultimate' || second === undefined) return false
-    return !rest.length || !['extensions', 'projects'].includes(second.toLowerCase())
+    return (
+      !rest.length || !['extensions', 'projects'].includes(second.normalize('NFKC').toLowerCase())
+    )
   })
 }
 
@@ -35,10 +40,10 @@ export function isConfigPath(
   roots: { cwd: string; project: string; userHome: string },
 ) {
   const target = destination(path, roots.cwd)
-  return (
-    allowed(target, roots) &&
-    allowed(onDisk(target), { project: onDisk(roots.project), userHome: onDisk(roots.userHome) })
-  )
+  const real = onDisk(target)
+  const project = onDisk(roots.project) ?? roots.project
+  const userHome = onDisk(roots.userHome) ?? roots.userHome
+  return allowed(target, roots) && real !== undefined && allowed(real, { project, userHome })
 }
 
 export const configPathRefusal = (path: string, roots: { project: string; userHome: string }) =>
