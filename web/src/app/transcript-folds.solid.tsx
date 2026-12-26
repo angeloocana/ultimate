@@ -16,6 +16,7 @@ import { deadline } from '../../../lib/timers.shared.ts'
 import {
   formatDuration,
   ParkedRuns,
+  RunWaitLabel,
   toolLine,
   useCompact,
   useConversation,
@@ -483,9 +484,11 @@ export function useWorkRows(options: {
     return !!keep && partialIsWorkOnly(partial(), keep)
   })
   const parked = useProvided(ParkedRuns, () => null)
+  const wait = useProvided(RunWaitLabel, options.id)
   const running = createMemo(
     () =>
       options.busy() &&
+      wait() === undefined &&
       !(options.id() !== undefined && parked()?.has(options.id()!)) &&
       !options.live().generation?.retry &&
       !options.live().generation?.deferred,

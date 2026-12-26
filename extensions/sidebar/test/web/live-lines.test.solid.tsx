@@ -22,10 +22,10 @@ const retrying = {
   generation: { attempt: 2, retry: { at: 999_000, error: 'overloaded' }, deferred: { pollAt: 2 } },
 } as unknown as LiveState
 
-function lines(live: LiveState, parked: boolean, since?: number) {
+function lines(live: LiveState, parked: boolean, since?: number, wait?: string) {
   vi.useFakeTimers({ now: 1_000_000 })
   const container = renderSolid(() => (
-    <LiveLines busy live={live} parked={parked} partial={undefined} since={since} />
+    <LiveLines busy live={live} parked={parked} partial={undefined} since={since} wait={wait} />
   ))
   flush()
   return container
@@ -36,6 +36,13 @@ it('shows only the paused line for a parked run, with no clock, over a retry and
   expect(container.textContent).toContain('paused · runs on Play')
   expect(container.textContent).not.toContain('retrying in')
   expect(container.textContent).not.toContain('waiting for the provider')
+  expect(vi.getTimerCount()).toBe(0)
+  vi.useRealTimers()
+})
+
+it('shows a scoped wait rather than working or inviting global Play', () => {
+  const container = lines(retrying, false, 1, 'waiting on rate limit')
+  expect(container.textContent).toBe('waiting on rate limit')
   expect(vi.getTimerCount()).toBe(0)
   vi.useRealTimers()
 })

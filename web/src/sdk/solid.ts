@@ -94,6 +94,7 @@ export {
   ParkedRuns,
   provisionsOf,
   RunStart,
+  RunWaitLabel,
   toolLine,
   toolRenderers,
   Transcript,

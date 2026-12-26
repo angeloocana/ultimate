@@ -180,6 +180,7 @@ export {
   FirstRunSetup,
   ParkedRuns,
   RunStart,
+  RunWaitLabel,
   TranscriptMark,
   TranscriptMarks,
   WorkNarrator,

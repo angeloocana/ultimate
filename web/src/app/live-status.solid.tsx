@@ -1,10 +1,10 @@
 import type { ConversationId, LiveState } from '@earendil-works/pi-durable'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
-import { Pause, RotateCw } from '@lucide/solid'
+import { Hourglass, Pause, RotateCw } from '@lucide/solid'
 import { createMemo, Show } from 'solid-js'
 
 import { Shimmer } from '@/components/ai/shimmer.solid.tsx'
-import { formatDuration, ParkedRuns, RunStart, useNow } from '../sdk/hooks.ts'
+import { formatDuration, ParkedRuns, RunStart, RunWaitLabel, useNow } from '../sdk/hooks.ts'
 import { useProvided } from '../sdk/contribution.solid.tsx'
 
 export function partialHasVisibleContent(message: AssistantMessage | undefined) {
@@ -25,6 +25,7 @@ export function LiveStatus(props: {
   partial: AssistantMessage | undefined
 }) {
   const parked = useProvided(ParkedRuns, () => null)
+  const wait = useProvided(RunWaitLabel, () => props.id)
   const since = useProvided(RunStart, () => props.live.run?.taskId)
   return (
     <LiveLines
@@ -34,6 +35,7 @@ export function LiveStatus(props: {
       partial={props.partial}
       since={since()}
       suppressWorking={props.suppressWorking}
+      wait={wait()}
     />
   )
 }
@@ -44,10 +46,11 @@ export function LiveLines(props: {
   suppressWorking?: boolean
   partial: AssistantMessage | undefined
   parked: boolean
+  wait?: string
   since?: number
 }) {
-  const paused = () => props.busy && props.parked
-  const retry = () => (paused() ? undefined : props.live.generation?.retry)
+  const waiting = () => props.busy && (props.parked || props.wait !== undefined)
+  const retry = () => (waiting() ? undefined : props.live.generation?.retry)
   const running = () => (props.live.tools ?? []).some((slot) => slot.status !== 'done')
   const idle = () => props.busy && !partialHasVisibleContent(props.partial) && !running()
   const compactions = () => props.live.compactions ?? []
@@ -57,16 +60,21 @@ export function LiveLines(props: {
     !retry() &&
     !props.live.generation?.deferred &&
     compactions().length === 0
-  const ticking = createMemo(() => !paused() && (!!retry() || working()))
+  const ticking = createMemo(() => !waiting() && (!!retry() || working()))
   const now = useNow(100, ticking)
   return (
     <Show
-      when={!paused()}
+      when={!waiting()}
       fallback={
         <div class="flex flex-col gap-1 font-mono text-[0.75rem] text-muted-foreground">
-          <span class="flex items-center gap-2 text-warning" data-paused-run>
-            <Pause aria-hidden="true" class="size-3" />
-            paused · runs on Play
+          <span
+            class="flex items-center gap-2 text-warning"
+            data-paused-run={props.parked || undefined}
+          >
+            <Show when={props.parked} fallback={<Hourglass aria-hidden="true" class="size-3" />}>
+              <Pause aria-hidden="true" class="size-3" />
+            </Show>
+            {props.parked ? 'paused · runs on Play' : props.wait}
           </span>
         </div>
       }
