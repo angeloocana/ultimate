@@ -17,6 +17,7 @@ import {
 import {
   decisionRoot,
   projectSetup,
+  useProjectSetup,
   projectSettings,
   projectDiagnostics,
 } from '../lib/project-setup.ts'
@@ -300,6 +301,7 @@ export async function loadExtensions(
       ...[...documents.values()].flat(),
     ].find((doc) => doc.definition.kind === kind)
   const openers = new Map<Opener, string>()
+  const appliedSettings = new Map<string, string>()
   type OpenRun = { run: Promise<void>; opened: AsyncDisposableStack; ending?: Promise<void> }
   const openRuns = new Map<Opener, OpenRun>()
   const runOpener = (callback: Opener) => {
@@ -315,6 +317,7 @@ export async function loadExtensions(
         const message = String(error)
         const record = records.get(name)
         if (record?.server) record.server.error = message
+        appliedSettings.delete(name)
         notice(`Extension ${name} onOpen failed: ${message}`)
         try {
           await opened.disposeAsync()
@@ -549,7 +552,7 @@ export async function loadExtensions(
       .then(() => {
         if (closed) return undefined
         beforeReload()
-        return heldForNewCore() ? undefined : reloadSettings()
+        return heldForNewCore() ? undefined : reloadSettings(true)
       })
     const recoveredQueueForLaterReloads = work.catch(() => changed())
     chain = recoveredQueueForLaterReloads
@@ -587,6 +590,7 @@ export async function loadExtensions(
     pollActions.delete(name)
     trace.seal(name, false)
     settingsReloads.delete(name)
+    appliedSettings.delete(name)
   }
   let closed = false
   const settingsFiles = [
@@ -611,7 +615,11 @@ export async function loadExtensions(
         .filter((entry) => !active.some((current) => current.name === entry.name))
         .map((entry) => ({ ...entry, enabled: false, missing: [] })),
     ].toSorted(compareExtensions)
-    return Object.assign(winners, { settings: active.settings })
+    const applied = JSON.stringify([
+      active.settings.contents,
+      useProjectSetup(host.projectRoot, host.userHome),
+    ])
+    return Object.assign(winners, { settings: active.settings, applied })
   }
   async function reload(
     selected?: Set<string>,
@@ -759,6 +767,7 @@ export async function loadExtensions(
           documents.set(name, docs)
           if (module.reloadOnSettings === true) settingsReloads.add(name)
           else settingsReloads.delete(name)
+          appliedSettings.set(name, winners.applied)
           record.actions = Object.keys(exportedActions)
           installed.set(name, module.order ?? 0)
           record.server = {
@@ -778,6 +787,7 @@ export async function loadExtensions(
           replaced = true
         } catch (error) {
           await dispose(facetHost)
+          appliedSettings.delete(name)
           record.server = {
             ...(previous?.server ?? { tools: [], sections: [], hooks: 0, docs: [] }),
             error: String(error),
@@ -820,7 +830,7 @@ export async function loadExtensions(
     missingApis = missing
     await changed()
   }
-  async function reloadSettings() {
+  async function reloadSettings(force = false) {
     const winners = await discover()
     await reload(
       new Set(
@@ -832,7 +842,8 @@ export async function loadExtensions(
               previous.enabled !== entry.enabled ||
               previous.path !== entry.path ||
               targets.get(entry.name) !== entry.target ||
-              settingsReloads.has(entry.name)
+              (settingsReloads.has(entry.name) &&
+                (force || appliedSettings.get(entry.name) !== winners.applied))
             )
           })
           .map((entry) => entry.name),
@@ -857,7 +868,7 @@ export async function loadExtensions(
       return
     }
     if (settingsFiles.includes(resolve(file))) {
-      enqueue(reloadSettings)
+      enqueue(() => reloadSettings())
       return
     }
     const directory = directories.find((root) => file.startsWith(root + '/'))
