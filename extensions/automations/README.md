@@ -86,7 +86,8 @@ id)`, and `trigger` / `matched` for owners of event triggers (update, cloud).
 - **Automations tab** in the right panel (palette "Show automations", or an `automation` call's chip): one row per
   automation with its name, trigger, next and last fire and an enable switch; a row opens its dialog.
 - **Dialog:** the trigger, the text a fire sends (or the prompt it shows), its recipients, who set it up, its last fires with where each went,
-  the context percent of a context trigger, an on switch, Run now and Delete.
+  the context percent of a context trigger, an on switch, Run now and Delete. Other extensions open it with
+  `useOpenAutomation()` and read the next runs, recurring ones too, with `useScheduledRuns()` (`ui.solid.tsx`).
 - **Armed glyph** (`ui.solid.tsx` `ArmedGlyph`): a timer with a count in the conversation header, for every enabled automation that wakes it (the nudge wakes no one by name and is not counted); it opens a
   short list, each row opening the dialog.
 - **Transcript:** the `automation` call and the `automations.fired` input render as folding cards.

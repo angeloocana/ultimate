@@ -88,10 +88,12 @@ it('dismisses as whoever pressed, and keeps the card with the error when the act
   expect(container.querySelector('[role="alert"]')).toBeNull()
 })
 
-it('names a to-do’s own action Done and offers @ultimate’s help', () => {
-  const container = renderSolid(() => <ItemActions item={item({ kind: 'todo' })} />)
+it('names a to-do’s own action Done and offers to edit it', () => {
+  const container = renderSolid(() => (
+    <ItemActions item={item({ kind: 'todo' })} onEdit={() => {}} />
+  ))
   const labels = [...container.querySelectorAll('button')].map((button) =>
     button.getAttribute('aria-label'),
   )
-  expect(labels).toEqual(['Done #7: Unknown extension: health', 'Ask @ultimate to help with #7'])
+  expect(labels).toEqual(['Done #7: Unknown extension: health', 'Edit #7'])
 })

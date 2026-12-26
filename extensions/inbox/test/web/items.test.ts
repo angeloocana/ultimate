@@ -7,6 +7,7 @@ import {
   keyOf,
   late,
   lead,
+  mostUrgentFirst,
   sectionOf,
   selectionAfterChange,
   shown,
@@ -59,6 +60,64 @@ it('lists the open questions to the user and the provided items, oldest first', 
     'shell:a',
     'message:7',
   ])
+})
+
+it('sorts by due status, priority, age and key, for to-dos and provided items alike', () => {
+  const today = '2026-11-22'
+  const todo = (id: number, at: number, fields: Partial<Item>): Item => ({
+    id,
+    kind: 'todo',
+    text: `To-do ${id}`,
+    owner: 'user',
+    at,
+    ...fields,
+  })
+  const merged = inboxItems(
+    log,
+    [
+      [
+        { ...item('old:low', 900), due: '2026-11-21', priority: 'low' },
+        { ...item('today', 980), due: today },
+        { ...item('undated:low', 10), priority: 'low' },
+        { ...item('undated:normal', 300), priority: 'normal' },
+        item('undated:default', 300),
+      ],
+    ],
+    [
+      todo(1, 950, { due: '2026-11-20', priority: 'high' }),
+      todo(2, 90, { due: '2026-11-23', priority: 'high' }),
+    ],
+  )
+  const rows = mostUrgentFirst(merged, today).map(toRow)
+  expect(rows.map((row) => row.key)).toEqual([
+    'todo:1',
+    'old:low',
+    'today',
+    'todo:2',
+    'message:1',
+    'message:3',
+    'undated:default',
+    'undated:normal',
+    'message:7',
+    'undated:low',
+  ])
+  expect(rows.slice(0, 5).map(({ due, priority }) => [due, priority])).toEqual([
+    ['2026-11-20', 'high'],
+    ['2026-11-21', 'low'],
+    [today, undefined],
+    ['2026-11-23', 'high'],
+    [undefined, undefined],
+  ])
+  expect(merged[0]?.key).toBe('undated:low')
+})
+
+it('finds the age successor of a closed item whatever the visual order', () => {
+  const [a, b, c, d] = [at('a', 10), at('b', 20), at('c', 20), at('d', 40)]
+  const selected = { ...b, open: true }
+  expect(shown([d, a, c, b], selected)).toEqual(b)
+  expect(selectionAfterChange([d, a, c, b], selected)).toBeUndefined()
+  expect(selectionAfterChange([d, a, c], selected)).toEqual({ ...c, open: true })
+  expect(shown([c, a], { ...d, open: true })).toEqual(c)
 })
 
 it('moves on to the next oldest when the shown item is answered', () => {

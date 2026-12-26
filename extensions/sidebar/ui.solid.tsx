@@ -1,4 +1,7 @@
-/** The sidebar's parts for other extensions' Solid code: a project's colour swatch and its GitHub label. */
+/**
+ * The sidebar's parts for other extensions' Solid code: a project's colour swatch and its GitHub label, the open branches
+ * and the points where extensions add rows.
+ */
 import { Lock } from '@lucide/solid'
 import { Show } from 'solid-js'
 import { cn } from '@/sdk/solid'
@@ -14,6 +17,8 @@ export { UnderUltimate } from './points.web.ts'
 export { UnderRow } from './points.web.ts'
 /** Conversations hidden from the top-level lists; the sidebar takes the union of the providers' sets. */
 export { Unlisted } from './points.web.ts'
+/** Every open branch, as In flight lists them: not concluded and not landed since its latest input. */
+export { useOpenBranches } from './flights.solid.tsx'
 
 /** Folder `folder`'s colour, shaded apart from its `family` (the other folders shown beside it), as the sidebar draws it. */
 export function ProjectSwatch(props: {

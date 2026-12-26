@@ -27,7 +27,7 @@ vi.mock('../../ui.solid.tsx', () => ({
   Waiting: () => {
     const all = () =>
       inboxItems([], [], [{ id: 1, kind: 'todo', text: 'Water plants', owner: 'user', at: 1 }])
-    return { all, entries: all, closed: () => closedItems(harness.messages) }
+    return { all, entries: all, closed: () => closedItems(harness.messages), loaded: () => true }
   },
 }))
 

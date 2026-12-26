@@ -43,7 +43,7 @@ its fold state in `ext.conversations.closedSections` (or `openedSections` for th
   conversation that landed it at its submit point. Five show; `+N more` unfolds the rest (`landedAll`).
 - The `sidebar.top` slot: background work optional extensions contribute.
 - **In flight · N** (`InFlight`): every open branch, newest input first. A branch is open until it is
-  concluded or landed after its latest input. Each row shows its title, feature tag, state and age. A branch with a
+  concluded or landed after its latest input (`useOpenBranches` in `ui.solid.tsx` gives others the same list). Each row shows its title, feature tag, state and age. A branch with a
   worktree also shows `N commits` not yet on its target and `+ N edits` (workspaces' `progress`,
   read again only when an agent commits, a worktree changes or a run starts or ends, never on a timer). Its
   subagents follow at any depth (`ChildRow`: mark, role, `#id`, state).

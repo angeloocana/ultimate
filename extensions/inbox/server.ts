@@ -1,4 +1,4 @@
-import { int, obj, opt, str } from '@earendil-works/pi-schema'
+import { int, nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { Thread } from '../conversations/api.ts'
 import { queuedHeadWrites } from '../../lib/context-head.ts'
 import { strEnum } from '../../lib/schema.ts'
@@ -13,12 +13,23 @@ import {
 import type { ConversationId, JsonObject, SubmissionId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction } from '../../lib/actions.ts'
-import { NoticeEvent } from '../../shared/events.ts'
+import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
+import { promptImages } from '../../lib/prompt-images.ts'
+import { NoticeEvent, UserInputEvent } from '../../shared/events.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
 import { RunFailed } from './api.ts'
-import { AddAction, InboxDoc, DoneAction } from './refs.ts'
-import type { Item } from './refs.ts'
+import {
+  AddAction,
+  DoneAction,
+  FollowUpsDoc,
+  FollowUpStatusAction,
+  InboxDoc,
+  ReopenAction,
+  SubmitFollowUpAction,
+  UpdateAction,
+} from './refs.ts'
+import type { FollowUpReceipt, Item, Priority } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const DONE_LIMIT = 50
@@ -48,10 +59,11 @@ const V2MigrationRecord = defineDoc<{ recorded?: true; summary?: JsonObject }>({
   fork: 'initial',
   initial: () => ({}),
 })
-type Told = Pick<Item, 'id' | 'text' | 'owner'>
+type Told = Pick<Item, 'id' | 'text' | 'owner'> & { details?: string }
 export const LastOpenListCommittedWithInput = defineDoc<{
   key?: string
   told?: Told[]
+  next?: number
   head?: number
   queuedHeads?: SubmissionId[]
 }>({
@@ -72,9 +84,19 @@ const OldestFirstIdempotencyReceipts = defineDoc<{ keys: { key: string; item: It
   fork: 'initial',
   initial: () => ({ keys: [] }),
 })
-export const docs = [Inbox, V2MigrationRecord, OldestFirstIdempotencyReceipts]
+export const FollowUps = defineDoc<{ items: Record<string, FollowUpReceipt> }>({
+  kind: FollowUpsDoc.kind,
+  checkpointWhen: checkpointEvery(100),
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ items: {} }),
+})
+export const docs = [Inbox, V2MigrationRecord, OldestFirstIdempotencyReceipts, FollowUps]
 
 const OWNERS = ['user', 'ultimate'] as const
+const PRIORITIES = ['high', 'normal', 'low'] as const satisfies readonly Priority[]
 
 const checkedText = (text: unknown): string => {
   if (typeof text !== 'string' || !text.trim()) throw new Error('text must be nonempty')
@@ -83,7 +105,45 @@ const checkedText = (text: unknown): string => {
   return text.trim()
 }
 
-export async function add(tx: Tx, text: unknown, owner: unknown, key?: unknown): Promise<Item> {
+type UncheckedDetails = { priority?: unknown; due?: unknown; conversation?: unknown }
+type Details = {
+  priority?: Priority
+  due?: string | null
+  conversation?: ConversationId | null
+}
+
+function checkedDetails({ priority, due, conversation }: UncheckedDetails): Details {
+  if (priority !== undefined && !PRIORITIES.includes(priority as Priority))
+    throw new Error(`priority must be ${PRIORITIES.join(', ')}`)
+  if (due !== undefined && due !== null && !isCalendarDay(due))
+    throw new Error('due must be a calendar date (YYYY-MM-DD)')
+  if (
+    conversation !== undefined &&
+    conversation !== null &&
+    !(Number.isSafeInteger(conversation) && (conversation as number) > 0)
+  )
+    throw new Error('conversation must be a conversation id, a positive integer such as 1234')
+  return { priority, due, conversation } as Details
+}
+
+function setDetails(
+  item: Pick<Item, 'priority' | 'due' | 'conversation'>,
+  { priority, due, conversation }: Details,
+) {
+  if (priority !== undefined) item.priority = priority
+  if (due === null) delete item.due
+  else if (due !== undefined) item.due = due
+  if (conversation === null) delete item.conversation
+  else if (conversation !== undefined) item.conversation = conversation
+}
+
+export async function add(
+  tx: Tx,
+  text: unknown,
+  owner: unknown,
+  key?: unknown,
+  details: UncheckedDetails = {},
+): Promise<Item> {
   if (key !== undefined && key !== null) {
     if (typeof key !== 'string' || !key || key.length > KEY_CHARS)
       throw new Error(`key must be a nonempty string of at most ${KEY_CHARS} characters`)
@@ -95,7 +155,7 @@ export async function add(tx: Tx, text: unknown, owner: unknown, key?: unknown):
       )
       return copyBeyondTransaction(current ?? known.item)
     }
-    const item = await add(tx, text, owner)
+    const item = await add(tx, text, owner, undefined, details)
     receipts.keys.push({ key, item: copyBeyondTransaction(item) })
     receipts.keys.splice(0, receipts.keys.length - KEY_LIMIT)
     return item
@@ -103,13 +163,13 @@ export async function add(tx: Tx, text: unknown, owner: unknown, key?: unknown):
   const trimmed = checkedText(text)
   if (!OWNERS.includes(owner as Item['owner']))
     throw new Error("owner must be 'user' or 'ultimate'")
-  return append(tx, { kind: 'todo', text: trimmed, owner: owner as Item['owner'] })
+  const item: NewItem = { kind: 'todo', text: trimmed, owner: owner as Item['owner'] }
+  setDetails(item, checkedDetails(details))
+  return append(tx, item)
 }
 
-export async function append(
-  tx: Tx,
-  item: Pick<Item, 'kind' | 'text' | 'owner' | 'conversation'>,
-): Promise<Item> {
+type NewItem = Omit<Item, 'id' | 'at' | 'done'>
+export async function append(tx: Tx, item: NewItem): Promise<Item> {
   const inbox = await tx.doc(Inbox, ROOT_CONVERSATION_ID)
   const added: Item = { ...item, id: inbox.next++, at: Date.now() }
   inbox.items.push(added)
@@ -134,27 +194,60 @@ export async function mark(tx: Tx, id: unknown) {
   item.done ??= Date.now()
   const olderDoneIds = new Set(
     inbox.items
-      .filter((candidate) => candidate.done !== undefined)
+      .filter((candidate) => candidate.id !== id && candidate.done !== undefined)
       .toSorted((a, b) => b.done! - a.done!)
-      .slice(DONE_LIMIT)
+      .slice(DONE_LIMIT - 1)
       .map((candidate) => candidate.id),
   )
   inbox.items = inbox.items.filter((candidate) => !olderDoneIds.has(candidate.id))
   return copyBeyondTransaction(item)
 }
 
-export async function update(tx: Tx, id: unknown, text: unknown) {
+async function todoIn(tx: Tx, id: unknown) {
   const inbox = await tx.doc(Inbox, ROOT_CONVERSATION_ID)
   const item = inbox.items.find((candidate) => candidate.id === id && candidate.kind === 'todo')
   if (!item) throw new Error(`No to-do ${String(id)}`)
-  if (item.done !== undefined) throw new Error(`To-do ${item.id} is already done`)
-  item.text = checkedText(text)
+  return item
+}
+
+export async function update(tx: Tx, id: unknown, text: unknown, unchecked: UncheckedDetails = {}) {
+  const item = await todoIn(tx, id)
+  if (item.done !== undefined)
+    throw new Error(`To-do ${item.id} is already done; reopen it to change it`)
+  if ([text, ...Object.values(unchecked)].every((value) => value === undefined))
+    throw new Error('update needs text, priority, due or conversation')
+  const details = checkedDetails(unchecked)
+  if (text !== undefined) item.text = checkedText(text)
+  setDetails(item, details)
+  return copyBeyondTransaction(item)
+}
+
+export async function reopen(tx: Tx, id: unknown) {
+  const item = await todoIn(tx, id)
+  delete item.done
   return copyBeyondTransaction(item)
 }
 
 const openTodos = (items: readonly Item[]) =>
   items.filter((item) => item.kind === 'todo' && item.done === undefined)
-const line = (item: Told) => `- ${item.id}: ${item.text}`
+
+function detailsText({ priority, due, conversation }: Item, today: string) {
+  const status = dueStatus(due, today)
+  const parts = [
+    ...(priority === undefined || priority === 'normal' ? [] : [priority]),
+    ...(due === undefined ? [] : [`due ${due}${status ? ` (${status})` : ''}`]),
+    ...(conversation === undefined ? [] : [`work #${conversation}`]),
+  ]
+  return parts.length ? ` [${parts.join(', ')}]` : ''
+}
+
+function asTold(item: Item, today: string): Told {
+  const { id, text, owner } = item
+  const details = detailsText(item, today)
+  return { id, text, owner, ...(details ? { details } : {}) }
+}
+
+const line = (item: Told) => `- ${item.id}${item.details ?? ''}: ${item.text}`
 export function listText(open: readonly Told[]) {
   const mine = open.filter((item) => item.owner === 'ultimate')
   const theirs = open.filter((item) => item.owner === 'user')
@@ -164,23 +257,34 @@ export function listText(open: readonly Told[]) {
   ].join('\n')
 }
 
-function noteText(open: readonly Told[], told: readonly Told[], toldInThisContext: boolean) {
+function noteText(
+  open: readonly Told[],
+  told: readonly Told[],
+  toldInThisContext: boolean,
+  nextWhenTold: number | undefined,
+) {
   const closed = told.filter((before) => !open.some((item) => item.id === before.id))
   const done = closed.length ? [`Done: ${closed.map((item) => item.id).join(', ')}`] : []
   if (!open.length) return [...done, 'No to-dos are open.'].join('\n')
   if (!toldInThisContext || !told.length)
     return `Open to-dos (todo tool: done when finished):\n${listText(open)}`
-  const textTold = new Map(told.map((item) => [item.id, item.text]))
-  const changed = open.filter((item) => textTold.get(item.id) !== item.text)
+  const lineTold = new Map(told.map((item) => [item.id, line(item)]))
+  const changed = open.filter((item) => lineTold.get(item.id) !== line(item))
+  const reopened = changed.filter(
+    ({ id }) => !lineTold.has(id) && nextWhenTold !== undefined && id < nextWhenTold,
+  )
   return [
     `To-dos changed (${open.length} open; those not listed here are as before):`,
     ...(changed.length ? [listText(changed)] : []),
+    ...(reopened.length ? [`Reopened: ${reopened.map((item) => item.id).join(', ')}`] : []),
     ...done,
   ].join('\n')
 }
 
 export async function noteFor(tx: Tx, conversationId: ConversationId, now: number) {
-  const open = openTodos((await tx.doc(Inbox, ROOT_CONVERSATION_ID)).items)
+  const { items, next } = await tx.doc(Inbox, ROOT_CONVERSATION_ID)
+  const today = localDay(now)
+  const open = openTodos(items).map((item) => asTold(item, today))
   const key = listText(open)
   const seen = await tx.doc(LastOpenListCommittedWithInput, conversationId)
   const seenKey = seen.key ?? ''
@@ -199,10 +303,11 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
     (seen.head === head || placedWithLastNote.some((entry) => entry === head)) &&
     listText(told) === seenKey
   if (toldInThisContext && seenKey === key) return undefined
-  const content = noteText(open, told, toldInThisContext)
+  const content = noteText(open, told, toldInThisContext, seen.next)
   Object.assign(seen, {
     key,
-    told: open.map(({ id, text, owner }) => ({ id, text, owner })),
+    told: open,
+    next,
     head,
     queuedHeads,
   })
@@ -220,18 +325,90 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
 const field = (args: unknown, name: string) =>
   args && typeof args === 'object' ? (args as Record<string, unknown>)[name] : undefined
 
+const detailsIn = (args: unknown): UncheckedDetails => ({
+  priority: field(args, 'priority'),
+  due: field(args, 'due'),
+  conversation: field(args, 'conversation'),
+})
+
+export const pollActions = [FollowUpStatusAction.name]
 export const actions = {
   add: implementAction(AddAction, (args, { host }) =>
     host
       .harness()
       .commit(
-        (tx) => add(tx, field(args, 'text'), field(args, 'owner'), field(args, 'key')),
+        (tx) =>
+          add(tx, field(args, 'text'), field(args, 'owner'), field(args, 'key'), detailsIn(args)),
         context,
       ),
+  ),
+  update: implementAction(UpdateAction, (args, { host }) =>
+    host
+      .harness()
+      .commit((tx) => update(tx, field(args, 'id'), field(args, 'text'), detailsIn(args)), context),
   ),
   done: implementAction(DoneAction, (args, { host }) =>
     host.harness().commit((tx) => mark(tx, field(args, 'id')), context),
   ),
+  reopen: implementAction(ReopenAction, (args, { host }) =>
+    host.harness().commit((tx) => reopen(tx, field(args, 'id')), context),
+  ),
+  submitFollowUp: implementAction(
+    SubmitFollowUpAction,
+    async (args, { host, conversationId, device, writer }) => {
+      const item = field(args, 'item')
+      const text = field(args, 'text')
+      if (typeof item !== 'string' || item.length > 120 || !/^[\w-]+:[\w.-]+$/.test(item))
+        throw new Error('item must be an inbox item key such as todo:12')
+      if (typeof text !== 'string') throw new Error('Expected text')
+      const images = promptImages(field(args, 'images'))
+      if (!text.trim() && !images.length) throw new Error('Expected text or images')
+      const content = images.length
+        ? [...(text.trim() ? [{ type: 'text' as const, text }] : []), ...images]
+        : text
+      const harness = host.harness()
+      const to = conversationId && (await harness.conversation(conversationId, context))
+      if (!to) throw new Error('The receiving conversation is no longer available')
+      const receipt = await harness.commit(async (tx) => {
+        const followUps = await tx.doc(FollowUps, ROOT_CONVERSATION_ID)
+        const submissionId = await to.admit(tx, {
+          type: 'input',
+          content,
+          whenBusy: 'followUp',
+          ...(writer ? { entry: { kind: 'pi.user', data: writer } } : {}),
+        })
+        const admitted = { to: to.id, submissionId, at: Date.now() }
+        followUps.items[item] = admitted
+        await host.emit(tx, UserInputEvent, {
+          conversation: to.id,
+          kind: 'follow-up',
+          submission: submissionId,
+          length: text.length,
+          ...device,
+        })
+        return { ...admitted }
+      }, context)
+      harness.resume()
+      return receipt
+    },
+  ),
+  followUpStatus: implementAction(FollowUpStatusAction, async (args, { host, conversationId }) => {
+    const id = field(args, 'submissionId')
+    if (!Number.isSafeInteger(id)) throw new Error('Expected a submission id')
+    const submission = await host
+      .harness()
+      .commit((tx) => tx.submission(id as SubmissionId), context)
+    if (submission?.type !== 'input' || submission.conversationId !== conversationId)
+      throw new Error('Unknown follow-up in this conversation')
+    return {
+      status:
+        submission.status === 'done'
+          ? 'replied'
+          : submission.status === 'unanswered'
+            ? 'no-reply'
+            : 'pending',
+    } as const
+  }),
 }
 
 const callerIsUltimate = async (tx: Tx, id: ConversationId) =>
@@ -269,12 +446,15 @@ export default function inboxExtension(host: ExtensionHost) {
       defineTool({
         name: 'todo',
         deferred: true,
-        description: `The project's to-dos on the inbox, owned by you ('ultimate') or the user ('user'): add {text, owner}, done {id}, update {id, text} for an open one, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. Keep open loops here, not in codemode store; the user sees and ticks them on the Inbox beside their open questions, so never add a to-do for a question. Other projects read the inbox with ultimate.doc('todos', 1, {project}) and ask you to add through message {to: 'project:<name>'}.`,
+        description: `The project's to-dos on the inbox, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?, conversation?}, update {id, text?, priority?, due?, conversation?} for an open one, done {id}, reopen {id}, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. conversation is the branch that carries the work: the Work overview reads only this link, never #ids in the text. null clears due or conversation. Keep open loops here, not in codemode store; the user sees, edits and ticks them on the Inbox beside their open questions, so never add a to-do for a question. Other projects read the inbox with ultimate.doc('todos', 1, {project}) and ask you to add through message {to: 'project:<name>'}.`,
         parameters: obj({
-          action: strEnum(['add', 'done', 'list', 'update']),
+          action: strEnum(['add', 'done', 'list', 'reopen', 'update']),
           text: opt(str({ maxLength: TEXT_CHARS })),
           owner: opt(strEnum(['user', 'ultimate'])),
           id: opt(int({ minimum: 1 })),
+          priority: opt(strEnum(PRIORITIES)),
+          due: opt(nullable(str({ description: 'Local calendar date (YYYY-MM-DD)' }))),
+          conversation: opt(nullable(int({ minimum: 1 }))),
         }),
         execute: async function executeOnceWithoutReplay(args, api, ctx) {
           const text = await api.commit(async (tx) => {
@@ -282,21 +462,29 @@ export default function inboxExtension(host: ExtensionHost) {
               throw new Error(
                 'Only @ultimate keeps the to-dos; ask @ultimate to add one (message, reply: false).',
               )
+            const today = localDay(Date.now())
             if (args.action === 'add') {
-              const todo = await add(tx, args.text, args.owner)
-              return `Added ${todo.id} for ${todo.owner}: ${todo.text}`
+              const todo = await add(tx, args.text, args.owner, undefined, detailsIn(args))
+              return `Added ${todo.id} for ${todo.owner}${detailsText(todo, today)}: ${todo.text}`
             }
             if (args.action === 'done') {
               const todo = await mark(tx, args.id)
               return `Done ${todo.id}: ${todo.text}`
             }
             if (args.action === 'update') {
-              const todo = await update(tx, args.id, args.text)
-              return `Updated ${todo.id}: ${todo.text}`
+              const todo = await update(tx, args.id, args.text, detailsIn(args))
+              return `Updated ${todo.id}${detailsText(todo, today)}: ${todo.text}`
+            }
+            if (args.action === 'reopen') {
+              const todo = await reopen(tx, args.id)
+              return `Reopened ${todo.id}${detailsText(todo, today)}: ${todo.text}`
             }
             return (
-              listText(openTodos((await tx.doc(Inbox, ROOT_CONVERSATION_ID)).items)) ||
-              'No open to-dos.'
+              listText(
+                openTodos((await tx.doc(Inbox, ROOT_CONVERSATION_ID)).items).map((item) =>
+                  asTold(item, today),
+                ),
+              ) || 'No open to-dos.'
             )
           }, ctx)
           return { output: [{ type: 'text', text }] }

@@ -1,13 +1,20 @@
 import { Check } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
-import { For, Show, createMemo } from 'solid-js'
+import { For, Show, createMemo, createUniqueId } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Kbd } from '@/components/ui/kbd.solid.tsx'
 import { cn, formatAgo, useNow, useShortcut, useUiState } from '@/sdk/solid'
+import { localDay } from '../../lib/calendar-day.shared.ts'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { LookIcon, openBranch } from './item.solid.tsx'
-import { SELECTED, amber, late, shown, since } from './items.web.ts'
+import { SELECTED, amber, dueTone, dueWords, late, shown, since } from './items.web.ts'
 import type { Anchor, Row, Selection } from './items.web.ts'
+
+const Dot = () => (
+  <span aria-hidden="true" class="text-muted-foreground/50">
+    ·
+  </span>
+)
 
 export function InboxRow(props: {
   row: Row
@@ -15,8 +22,12 @@ export function InboxRow(props: {
   current: boolean
   select: (row: Row) => void
 }) {
+  const urgency = createUniqueId()
+  const today = () => localDay(props.now)
+  const priority = () => (props.row.priority === 'normal' ? undefined : props.row.priority)
   return (
     <Button
+      aria-describedby={priority() || props.row.due ? urgency : undefined}
       aria-current={props.current ? 'true' : undefined}
       aria-label={`Read ${props.row.title} (${props.row.message === undefined ? props.row.key : `#${props.row.message}`})`}
       class={cn(
@@ -40,11 +51,34 @@ export function InboxRow(props: {
           >
             {(id) => <ConversationRef class="min-w-0 text-muted-foreground/80" id={id()} />}
           </Show>
-          <span aria-hidden="true" class="text-muted-foreground/50">
-            ·
-          </span>
+          <Dot />
         </Show>
         <span class="shrink-0">{props.row.tag}</span>
+        <Show when={priority() || props.row.due}>
+          <span class="flex shrink-0 items-center gap-1.5" id={urgency}>
+            <Show when={props.row.due}>
+              {(due) => (
+                <>
+                  <Dot />
+                  <time class={dueTone(due(), today())} datetime={due()}>
+                    {dueWords(due(), today())}
+                  </time>
+                </>
+              )}
+            </Show>
+            <Show when={priority()}>
+              {(level) => (
+                <>
+                  <Dot />
+                  <span class={cn(level() === 'high' && amber)}>
+                    {level()}
+                    <span class="sr-only"> priority</span>
+                  </span>
+                </>
+              )}
+            </Show>
+          </span>
+        </Show>
         <time
           class={cn(
             'ml-auto shrink-0 pl-2 text-[0.6875rem] tabular-nums',

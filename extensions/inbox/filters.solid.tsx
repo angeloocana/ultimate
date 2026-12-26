@@ -1,14 +1,15 @@
 import { Plus } from '@lucide/solid'
-import { createSignal, For } from 'solid-js'
+import { createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { Form } from '@/components/ui/form.solid.tsx'
 import { Input } from '@/components/ui/input.solid.tsx'
 import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control.solid.tsx'
-import { api, errorMessage, useUiState } from '@/sdk/solid'
+import { api, errorMessage, useNow, useUiState } from '@/sdk/solid'
 import { FILTER, OWNER, asFilter, filtered, filters } from './items.web.ts'
 import type { Entry, Filter } from './items.web.ts'
 import { AddAction } from './refs.ts'
-import type { Item } from './refs.ts'
+import type { Item, Priority } from './refs.ts'
+import { DueControl, PriorityControl } from './todo.solid.tsx'
 
 const labels: Record<Filter, string> = {
   all: 'For you',
@@ -43,6 +44,9 @@ export function Filters(props: { all: readonly Entry[] }) {
 
 export function AddTodo() {
   const [text, setText] = createSignal('')
+  const [priority, setPriority] = createSignal<Priority>('normal')
+  const [due, setDue] = createSignal('')
+  const now = useNow(60_000)
   const [sending, setSending] = createSignal(false)
   const [error, setError] = createSignal<string>()
   const [stored, setOwner] = useUiState<Item['owner']>(OWNER, 'user')
@@ -52,8 +56,16 @@ export function AddTodo() {
     if (!trimmed || sending()) return
     setSending(true)
     setError(undefined)
-    await api.action(AddAction, { text: trimmed, owner: owner() }).then(
-      () => setText(''),
+    const details = {
+      ...(priority() === 'normal' ? {} : { priority: priority() }),
+      ...(due() ? { due: due() } : {}),
+    }
+    await api.action(AddAction, { text: trimmed, owner: owner(), ...details }).then(
+      () => {
+        setText('')
+        setPriority('normal')
+        setDue('')
+      },
       (cause: unknown) => setError(errorMessage(cause)),
     )
     setSending(false)
@@ -94,6 +106,21 @@ export function AddTodo() {
           </SegmentedControlItem>
         </SegmentedControl>
       </Form>
+      <Show when={text().trim()}>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2" data-new-todo-details>
+          <PriorityControl
+            label="Priority of the new to-do"
+            onChange={setPriority}
+            value={priority()}
+          />
+          <DueControl
+            label="Due date of the new to-do"
+            now={now()}
+            onChange={setDue}
+            value={due()}
+          />
+        </div>
+      </Show>
       <p role="alert" class="pt-1 font-mono text-[0.6875rem] break-words text-error empty:hidden">
         {error()}
       </p>
