@@ -2,6 +2,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 import { defineEvent } from '../../shared/events.ts'
+import type { SubmitRequest } from '../../shared/protocol.ts'
 
 /** How much a to-do matters; an item without one counts as normal. */
 export type Priority = 'high' | 'normal' | 'low'
@@ -63,3 +64,18 @@ export const RunFailed = defineEvent<{
   text: string
   owner: 'user' | 'ultimate'
 }>('inbox.failed')
+
+/** The latest prompt sent about an inbox item: who got it, as which input, and when (epoch ms). */
+export type FollowUpReceipt = { to: ConversationId; submissionId: number; at: number }
+/** The latest receipt per item key, on conversation 1, recorded in the commit that admits the prompt. */
+export const FollowUpsDoc = docRef<{ items: Record<string, FollowUpReceipt> }>('inbox.follow-ups')
+/** `{ item, text, images? }` on the receiving conversation → the receipt: queues the prompt behind its current run. */
+export const SubmitFollowUpAction = actionRef<
+  { item: string; text: string; images?: SubmitRequest['images'] },
+  FollowUpReceipt
+>('inbox', 'submitFollowUp')
+/** `{ submissionId }` on the receiving conversation → whether that prompt got its reply. */
+export const FollowUpStatusAction = actionRef<
+  { submissionId: number },
+  { status: 'pending' | 'replied' | 'no-reply' }
+>('inbox', 'followUpStatus')

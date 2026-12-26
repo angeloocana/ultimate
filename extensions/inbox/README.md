@@ -71,6 +71,8 @@ Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos'
   gets **Done** (to-do) or **Dismiss** (notice, failure). A to-do also shows its priority and due date, which save as
   they are changed, **Edit** for its text, and what extensions add through `TodoActions` and `TodoReferences`
   (`todos.references`, `{ id, text }`).
+- **Follow-up**: a box under a to-do writes to @ultimate about it; **Ask #id about this** under a question opens the
+  same box for the asking branch, without answering the card (below).
 - **Keys** (desktop): `j`/`k` move the selection, `⇧O` opens the branch, and the answer card's own keys answer the
   shown question.
 - **Phone**: the list full width; a tap shows the item full screen with a back arrow.
@@ -89,6 +91,14 @@ at runtime (a push notification's tap), open the surface at that entry. A plain 
 A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a question switches the filter to Questions, one to a to-do to To-dos, and
 `inbox:open {filter}` (⌘K Show open questions) sets the filter alone.
 
+## Follow-ups
+
+`FollowUp` (`ui.solid.tsx`) is an item's own prompt box, for other extensions' items too:
+`{ item, at, context, to, label, placeholder, ask? }`. It sends `context` and what the user writes, attachments included,
+to the conversation `to` names, as a follow-up. `inbox.follow-ups` on conversation 1 keeps the latest receipt per item,
+`{ to, submissionId, at }`, written in the commit that admits the prompt. The box shows it with the reply's state, and a
+refused send keeps the draft. Drafts belong to the item. On a phone the box makes room for the keyboard.
+
 ## Elsewhere
 
 - **Card links**: "card 125", "card #125" or "message 125" in any transcript link to that message when it went to
@@ -104,3 +114,5 @@ A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a q
 - `done { id }` → the item, ticked (a to-do) or dismissed (a notice or failure).
 - `update { id, text?, priority?, due?, conversation? }` → the changed open to-do; `null` clears `due` or `conversation`.
 - `reopen { id }` → the to-do, open again.
+- `submitFollowUp { item, text, images? }` on the receiving conversation → the receipt.
+- `followUpStatus { submissionId }` on it → `{ status: 'pending' | 'replied' | 'no-reply' }`, a poll action.

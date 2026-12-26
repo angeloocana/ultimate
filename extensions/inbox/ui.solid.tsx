@@ -1,5 +1,6 @@
 /**
- * The inbox for Solid: everything that waits on the user, and the points where other extensions add to it.
+ * The inbox for Solid: everything that waits on the user, the points where other extensions add to it, and the box that
+ * writes to an agent about an item.
  */
 import { createMemo } from 'solid-js'
 import { useAllProvided, ROOT, useDocOf } from '@/sdk/solid'
@@ -53,3 +54,11 @@ export type { InboxItem } from './points.web.ts'
 export { TodoActions } from './points.web.ts'
 /** References shown under an open to-do's text (a file it names, say), given its `id` and `text`. */
 export { TodoReferences } from './points.web.ts'
+/**
+ * An item's own prompt box: sends `context` and what the user writes to `to` as a follow-up, then shows where it went
+ * and whether a reply arrived. `item` is the item's key and `at` its time, which name the draft; with `ask` the box
+ * stays behind a button of that label.
+ */
+export { FollowUp } from './follow-up.solid.tsx'
+/** A question's title as plain text, as its inbox row shows it. */
+export { questionTitle } from './items.web.ts'

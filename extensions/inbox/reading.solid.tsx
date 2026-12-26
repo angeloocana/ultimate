@@ -15,6 +15,7 @@ import {
   linkingObsidian,
   lookOf,
   previewUrl,
+  questionContext,
   SELECTED,
   sectionOf,
   senderOf,
@@ -25,12 +26,13 @@ import {
   UNLOADED,
 } from './items.web.ts'
 import { PastQuestion } from './history.solid.tsx'
+import { FollowUp } from './follow-up.solid.tsx'
 import { attempts, Failure, ItemActions, LookIcon, looks, openBranch } from './item.solid.tsx'
 import type { Entry, Look, Selection } from './items.web.ts'
 import { TodoReferences } from './points.web.ts'
 import { ReopenAction } from './refs.ts'
 import type { Item } from './refs.ts'
-import { TodoDetails, TodoText, useKeepShown } from './todo.solid.tsx'
+import { TodoDetails, TodoFollowUp, TodoText, useKeepShown } from './todo.solid.tsx'
 
 function Reopen(props: { item: Item; branch: () => JSX.Element }) {
   const { error, attempt } = attempts()
@@ -134,6 +136,11 @@ function OwnCard(props: {
           </footer>
         </Show>
       </section>
+      <Show when={openTodo()}>
+        <div class="mt-3">
+          <TodoFollowUp item={props.item} />
+        </div>
+      </Show>
     </>
   )
 }
@@ -151,6 +158,10 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
       ? { from: item.from, entry: item.images.entry }
       : undefined
   })
+  const asker = () => {
+    const from = message()?.from
+    return typeof from === 'number' ? from : undefined
+  }
   const sender = createMemo(() => senderOf(props.entry))
   const time = createMemo(() => new Date(props.entry.at))
   const providedPane = createMemo(() => props.entry.item?.pane)
@@ -244,6 +255,21 @@ export function Reading(props: { entry: Entry; now: number; phone: boolean; onBa
               <div class="overflow-hidden rounded-lg border border-border/70 bg-card/60">
                 <Answers keys={!props.phone} message={question()} />
               </div>
+              <Show when={asker()}>
+                {(branch) => (
+                  <div class="mt-3">
+                    <FollowUp
+                      ask={`Ask #${branch()} about this`}
+                      at={question().at}
+                      context={questionContext(question())}
+                      item={props.entry.key}
+                      label={`branch #${branch()}`}
+                      placeholder="Ask a follow-up without answering yet…"
+                      to={branch}
+                    />
+                  </div>
+                )}
+              </Show>
             </>
           )}
         </Show>

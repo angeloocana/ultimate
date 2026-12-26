@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { dueStatus } from '../../lib/calendar-day.shared.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { closedWord, openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
 import type { InboxItem } from './points.web.ts'
@@ -264,6 +265,14 @@ const textOf = (node: Nodes): string =>
           : ''
 
 export const readerText = (title: string) => textOf(inline.parse(asOneParagraph(title))).trim()
+
+export const questionTitle = (text: string) => readerText(lead(text).title)
+
+export const withContext = (context: string, text: string) =>
+  text.trim() ? `${context}\n\n${text.trim()}` : context
+
+export const questionContext = (message: Pick<Message, 'id' | 'text'>) =>
+  `About your question #${message.id} (“${sliceWhole(questionTitle(message.text), 160)}”), sent from the Inbox. This is not an answer: the question stays open.`
 
 const bareObsidianUrl = /(?<!\]\(|<|`)obsidian:\/\/[^\s<>()]*[^\s<>().,;:!?'"]/g
 export const linkingObsidian = (text: string) => text.replace(bareObsidianUrl, '<$&>')

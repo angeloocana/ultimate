@@ -7,6 +7,8 @@ import { Input, Textarea } from '@/components/ui/input.solid.tsx'
 import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control.solid.tsx'
 import { api, useUiState, writerNow, writingAs } from '@/sdk/solid'
 import { dueStatus, localDay } from '../../lib/calendar-day.shared.ts'
+import { StandingAction } from '../subagents/refs.ts'
+import { FollowUp } from './follow-up.solid.tsx'
 import { attempts, Failure } from './item.solid.tsx'
 import { dueTone, dueWords, SELECTED } from './items.web.ts'
 import type { Selection } from './items.web.ts'
@@ -201,5 +203,19 @@ export function TodoText(props: { item: Item; close: () => void }) {
       </div>
       <Failure error={error()} />
     </Form>
+  )
+}
+
+export function TodoFollowUp(props: { item: Item }) {
+  const mine = () => props.item.owner === 'user'
+  return (
+    <FollowUp
+      at={props.item.at}
+      context={`${mine() ? 'About my' : 'Work on your'} to-do #${props.item.id}: ${props.item.text}`}
+      item={`todo:${props.item.id}`}
+      label="@ultimate"
+      placeholder={mine() ? 'Ask @ultimate about this to-do…' : 'Tell @ultimate how to start…'}
+      to={() => api.action(StandingAction, { name: 'ultimate' })}
+    />
   )
 }

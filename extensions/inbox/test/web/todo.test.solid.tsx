@@ -1,3 +1,4 @@
+import type { ConversationId } from '@earendil-works/pi-durable'
 import { settle } from '@ui-sdk/core/testing'
 import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
@@ -7,10 +8,12 @@ import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
 import type { SystemInfo } from '../../../../shared/protocol.ts'
 import type { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
+import { definePoint, provide } from '../../../../web/src/sdk/types.ts'
 import { MessagesDoc } from '../../../messages/refs.ts'
+import type { Message } from '../../../messages/refs.ts'
 import { FILTER, SELECTED } from '../../items.web.ts'
-import { InboxDoc } from '../../refs.ts'
-import type { Item } from '../../refs.ts'
+import { FollowUpsDoc, InboxDoc } from '../../refs.ts'
+import type { FollowUpReceipt, Item } from '../../refs.ts'
 
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
@@ -71,6 +74,7 @@ vi.mock('@/sdk/solid', async (importOriginal) => {
 
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
 import { InboxSurface } from '../../surface.solid.tsx'
+import { FollowUp, InboxItems } from '../../ui.solid.tsx'
 
 const agent = createAgent()
 const todo = (id: number, fields: Partial<Item> = {}): Item => ({
@@ -110,10 +114,25 @@ const applied = async () => {
   flush()
   await settle()
 }
-const send = async (items: Item[]) => {
+const send = async (
+  items: Item[],
+  {
+    messages = [],
+    receipts = {},
+  }: { messages?: Message[]; receipts?: Record<string, FollowUpReceipt> } = {},
+) => {
   const root = harness.subscriptions!.of(ROOT)!
-  root.send('doc', { kind: MessagesDoc.kind, value: { messages: [], next: 99 } })
+  root.send('doc', { kind: MessagesDoc.kind, value: { messages, next: 99 } })
   root.send('doc', { kind: InboxDoc.kind, value: { next: 99, items } })
+  await applied()
+  if (
+    harness.subscriptions!.subscriptions.some(
+      (s) => !s.closed && s.docs.includes(FollowUpsDoc.kind),
+    )
+  )
+    harness
+      .subscriptions!.of(ROOT)!
+      .send('doc', { kind: FollowUpsDoc.kind, value: { items: receipts } })
   await applied()
 }
 async function open(...args: Parameters<typeof send>) {
@@ -258,6 +277,114 @@ it('reopens a completed to-do and shows it among the open ones', async () => {
   expect(rows()).toEqual(['todo:2', 'todo:1'])
   expect(pane().getAttribute('data-inbox-item')).toBe('todo:2')
   expect(pane().querySelector('[data-todo-details="2"]')).not.toBeNull()
+})
+
+it('writes to @ultimate about a to-do, beside a stored v1 receipt', async () => {
+  const { pane } = await open([todo(3, { text: 'Renew the cert' })], {
+    receipts: { 'todo:3': { to: 40 as ConversationId, submissionId: 412, at: 5 } },
+  })
+  expect(pane().querySelector('[data-follow-up-receipt="412"]')?.textContent).toMatch(
+    /Sent to.*#40.*Reply arrived/,
+  )
+  await set('Prompt for @ultimate', 'Which store?')
+  harness.refuse.add('submitFollowUp')
+  await press('Send prompt to @ultimate')
+  expect(pane().textContent).toContain('submitFollowUp refused')
+  expect(pane().querySelector('[data-follow-up-receipt="412"]')).not.toBeNull()
+  expect(pane().querySelector<HTMLTextAreaElement>('[data-follow-up] textarea')?.value).toBe(
+    'Which store?',
+  )
+  harness.refuse.clear()
+  await press('Send prompt to @ultimate')
+  expect(harness.actions.at(-1)).toEqual({
+    name: 'submitFollowUp',
+    args: {
+      item: 'todo:3',
+      text: 'About my to-do #3: Renew the cert\n\nWhich store?',
+      images: [],
+    },
+    to: 69,
+    source: 'agent',
+  })
+  expect(pane().querySelector('[data-follow-up-receipt="900"]')).not.toBeNull()
+})
+
+it('asks the asking branch about its question without answering it', async () => {
+  await open([], {
+    messages: [
+      {
+        id: 7,
+        from: 40 as ConversationId,
+        to: 'user',
+        text: '**Pick a colour**',
+        at: 10,
+        reply: true,
+        state: 'delivered',
+      },
+    ],
+  })
+  await press('Ask #40 about this')
+  await set('Prompt for branch #40', 'Why two?')
+  await press('Send prompt to branch #40')
+  expect(harness.actions).toEqual([
+    {
+      name: 'submitFollowUp',
+      args: {
+        item: 'message:7',
+        text: 'About your question #7 (“Pick a colour”), sent from the Inbox. This is not an answer: the question stays open.\n\nWhy two?',
+        images: [],
+      },
+      to: 40,
+      source: 'agent',
+    },
+  ])
+})
+
+it('shows a provided item’s heading, references and follow-up box from v1’s contract', async () => {
+  await registry.setLoaders({
+    'extensions/mail/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(InboxItems, () => () => [
+            {
+              key: 'mail:a1',
+              at: 1,
+              due: '2020-01-02',
+              tag: 'mail',
+              title: 'Invoice',
+              heading: () => <span>Invoice from the bank</span>,
+              pane: () => (
+                <FollowUp
+                  at={1}
+                  context="About mail a1"
+                  item="mail:a1"
+                  label="@ultimate"
+                  placeholder="Ask…"
+                  to={() => 69 as ConversationId}
+                />
+              ),
+            },
+          ]),
+          provide(
+            definePoint<{ id: number; text: string }, unknown>('todos.references'),
+            (props: { id: number; text: string }) => <span>{`File for ${props.id}`}</span>,
+          ),
+        ],
+      },
+    }),
+  })
+  const { pane, row } = await open([todo(3)])
+  expect(row('mail:a1').textContent).toContain('overdue')
+  expect(pane().querySelector('h2')?.textContent).toBe('Invoice from the bank')
+  await set('Prompt for @ultimate', 'Pay it')
+  await press('Send prompt to @ultimate')
+  expect(harness.actions.at(-1)).toMatchObject({
+    name: 'submitFollowUp',
+    args: { item: 'mail:a1', text: 'About mail a1\n\nPay it' },
+    to: 69,
+  })
+  await press('Read To-do 3 (todo:3)')
+  expect(pane().textContent).toContain('File for 3')
 })
 
 it('links bare web and Obsidian URLs in an open to-do', async () => {

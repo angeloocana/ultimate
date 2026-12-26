@@ -14,12 +14,22 @@ import type { ConversationId, JsonObject, SubmissionId, Tx } from '@earendil-wor
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction } from '../../lib/actions.ts'
 import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
-import { NoticeEvent } from '../../shared/events.ts'
+import { promptImages } from '../../lib/prompt-images.ts'
+import { NoticeEvent, UserInputEvent } from '../../shared/events.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing } from '../subagents/api.ts'
 import { RunFailed } from './api.ts'
-import { AddAction, DoneAction, InboxDoc, ReopenAction, UpdateAction } from './refs.ts'
-import type { Item, Priority } from './refs.ts'
+import {
+  AddAction,
+  DoneAction,
+  FollowUpsDoc,
+  FollowUpStatusAction,
+  InboxDoc,
+  ReopenAction,
+  SubmitFollowUpAction,
+  UpdateAction,
+} from './refs.ts'
+import type { FollowUpReceipt, Item, Priority } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 export const DONE_LIMIT = 50
@@ -74,7 +84,16 @@ const OldestFirstIdempotencyReceipts = defineDoc<{ keys: { key: string; item: It
   fork: 'initial',
   initial: () => ({ keys: [] }),
 })
-export const docs = [Inbox, V2MigrationRecord, OldestFirstIdempotencyReceipts]
+export const FollowUps = defineDoc<{ items: Record<string, FollowUpReceipt> }>({
+  kind: FollowUpsDoc.kind,
+  checkpointWhen: checkpointEvery(100),
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ items: {} }),
+})
+export const docs = [Inbox, V2MigrationRecord, OldestFirstIdempotencyReceipts, FollowUps]
 
 const OWNERS = ['user', 'ultimate'] as const
 const PRIORITIES = ['high', 'normal', 'low'] as const satisfies readonly Priority[]
@@ -312,6 +331,7 @@ const detailsIn = (args: unknown): UncheckedDetails => ({
   conversation: field(args, 'conversation'),
 })
 
+export const pollActions = [FollowUpStatusAction.name]
 export const actions = {
   add: implementAction(AddAction, (args, { host }) =>
     host
@@ -333,6 +353,62 @@ export const actions = {
   reopen: implementAction(ReopenAction, (args, { host }) =>
     host.harness().commit((tx) => reopen(tx, field(args, 'id')), context),
   ),
+  submitFollowUp: implementAction(
+    SubmitFollowUpAction,
+    async (args, { host, conversationId, device, writer }) => {
+      const item = field(args, 'item')
+      const text = field(args, 'text')
+      if (typeof item !== 'string' || item.length > 120 || !/^[\w-]+:[\w.-]+$/.test(item))
+        throw new Error('item must be an inbox item key such as todo:12')
+      if (typeof text !== 'string') throw new Error('Expected text')
+      const images = promptImages(field(args, 'images'))
+      if (!text.trim() && !images.length) throw new Error('Expected text or images')
+      const content = images.length
+        ? [...(text.trim() ? [{ type: 'text' as const, text }] : []), ...images]
+        : text
+      const harness = host.harness()
+      const to = conversationId && (await harness.conversation(conversationId, context))
+      if (!to) throw new Error('The receiving conversation is no longer available')
+      const receipt = await harness.commit(async (tx) => {
+        const followUps = await tx.doc(FollowUps, ROOT_CONVERSATION_ID)
+        const submissionId = await to.admit(tx, {
+          type: 'input',
+          content,
+          whenBusy: 'followUp',
+          ...(writer ? { entry: { kind: 'pi.user', data: writer } } : {}),
+        })
+        const admitted = { to: to.id, submissionId, at: Date.now() }
+        followUps.items[item] = admitted
+        await host.emit(tx, UserInputEvent, {
+          conversation: to.id,
+          kind: 'follow-up',
+          submission: submissionId,
+          length: text.length,
+          ...device,
+        })
+        return { ...admitted }
+      }, context)
+      harness.resume()
+      return receipt
+    },
+  ),
+  followUpStatus: implementAction(FollowUpStatusAction, async (args, { host, conversationId }) => {
+    const id = field(args, 'submissionId')
+    if (!Number.isSafeInteger(id)) throw new Error('Expected a submission id')
+    const submission = await host
+      .harness()
+      .commit((tx) => tx.submission(id as SubmissionId), context)
+    if (submission?.type !== 'input' || submission.conversationId !== conversationId)
+      throw new Error('Unknown follow-up in this conversation')
+    return {
+      status:
+        submission.status === 'done'
+          ? 'replied'
+          : submission.status === 'unanswered'
+            ? 'no-reply'
+            : 'pending',
+    } as const
+  }),
 }
 
 const callerIsUltimate = async (tx: Tx, id: ConversationId) =>
