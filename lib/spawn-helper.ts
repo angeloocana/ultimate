@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess, ExecFileOptions, SpawnOptions } from 'node:child_process'
-import { sliceUtf8 } from './format.shared.ts'
-import { signalGroup } from './process-group-signals.ts'
+import { isNoProcess } from './errors.shared.ts'
 import { deadline } from './timers.shared.ts'
 
 export type Request =
@@ -29,12 +28,12 @@ const data = (error: Error): ErrorData => ({
   name: error.name,
 })
 
-function signalChildGroup(child: ChildProcess, name?: NodeJS.Signals | number) {
+function signalGroup(child: ChildProcess, name?: NodeJS.Signals | number) {
   if (child.pid === undefined) return
   try {
-    signalGroup(child.pid, name)
+    process.kill(-child.pid, name)
   } catch (error) {
-    child.emit('error', error)
+    if (!isNoProcess(error)) child.emit('error', error)
   }
 }
 
@@ -90,10 +89,10 @@ function serve() {
       killed = true
       child!.stdout?.destroy()
       child!.stderr?.destroy()
-      signalChildGroup(child!, killSignal)
+      signalGroup(child!, killSignal)
     }
     aborts.set(id, () => {
-      signalChildGroup(child!, killSignal)
+      signalGroup(child!, killSignal)
       fail(
         Object.assign(new Error('The operation was aborted'), {
           name: 'AbortError',
@@ -117,7 +116,7 @@ function serve() {
         bytes += Buffer.byteLength(chunk)
         if (bytes <= maxBuffer) output[name] += chunk
         else {
-          output[name] += sliceUtf8(chunk, maxBuffer - before)
+          output[name] += chunk.slice(0, maxBuffer - before)
           failure = Object.assign(new RangeError(`${name} maxBuffer length exceeded`), {
             code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
           })
@@ -167,11 +166,11 @@ function serve() {
     else if (request.op === 'stdin') writeInputWithReceipt(request)
     else if (request.op === 'abort') aborts.get(request.id)?.()
     else if (request.op === 'kill') {
-      if (child) signalChildGroup(child, request.signal)
+      if (child) signalGroup(child, request.signal)
     } else child?.[request.stream]?.[request.op]()
   })
   const killEveryGroupThenExitWhenHostGone = () => {
-    for (const child of children.values()) signalChildGroup(child, 'SIGKILL')
+    for (const child of children.values()) signalGroup(child, 'SIGKILL')
     process.exit(0)
   }
   process.on('disconnect', killEveryGroupThenExitWhenHostGone)

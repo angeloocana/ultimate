@@ -139,7 +139,6 @@ it('connects configured servers, lists and calls their tools, and isolates a fai
     userHome: root,
     projectRoot: root,
     projectSettings: async () => ({}),
-    resource: <T>(_key: string, create: () => T) => create(),
     onOpen: (callback: () => Promise<void>) => void callback(),
     onClose: (callback: () => Promise<void>) => closers.push(callback),
   })
@@ -205,7 +204,6 @@ it('lists a server too large for one tool result by name, and gives the schemas 
   const host = createTestExtensionHost({
     userHome: root,
     projectRoot: root,
-    resource: <T>(_key: string, create: () => T) => create(),
     projectSettings: async () => ({
       mcpServers: { many: { url, headers }, short: { url: shortUrl, headers } },
     }),
@@ -235,10 +233,6 @@ it('lists a server too large for one tool result by name, and gives the schemas 
   expect(matched).not.toContain('tool_1: ')
   expect(await text({ server: 'many', match: '(?i)^TOOL_19\\d$' })).toContain('tool_199: ')
 
-  const invalid = await tool.execute({ server: 'many', match: '[' }, {} as never, {} as never)
-  expect(invalid.isError).toBe(true)
-  expect((invalid.output as { text: string }[])[0].text).toContain('match "[" is not a valid regex')
-
   const short = await text({ server: 'short' })
   expect(short).toContain('\nshort_699')
   expect(short).not.toContain('input:')
@@ -258,7 +252,6 @@ it("answers a guessed tool name with the server's real names", async () => {
   const host = createTestExtensionHost({
     userHome: root,
     projectRoot: root,
-    resource: <T>(_key: string, create: () => T) => create(),
     projectSettings: async () => ({
       mcpServers: { gateway: { url, headers: { Authorization: 'Bearer token' } } },
     }),
@@ -309,7 +302,6 @@ it('declares each ${NAME} of the configured servers as a secret, missing until i
   const host = createTestExtensionHost({
     userHome: root,
     projectRoot: root,
-    resource: <T>(_key: string, create: () => T) => create(),
     projectSettings: async () => ({
       mcpServers: { tool: { command: 'x', env: { KEY: '${CF_ACCESS_CLIENT_ID}' } } },
     }),

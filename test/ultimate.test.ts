@@ -1,49 +1,28 @@
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { context } from '../server/harness.ts'
 import { Metadata } from '../server/metadata.ts'
 import { Messages } from '../extensions/messages/api.ts'
-import { Branch, Roots } from '../extensions/lineage/api.ts'
-import { rootOf } from '../extensions/lineage/server.ts'
+import { Branch } from '../extensions/lineage/api.ts'
 import { Standing } from '../extensions/subagents/api.ts'
 import { parseDefinition } from '../lib/agents.ts'
-import { fauxServer, seedTally, temp, removeTemp, until, post } from './helpers.ts'
-import { linkServerSource } from './server-source.ts'
+import { fauxServer, sourceCopy, temp, removeTemp, until, post } from './helpers.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
 const homes: string[] = []
-let builtins: string[]
-let sharedSource: string
-beforeAll(async () => {
-  builtins = (await readdir('extensions', { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-  sharedSource = await linkServerSource(await temp(), builtins)
-})
-/** A linked source whose agents and docs are copies a test may edit. */
-async function editableSource(home: string) {
-  const root = join(home, 'source')
-  await mkdir(root)
-  await linkServerSource(root, builtins)
-  await rm(join(root, 'agents'))
-  await cp(resolve('agents'), join(root, 'agents'), { recursive: true })
-  await cp(resolve('docs'), join(root, 'docs'), { recursive: true })
-  new ProjectTrustStore(join(home, '.ultimate')).set(root, true)
-  return root
-}
-
-// Keep fixture boots sequential and close each test's servers before the next test.
+// Run the file's tests sequentially: five fixture boots on one worker delayed each other by 7-22 s under bounded load;
+// sequential boots took 2-7 s. Close each test's servers and remove its home when it ends: one afterAll closing all ten
+// and removing ten source copies took over 5 s under load, as each synchronous SQLite close blocks the event loop.
 afterEach(async () => {
   const closing = servers.splice(0)
   const taken = homes.splice(0)
@@ -57,32 +36,20 @@ function textOf(content: unknown): string {
         .flatMap((p) => (p.type === 'text' ? [p.text!] : []))
         .join('')
 }
-async function fixture({
-  editsSource = false,
-  siblingProject = false,
-  onRequest,
-}: {
-  editsSource?: boolean
-  siblingProject?: boolean
-  onRequest?: (text: string, home: string) => Promise<void>
-} = {}) {
-  const directory = await temp('ultimate-agent-')
-  homes.push(directory)
-  const home = siblingProject ? join(directory, 'me') : directory
-  const projectRoot = editsSource
-    ? await editableSource(home)
-    : siblingProject
-      ? join(directory, 'me2/project')
-      : join(home, 'project')
-  const ultimateRoot = editsSource ? projectRoot : sharedSource
-  await mkdir(join(projectRoot, '.ultimate/agents'), { recursive: true })
+async function fixture(onRequest?: (text: string, home: string) => Promise<void>) {
+  const home = await temp('ultimate-agent-')
+  homes.push(home)
+  const root = await sourceCopy(home)
+  // The repository's overlays append its own rules (and the coordinator's pins a Claude Code model no test can run); tests write their own.
+  await rm(join(root, '.ultimate/agents/coordinator.md'))
+  await rm(join(root, '.ultimate/agents/ultimate.md'))
   await mkdir(join(home, '.ultimate/agents'), { recursive: true })
   await writeFile(
     join(home, '.ultimate/agents/dice.md'),
     '---\nname: dice\ndescription: Dice\nresident: true\ntools: [message]\n---\nAnswer concisely.',
   )
   await writeFile(
-    join(projectRoot, '.ultimate/settings.json'),
+    join(root, '.ultimate/settings.json'),
     JSON.stringify({ summaryModel: 'unavailable/test' }),
   )
   // @ultimate's definition names web_search and web_fetch, which come with the default-off parallel.
@@ -93,8 +60,7 @@ async function fixture({
   const requests: string[] = []
   const open = async () => {
     const server = await fauxServer({
-      ultimateRoot,
-      projectRoot,
+      ultimateRoot: root,
       home: join(home, 'state'),
       userHome: home,
       // The first model is the default; the second reasons, so a definition can pin a thinking level.
@@ -144,7 +110,7 @@ async function fixture({
       return response.data.result as ConversationId
     },
   }
-  return { home, projectRoot, server, subagents, requests, open }
+  return { home, root, server, subagents, requests, open }
 }
 /** A model Pi knows, on a provider with no login in tests. */
 const dead = 'anthropic/claude-opus-5.5'
@@ -162,21 +128,6 @@ async function ask(server: Server, id: ConversationId, text: string) {
   await (await conversation.submit({ type: 'input', content: text }, context)).wait(context)
 }
 
-it('installs Pause and publishes a scoped cooldown after a provider error', async () => {
-  const { server, subagents } = await fixture()
-  const id = await subagents.standing('ultimate', context)
-  const ultimate = (await server.harness.conversation(id, context))!
-  expect(server.extensions.doc('pause.cooldowns')).toBeDefined()
-  server.host.faux!.setResponses([
-    fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'HTTP 429: rate limit' }),
-  ])
-  await ultimate.submit({ type: 'input', content: 'demo request' }, context)
-  await until(async () =>
-    (await entries(server, id)).some((entry) => entry.kind === 'pause.cooldown'),
-  )
-  expect((await server.harness.inspect(context)).scheduling).toBe('running')
-})
-
 it('ships a resident Ultimate definition with valid tools; standing addresses create recipients and name both sides', async () => {
   const f = await fixture()
   const definition = parseDefinition(
@@ -190,11 +141,11 @@ it('ships a resident Ultimate definition with valid tools; standing addresses cr
   expect(agent.tools.map((tool) => tool.name).toSorted()).toEqual(
     definition.tools!.filter((name) => name !== 'mcp').toSorted(),
   )
-  // debug is deferred: @ultimate names it, the root agent does not get it.
-  expect(definition.tools).toContain('debug')
+  // todo is deferred: @ultimate names it, the root agent does not get it.
+  expect(definition.tools).toContain('todo')
   const rootTools = (await f.server.root.agent(context)).tools.map((tool) => tool.name)
   expect(rootTools).not.toContain('branch')
-  expect(rootTools).not.toContain('debug')
+  expect(rootTools).not.toContain('todo')
   // A resident definition has its conversation from the open, before anything addresses it.
   const opened = (await f.server.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))?.dice
   expect(opened).toEqual(expect.any(Number))
@@ -206,9 +157,6 @@ it('ships a resident Ultimate definition with valid tools; standing addresses cr
   expect(dice).toBe(opened)
   expect((await entries(f.server, dice)).some((entry) => entry.kind === 'board.message')).toBe(true)
   await f.server.harness.waitForIdle(context)
-  expect((await entries(f.server, ultimate)).some((entry) => entry.kind === 'board.reply')).toBe(
-    false,
-  )
   expect(
     (await (await f.server.harness.conversation(dice, context))!.agent(context)).tools.map(
       (tool) => tool.name,
@@ -218,36 +166,16 @@ it('ships a resident Ultimate definition with valid tools; standing addresses cr
 
 // Regression: a branch @ultimate started through codemode's lineage action got a plain prompt, so its answer never
 // reached @ultimate. The action is gone; agents start branches with the `branch` tool.
-it('has no lineage action that starts a branch without routing its answer', async () => {
+it("starts a branch from its handoff alone, forked at @ultimate's call, and returns its answer", async () => {
   const f = await fixture()
-  await seedTally(f.server.harness)
   const ultimate = await f.subagents.standing('ultimate', context)
-  await ask(
-    f.server,
-    ultimate,
-    `CODE return await tools.action({extension: 'lineage', action: 'branch', args: { from: 1, prompt: 'Via action', isolated: false }})`,
-  )
-  const result = (await entries(f.server, ultimate)).findLast(
-    (entry) => entry.kind === 'pi.tool-result',
-  )!
-  expect(JSON.stringify(result.model)).toContain('Unknown action lineage/branch')
-  expect(
-    (await entries(f.server, ROOT_CONVERSATION_ID)).some((entry) =>
-      JSON.stringify(entry).includes('Via action'),
-    ),
-  ).toBe(false)
-})
-
-it('starts a lineage branch with a message input and caller attribution, returns its answer, and selects roots', async () => {
-  const f = await fixture()
-  await seedTally(f.server.harness)
-  const ultimate = await f.subagents.standing('ultimate', context)
+  await ask(f.server, ultimate, 'We decided on blue buttons')
   // A project overlay pins the coordinator's model; `max` exceeds what the model supports and clamps to `high`. Its
-  // `addTools` loads the deferred `debug`, though the coordinator has no tool list.
-  const overlay = join(f.projectRoot, '.ultimate/agents/coordinator.md')
+  // `addTools` loads the deferred `todo`, though the coordinator has no tool list.
+  const overlay = join(f.root, '.ultimate/agents/coordinator.md')
   await writeFile(
     overlay,
-    '---\nname: coordinator\nmodel: faux/faux-think\nthinking: max\naddTools: [debug]\n---\n',
+    '---\nname: coordinator\nmodel: faux/faux-think\nthinking: max\naddTools: [todo]\n---\n',
   )
   await ask(
     f.server,
@@ -263,8 +191,19 @@ it('starts a lineage branch with a message input and caller attribution, returns
     (await log(f.server)).some((m) => m.from === branch && m.to === ultimate && m.report === true),
   )
   expect(await f.server.harness.snapshot(Branch, branch, context)).toMatchObject({
-    branch: { from: 1, intent: 'Explore the task' },
+    branch: { from: ultimate, intent: 'Explore the task' },
   })
+  // The branch starts from its handoff alone: @ultimate's history stays behind the fork, out of its context.
+  const forked = (await (await f.server.harness.conversation(branch, context))!.context(context))
+    .messages
+  const said = forked.map((entry) => textOf(entry.content))
+  expect(said.some((text) => text.includes('Explore the task'))).toBe(true)
+  expect(said.some((text) => text.includes('We decided on blue buttons'))).toBe(false)
+  expect(
+    (await entries(f.server, branch)).some(
+      (entry) => entry.conversationId === ultimate && entry.kind === 'pi.user',
+    ),
+  ).toBe(true)
   expect(
     (await entries(f.server, branch)).filter((entry) => entry.kind === 'board.message'),
   ).toMatchObject([{ data: { from: ultimate, text: 'Explore the task', reply: false } }])
@@ -273,40 +212,10 @@ it('starts a lineage branch with a message input and caller attribution, returns
     label: 'coordinator',
   })
   expect(
-    (await entries(f.server, ROOT_CONVERSATION_ID)).some((entry) =>
-      JSON.stringify(entry).includes(`started by #${ultimate} (@ultimate)`),
+    (await entries(f.server, ultimate)).some(
+      (entry) => entry.kind === 'lineage.branched' && JSON.stringify(entry).includes(`${branch}`),
     ),
   ).toBe(true)
-  const other = await f.server.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  await seedTally(f.server.harness, other.id)
-  await f.server.harness.commit(async (tx) => {
-    ;(await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.push(other.id)
-  }, context)
-  await ask(
-    f.server,
-    ultimate,
-    'BRANCH ' + JSON.stringify({ prompt: 'Ambiguous', isolated: false }),
-  )
-  expect(f.requests.some((text) => text.includes(`Choose a root. Roots: #1, #${other.id}`))).toBe(
-    true,
-  )
-  await ask(
-    f.server,
-    ultimate,
-    'BRANCH ' + JSON.stringify({ prompt: 'Invalid', root: 999, isolated: false }),
-  )
-  expect((await log(f.server)).some((m) => m.text === 'Invalid')).toBe(false)
-  await ask(
-    f.server,
-    ultimate,
-    'BRANCH ' + JSON.stringify({ prompt: 'Explicit root', root: other.id, isolated: false }),
-  )
-  await until(async () => (await log(f.server)).some((m) => m.text === 'Explicit root'))
-  expect(await rootOf({ harness: () => f.server.harness }, branch, context)).toBe(1)
-  // A branch caller's tree wins over an ambiguous project root list.
   const branchConversation = (await f.server.harness.conversation(branch, context))!
   const configured = await branchConversation.agent(context)
   const coordinator = parseDefinition(
@@ -319,7 +228,7 @@ it('starts a lineage branch with a message input and caller attribution, returns
   expect(configured.instructions).toBe(coordinator.instructions)
   expect(configured.model).toEqual({ provider: 'faux', modelId: 'faux-think' })
   expect(configured.thinkingLevel).toBe('high')
-  expect(configured.tools.map((tool) => tool.name)).toContain('debug')
+  expect(configured.tools.map((tool) => tool.name)).toContain('todo')
   expect(configured.tools.map((tool) => tool.name)).not.toContain('branch')
   const agentBranch = (await f.server.root.agent(context)).deferred.find(
     (tool) => tool.name === 'branch',
@@ -345,7 +254,7 @@ it('starts a lineage branch with a message input and caller attribution, returns
   const sameTree = (await log(f.server)).find((m) => m.text === 'Same tree')!
   expect(
     await f.server.harness.snapshot(Branch, sameTree.to as ConversationId, context),
-  ).toMatchObject({ branch: { from: 1 } })
+  ).toMatchObject({ branch: { from: branch } })
   const overridden = await (await f.server.harness.conversation(
     sameTree.to as ConversationId,
     context,
@@ -355,7 +264,7 @@ it('starts a lineage branch with a message input and caller attribution, returns
   expect(overridden.model).toEqual({ provider: 'faux', modelId: 'faux-1' })
   expect(overridden.thinkingLevel).toBe(rootAgent.thinkingLevel)
   expect(overridden.tools.map((tool) => tool.name)).toEqual(
-    configured.tools.map((tool) => tool.name).filter((name) => name !== 'debug'),
+    configured.tools.map((tool) => tool.name).filter((name) => name !== 'todo'),
   )
   // The branch's later run (woken by its child's reply) routes its answer to its starter as a note.
   await until(async () =>
@@ -370,16 +279,6 @@ it('starts a lineage branch with a message input and caller attribution, returns
   await until(async () =>
     (await entries(f.server, ultimate)).some((entry) =>
       JSON.stringify(entry).includes(`Branch #${sameTree.to} · Same tree started`),
-    ),
-  )
-  await f.server.harness.commit(async (tx) => {
-    ;(await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots = []
-  }, context)
-  await ask(f.server, ultimate, 'BRANCH ' + JSON.stringify({ prompt: 'No roots', isolated: false }))
-  // The refusal is a tool result in @ultimate's transcript; a note may join the same request after it.
-  await until(async () =>
-    (await entries(f.server, ultimate)).some((entry) =>
-      JSON.stringify(entry).includes('Choose a root. Roots: (none)'),
     ),
   )
 })
@@ -405,36 +304,6 @@ it('refreshes standing definitions for numeric-address deliveries', async () => 
     instructions: 'Edited numeric recipient.',
   })
   await f.server.harness.waitForIdle(context)
-})
-
-it('keeps Ultimate answers to messages replies out of the log, including after reopen', async () => {
-  const f = await fixture()
-  const ultimate = await f.subagents.standing('ultimate', context)
-  const resident = (await f.server.harness.conversation(ultimate, context))!
-  const before = await log(f.server)
-  const receipt = await resident.submit(
-    {
-      type: 'input',
-      requestId: 'board-reply:quiet',
-      content: 'Branch result',
-      entry: {
-        kind: 'board.reply',
-        data: { id: 100, re: 99, from: 1, text: 'Branch result', failed: false },
-      },
-    },
-    context,
-  )
-  expect(await receipt.wait(context)).toMatchObject({ status: 'done' })
-  expect(
-    (await entries(f.server, ultimate)).some((entry) =>
-      JSON.stringify(entry).includes('Answer: Branch result'),
-    ),
-  ).toBe(true)
-  expect(await log(f.server)).toEqual(before)
-  await f.server.close()
-  servers.splice(servers.indexOf(f.server), 1)
-  const reopened = await f.open()
-  expect(await log(reopened)).toEqual(before)
 })
 
 it('notes an @ultimate overlay as changed instructions and applies its additions', async () => {
@@ -466,24 +335,12 @@ it('notes an @ultimate overlay as changed instructions and applies its additions
   expect(latest.data).toEqual({ instructions: ['~/.ultimate/agents/ultimate.md (removed)'] })
 })
 
-it('names a changed parent AGENTS.md beside home by its absolute path', async () => {
-  const f = await fixture({ siblingProject: true })
-  const path = `${f.home}2/AGENTS.md`
-  await writeFile(path, 'Old instructions.\n')
-  const ultimate = await f.subagents.standing('ultimate', context)
-  await ask(f.server, ultimate, 'first')
-  await writeFile(path, 'New instructions for every project.\n')
-  await ask(f.server, ultimate, 'second')
-  const note = (await entries(f.server, ultimate)).find((entry) => entry.kind === 'prompt.build')
-  expect(note?.data).toEqual({ docs: [path] })
-})
-
 async function agentInstructions(f: Awaited<ReturnType<typeof fixture>>, id: ConversationId) {
   return (await (await f.server.harness.conversation(id, context))!.agent(context)).instructions
 }
 
 it('re-applies an updated @ultimate definition on a typed input and notes changed instructions once', async () => {
-  const f = await fixture({ editsSource: true })
+  const f = await fixture()
   const ultimate = await f.subagents.standing('ultimate', context)
   const notes = async () =>
     (await entries(f.server, ultimate)).filter((entry) => entry.kind === 'prompt.build')
@@ -492,9 +349,9 @@ it('re-applies an updated @ultimate definition on a typed input and notes change
   // The first run records what it saw silently.
   await ask(f.server, ultimate, 'first')
   expect(await notes()).toEqual([])
-  const path = join(f.projectRoot, 'agents/ultimate.md')
+  const path = join(f.root, 'agents/ultimate.md')
   await writeFile(path, (await readFile(path, 'utf8')) + '\nNew rule: delegate extensions.\n')
-  await writeFile(join(f.projectRoot, 'docs/subagents.md'), 'Changed docs.\n')
+  await writeFile(join(f.root, 'docs/subagents.md'), 'Changed docs.\n')
   // A typed input, not a Messages delivery, picks up the new definition.
   await ask(f.server, ultimate, 'second')
   expect(await instructions()).toContain('New rule: delegate extensions.')
@@ -506,7 +363,7 @@ it('re-applies an updated @ultimate definition on a typed input and notes change
   expect(await notes()).toHaveLength(1)
   // A definition a Messages delivery already applied, and a removed doc, are still named.
   await writeFile(path, (await readFile(path, 'utf8')) + '\nMessages rule.\n')
-  await rm(join(f.projectRoot, 'docs/worktrees.md'))
+  await rm(join(f.root, 'docs/worktrees.md'))
   await f.subagents.standing('ultimate', context)
   expect(await instructions()).toContain('Messages rule.')
   await ask(f.server, ultimate, 'fourth')
@@ -527,7 +384,7 @@ it('re-applies an updated @ultimate definition on a typed input and notes change
 })
 
 it('re-applies an edited standing definition on a typed input and notes it without docs', async () => {
-  const f = await fixture({ editsSource: true })
+  const f = await fixture()
   const dice = await f.subagents.standing('dice', context)
   const ultimate = await f.subagents.standing('ultimate', context)
   const notes = async () =>
@@ -539,7 +396,7 @@ it('re-applies an edited standing definition on a typed input and notes it witho
     join(f.home, '.ultimate/agents/dice.md'),
     '---\nname: dice\ndescription: Dice\nresident: true\ntools: [message]\n---\nAnswer in one word.',
   )
-  await writeFile(join(f.projectRoot, 'docs/subagents.md'), 'Changed docs.\n')
+  await writeFile(join(f.root, 'docs/subagents.md'), 'Changed docs.\n')
   // A typed input, not a Messages delivery, picks up the edited definition.
   await ask(f.server, dice, 'second')
   expect(await agentInstructions(f, dice)).toBe('Answer in one word.')
@@ -550,7 +407,7 @@ it('re-applies an edited standing definition on a typed input and notes it witho
   await ask(f.server, dice, 'third')
   expect(await notes()).toHaveLength(1)
   // An overlay that stops parsing keeps the instructions it added, with no note.
-  const overlay = join(f.projectRoot, '.ultimate/agents/dice-extra.md')
+  const overlay = join(f.root, '.ultimate/agents/dice-extra.md')
   await writeFile(overlay, '---\nname: dice\naddTools: []\n---\n\nRoll twice.\n')
   await ask(f.server, dice, 'fourth')
   expect(await agentInstructions(f, dice)).toContain('Roll twice.')
@@ -559,7 +416,7 @@ it('re-applies an edited standing definition on a typed input and notes it witho
   expect(await agentInstructions(f, dice)).toContain('Roll twice.')
   expect(await notes()).toHaveLength(2)
   // Another agent's broken file does not hold @ultimate's own update.
-  const path = join(f.projectRoot, 'agents/ultimate.md')
+  const path = join(f.root, 'agents/ultimate.md')
   await writeFile(path, (await readFile(path, 'utf8')) + '\nNew rule.\n')
   await ask(f.server, ultimate, 'second')
   expect(await agentInstructions(f, ultimate)).toContain('New rule.')

@@ -1,5 +1,3 @@
-import type { EventEmitter } from 'node:events'
-import type { PassThrough } from 'node:stream'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { JsonObject } from '@earendil-works/pi-durable'
@@ -10,28 +8,8 @@ import { apis, createTestExtensionHost, temp } from '../../../test/helpers.ts'
 import { ReadAloudApi } from '../../read-aloud/api.ts'
 import type { ReadAloudService } from '../../read-aloud/api.ts'
 
-const children = vi.hoisted(
-  () => [] as (EventEmitter & { kill: () => void; stderr: PassThrough })[],
-)
-vi.mock('../../../lib/spawn.ts', async () => {
-  const { EventEmitter } = await import('node:events')
-  const { PassThrough } = await import('node:stream')
-  return {
-    spawn: () => {
-      const child = Object.assign(new EventEmitter(), {
-        stdin: new PassThrough(),
-        stdout: new PassThrough(),
-        stderr: new PassThrough(),
-        kill: vi.fn<() => void>(),
-      })
-      children.push(child)
-      return child
-    },
-  }
-})
-
 const pcm = Buffer.from([0, 0, 255, 127])
-function wav({ sampleRate = 24000, channels = 1 } = {}) {
+function wav() {
   const chunk = (name: string, data: Buffer) => {
     const header = Buffer.alloc(8)
     header.write(name)
@@ -40,10 +18,10 @@ function wav({ sampleRate = 24000, channels = 1 } = {}) {
   }
   const format = Buffer.alloc(16)
   format.writeUInt16LE(1, 0)
-  format.writeUInt16LE(channels, 2)
-  format.writeUInt32LE(sampleRate, 4)
-  format.writeUInt32LE(sampleRate * channels * 2, 8)
-  format.writeUInt16LE(channels * 2, 12)
+  format.writeUInt16LE(1, 2)
+  format.writeUInt32LE(24000, 4)
+  format.writeUInt32LE(48000, 8)
+  format.writeUInt16LE(2, 12)
   format.writeUInt16LE(16, 14)
   const body = Buffer.concat([
     Buffer.from('WAVE'),
@@ -59,18 +37,6 @@ afterEach(() => vi.restoreAllMocks())
 it('accepts raw PCM or extracts PCM from WAV chunks, including padded unknown chunks', () => {
   expect(command.pcmOf(pcm)).toBe(pcm)
   expect(command.pcmOf(wav())).toEqual(pcm)
-})
-
-it.each([{ sampleRate: 22050 }, { channels: 2 }])('rejects unsupported WAV format %j', (format) => {
-  expect(() => command.pcmOf(wav(format))).toThrow(
-    'Narrator WAV must be PCM format 1, mono, 24000 Hz, 16-bit',
-  )
-})
-
-it('rejects a truncated WAV data chunk', () => {
-  const audio = wav().subarray(0, -2)
-  audio.writeUInt32LE(audio.length - 8, 4)
-  expect(() => command.pcmOf(audio)).toThrow('Truncated narrator WAV chunk')
 })
 
 async function fixture(sounds: JsonObject = {}) {
@@ -170,26 +136,4 @@ it('speaks through read-aloud only with a selected voice and an available servic
   provided.delete(ReadAloudApi.name)
   expect(await actions.say(cedar, ctx)).toEqual({ audio: null })
   expect(speak).toHaveBeenCalledTimes(2)
-})
-
-it('a failed narrator command leaves no abort listener: a later abort does not kill it again', async () => {
-  const controller = new AbortController()
-  const speaking = command.speakCommand(['missing-narrator'], 'Hi.', controller.signal)
-  const child = children.at(-1)!
-  child.emit('error', new Error('spawn missing-narrator ENOENT'))
-  await expect(speaking).rejects.toThrow('ENOENT')
-  controller.abort(new Error('later'))
-  expect(child.kill).toHaveBeenCalledTimes(1)
-})
-
-it('keeps split UTF-8 characters in stderr and drops characters that straddle the cap', async () => {
-  const speaking = command.speakCommand(['narrator'], 'Hi.', new AbortController().signal)
-  const child = children.at(-1)!
-  const emoji = Buffer.from('😀')
-  const filler = 'a'.repeat(4093)
-  child.stderr.write(emoji.subarray(0, 2))
-  child.stderr.write(emoji.subarray(2))
-  child.stderr.end(`${filler}😀`)
-  child.emit('close', 1)
-  await expect(speaking).rejects.toHaveProperty('message', `Narrator command exited 1: 😀${filler}`)
 })

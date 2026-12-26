@@ -1,5 +1,5 @@
 import { request } from 'node:http'
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve as resolvePath } from 'node:path'
 import { applyImmutable } from '@earendil-works/chord/delta'
 import type { Op } from '@earendil-works/chord/delta'
@@ -18,7 +18,6 @@ import {
 import { context } from '../server/harness.ts'
 import { UiState } from '../shared/ui-state.ts'
 import { Metadata } from '../server/metadata.ts'
-import { SOURCE_HEADER } from '../shared/protocol.ts'
 import type { ServerEvents } from '../shared/protocol.ts'
 import { Logins } from '../extensions/models/server.ts'
 import { fixture, orderedSource, servers } from './server-fixture.ts'
@@ -27,67 +26,6 @@ import { writeSecret } from '../extensions/secrets/store.ts'
 import { UserInputEvent } from '../shared/events.ts'
 
 describe('server', () => {
-  it('tells each page whose view it shows, and tells open pages again when the extension naming viewers goes', async () => {
-    const { server } = await fixture(false, {
-      viewers: `import { defineExtension } from '@earendil-works/pi-durable'
-
-let remove
-export default host => {
-  remove = host.viewers.identify((device) => device.device.replace(' ', '-'))
-  return defineExtension({ name: 'viewers' })
-}
-export const actions = { stop: async () => { remove(); return true } }`,
-    })
-    const stream = await attach(server, { view: false })
-    try {
-      const viewers = () =>
-        stream.events.filter((event) => event.name === 'viewer').map((event) => event.data)
-      await until(() => viewers().length === 1)
-      expect(stream.events.map((event) => event.name).slice(0, 4)).toEqual([
-        'stream',
-        'viewer',
-        'pages',
-        'system',
-      ])
-      expect(viewers()).toEqual([{ viewer: 'desktop-other' }])
-      await post(server, '/api/extensions/viewers/actions/stop', { args: null })
-      await until(() => viewers().length === 2)
-      expect(viewers()[1]).toEqual({})
-    } finally {
-      await stream.close()
-    }
-  })
-  it('lists the pages people announced, with whose view each shows, until their stream closes', async () => {
-    const { server } = await fixture(false, {
-      viewers: `import { defineExtension } from '@earendil-works/pi-durable'
-export default host => {
-  host.viewers.identify(() => 'guest')
-  return defineExtension({ name: 'viewers' })
-}`,
-    })
-    const watcher = await attach(server, { view: false })
-    const guest = await attach(server, { view: false })
-    try {
-      const pages = () =>
-        watcher.events.findLast((event) => event.name === 'pages')?.data as ServerEvents['pages']
-      const announce = async (page: typeof guest, visible: boolean) => {
-        const { id } = page.events.find((event) => event.name === 'stream')!.data as { id: string }
-        const response = await post(server, `/api/events/${id}/presence`, { visible })
-        expect(response).toEqual({ status: 200, data: { ok: true } })
-      }
-      await until(() => pages() !== undefined)
-      expect(pages()).toEqual([])
-      await announce(guest, true)
-      await until(() => pages().length === 1)
-      expect(pages()).toEqual([{ viewer: 'guest', device: 'desktop other', visible: true }])
-      await announce(guest, false)
-      await until(() => !pages()[0]?.visible)
-      await guest.close()
-      await until(() => pages().length === 0)
-    } finally {
-      await Promise.all([watcher.close(), guest.close()])
-    }
-  })
   it('admits registered identities for API, SSE, actions and assets, then revokes on disposal and unload', async () => {
     const origin = 'https://rog.example.ts.net:5799'
     const { server, options } = await fixture(false, {
@@ -159,6 +97,16 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
         'POST',
       ),
     ).toBe(200)
+    // Admission admits a cross-site request that carries this server's own loopback Origin, so the action
+    // endpoint's guard is what has to refuse it: only a same-origin document may drive an action.
+    expect(
+      await wire(
+        '/api/extensions/access/actions/ping',
+        'owner',
+        { host: new URL(server.url).host, origin: server.url, 'sec-fetch-site': 'cross-site' },
+        'POST',
+      ),
+    ).toBe(403)
     // An action call without `args` runs with empty args.
     expect(
       await (
@@ -226,30 +174,22 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
     )
     await until(async () => (await wire('/api/models')) === 403)
   })
-  it('gives actions the browser or in-process agent source separately from their arguments', async () => {
-    const { server } = await fixture(false, {
-      attribution: `import { defineExtension } from '@earendil-works/pi-durable'
-export default defineExtension({ name: 'attribution' })
-export const actions = {
-  source: async (_args, ctx) => ctx.by.source,
-  fromAgent: async (_args, ctx) => ctx.host.invoke('attribution', 'source', null, ctx.signal),
-}`,
-    })
-    const call = async (action: string, source?: 'agent' | 'app') => {
-      const response = await fetch(`${server.url}/api/extensions/attribution/actions/${action}`, {
-        method: 'POST',
-        headers: { origin: server.url, ...(source ? { [SOURCE_HEADER]: source } : {}) },
-        body: JSON.stringify({ args: { source: 'person' } }),
-      })
-      expect(response.status).toBe(200)
-      return response.json()
+  it('answers with nosniff and a same-origin referrer policy everywhere, and keeps only the API out of the cache', async () => {
+    const { server } = await fixture(false, {})
+    const headersOf = async (path: string) => {
+      const response = await fetch(server.url + path)
+      await response.text()
+      return response.headers
     }
-    expect(await call('source')).toMatchObject({ result: 'person' })
-    expect(await call('source', 'agent')).toMatchObject({ result: 'agent' })
-    expect(await call('source', 'app')).toMatchObject({ result: 'app' })
-    expect(await call('fromAgent')).toMatchObject({ result: 'agent' })
+    for (const path of ['/', '/api/models']) {
+      const headers = await headersOf(path)
+      expect(headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(headers.get('Referrer-Policy')).toBe('same-origin')
+    }
+    // Only the API is kept out of the browser's disk cache: Vite's modules and assets keep their own revalidation.
+    expect((await headersOf('/api/models')).get('Cache-Control')).toBe('no-store')
+    expect((await headersOf('/')).get('Cache-Control')).not.toBe('no-store')
   })
-
   it('revokes a deferred verifier in flight', async () => {
     const { server } = await fixture(false, {
       deferred: `import { defineExtension } from '@earendil-works/pi-durable'
@@ -359,23 +299,6 @@ export default host => {
     server.vite.watcher.emit('all', 'change', join(options.userHome, '.ultimate/secrets.json'))
     await until(() => !server.system.current().extensionDiagnostics.includes('Missing MY_KEY'))
     expect(await server.extensions.info.diagnostics()).not.toContain('Missing MY_KEY')
-  })
-
-  it('reports a malformed secrets.json in diagnostics instead of listing every secret as unset', async () => {
-    const { server, options } = await fixture(false, {
-      'needs-key': `import { defineExtension } from '@earendil-works/pi-durable'
-export default host => {
-  host.notice('Missing MY_KEY', { untilSecretSet: 'MY_KEY' })
-  return defineExtension({ name: 'needs-key' })
-}`,
-    })
-    await writeSecret(options.userHome, 'MY_KEY', 'value')
-    const secretsFile = join(options.userHome, '.ultimate/secrets.json')
-    await writeFile(secretsFile, '{broken')
-    await chmod(secretsFile, 0o600)
-    const messages = await server.extensions.info.diagnostics()
-    expect(messages).toContainEqual(expect.stringContaining('~/.ultimate/secrets.json'))
-    expect(messages).not.toContain('Missing MY_KEY')
   })
 
   it('runs late facet openers immediately and continues after throwing cleanups', async () => {
@@ -507,35 +430,6 @@ export default host => { host.resource('cleanup.process',()=>{
     expect(() => server.host.scanSubmissions(query, 1, undefined, context)).toThrow(
       'Harness is not open',
     )
-  })
-  it('logs a failed request with its method and path, without its query, and still answers 500', async () => {
-    const { server } = await fixture()
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const failure = new Error('page failed')
-    vi.spyOn(server.web, 'handle').mockRejectedValueOnce(failure)
-    const response = await fetch(`${server.url}/some/page?token=secret`)
-    expect(response.status).toBe(500)
-    expect(await response.text()).toBe('Internal server error')
-    expect(error).toHaveBeenCalledWith('Request failed: GET /some/page:', failure)
-    expect(JSON.stringify(error.mock.calls)).not.toContain('secret')
-  })
-  it('answers 400 to an invalid request URL', async () => {
-    const { server } = await fixture()
-    const status = await new Promise<number | undefined>((resolve, reject) => {
-      const req = request(server.url, { path: '//example.invalid:invalid' }, (response) => {
-        response.resume()
-        resolve(response.statusCode)
-      })
-      req.on('error', reject)
-      req.end()
-    })
-    expect(status).toBe(400)
-  })
-  it('answers 400 to a malformed percent-encoded path', async () => {
-    const { server } = await fixture()
-    const response = await fetch(`${server.url}/%E0%A4%A`)
-    expect(response.status).toBe(400)
-    expect(await response.text()).toBe('Bad request path')
   })
   it('does not inherit the supervisor public URL in an embedded server', async () => {
     vi.stubEnv('ULTIMATE_PUBLIC_URL', 'http://127.0.0.1:1')
@@ -888,10 +782,8 @@ export default host => {
   it('streams a SQLite tool turn as ops that exactly replicate the committed view', async () => {
     const { server } = await fixture()
     const stream = await attach(server)
-    expect(stream.events.slice(0, 8).map((event) => event.name)).toEqual([
+    expect(stream.events.slice(0, 6).map((event) => event.name)).toEqual([
       'stream',
-      'viewer',
-      'pages',
       'system',
       'conversations',
       'ui',
@@ -1359,27 +1251,16 @@ export const actions = {
       probe: `import { defineExtension } from '@earendil-works/pi-durable'
 export default defineExtension({ name: 'probe' })
 export const actions = { fail: async () => {
-  const error = new Error('a'.repeat(497) + '😀😀')
-  error.name = 'AbortError'
-  throw error
+  throw new DOMException('a'.repeat(497) + '😀😀', 'AbortError')
 } }`,
-      broken: `throw new Error('a'.repeat(292) + '😀😀')`,
     })
-    const run = (extension: string) =>
-      post(server, `/api/extensions/${extension}/actions/fail`, { args: null })
-    const action = await run('probe')
-    const load = await run('broken')
-    expect([action, load]).toEqual([
-      { status: 500, data: { error: `${'a'.repeat(497)}😀`, rev: expect.any(Number) } },
-      {
-        status: 404,
-        data: {
-          error: `Extension broken failed to load: Error: ${'a'.repeat(292)} (cannot call broken/fail)`,
-          rev: expect.any(Number),
-        },
-      },
-    ])
+    const response = await post(server, '/api/extensions/probe/actions/fail', { args: null })
+    expect(response).toEqual({
+      status: 500,
+      data: { error: `${'a'.repeat(497)}😀`, rev: expect.any(Number) },
+    })
   })
+
   it('serves published titles and activity to clients and server facets without deriving entries', async () => {
     const { server } = await fixture(false, {
       summaries: `import { defineExtension } from '@earendil-works/pi-durable'
@@ -1852,7 +1733,7 @@ export const actions = { value: async () => 'ok' }`,
   })
   it('runs logins in the models extension: prompt, answer, cancel, no credential leak, dead flows cancelled', async () => {
     const { server, options } = await fixture(false, {
-      models: `export { default, actions, docs, userActions, traceSealed } from ${JSON.stringify(resolvePath('extensions/models/server.ts'))}`,
+      models: `export { default, actions, docs, traceSealed } from ${JSON.stringify(resolvePath('extensions/models/server.ts'))}`,
     })
     vi.spyOn(server.host.modelRuntime, 'getProvider').mockReturnValue({
       id: 'stub',

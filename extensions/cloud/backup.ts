@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { httpBase } from '../../lib/cloud.ts'
-import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
+import { meansNone } from '../../lib/errors.shared.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
 import { uploadSnapshot } from './snapshot.ts'
 import type { LastBackup } from './types.ts'
@@ -13,9 +13,6 @@ export interface BackupFile {
 }
 export const backupPath = (dir: string) => join(dir, 'cloud-backup.json')
 
-export const chapterKey = (key: string, chapter: string, first: boolean) =>
-  first ? key : `${key}@${chapter}`
-
 export async function readBackup(dir: string, key: string) {
   const file = await readJson<Partial<BackupFile> | undefined>(backupPath(dir), undefined).catch(
     meansNone,
@@ -24,7 +21,7 @@ export async function readBackup(dir: string, key: string) {
 }
 export const writeBackup = (dir: string, file: BackupFile) => writeJson(backupPath(dir), file)
 
-type Latest = Pick<LastBackup, 'id' | 'machine' | 'at'>
+export type Latest = Pick<LastBackup, 'id' | 'machine' | 'at'>
 
 export class Conflict extends Error {
   readonly latest: Latest | undefined
@@ -34,13 +31,12 @@ export class Conflict extends Error {
   }
 }
 
-interface BackupOptions {
+export interface BackupOptions {
   url: string
   token: string
   secret: string
   machine: string
   key: string
-  chapter: { name: string; number: number }
   dir: string
   projectRoot: string
   force?: boolean
@@ -79,7 +75,6 @@ export async function backUp(o: BackupOptions): Promise<LastBackup> {
       body: JSON.stringify({
         key: o.key,
         name: basename(o.projectRoot),
-        chapter: { name: o.chapter.name, number: o.chapter.number },
         machine: o.machine,
         parent,
         ...(o.force ? { force: true } : {}),
@@ -143,7 +138,7 @@ const FIRST_MATCH_FAILURE_REASONS: [RegExp, string][] = [
 ]
 export function classify(error: unknown) {
   if (error instanceof Conflict) return 'conflict'
-  const message = errorMessage(error)
+  const message = error instanceof Error ? error.message : String(error)
   const known = FIRST_MATCH_FAILURE_REASONS.find(([pattern]) => pattern.test(message))
   if (known) return known[1]
   const status = /returned ([45]\d\d)\b/.exec(message)

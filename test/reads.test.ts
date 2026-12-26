@@ -44,16 +44,6 @@ it('runs a read once for every page at the fastest interval, and pushes only cha
   ])
 })
 
-it('does not split an emoji at the read error limit', async () => {
-  const { run, reads, page } = setup()
-  const reader = page()
-  const prefix = 'a'.repeat(499)
-  run.mockRejectedValueOnce(new Error(`${prefix}😀`))
-  reads.subscribe(spec, undefined, reader.send)
-  await vi.advanceTimersByTimeAsync(0)
-  expect(reader.events).toEqual([{ error: prefix, status: 500, rev: expect.any(Number) }])
-})
-
 it('keeps its schedule while pages come and go, and stops with the last one', async () => {
   const { run, reads, page } = setup()
   const stay = reads.subscribe(spec, 1000, page().send)
@@ -85,30 +75,6 @@ it("counts an action's own answer as the read's, and drops an older one that ans
   ])
   await vi.advanceTimersByTimeAsync(999)
   expect(run).toHaveBeenCalledTimes(1)
-})
-
-it('marks an older action superseded after an unchanged poll without sending redundant SSE frames', async () => {
-  const { reads, page } = setup()
-  const reader = page()
-  reads.subscribe(spec, 1000, reader.send)
-  await vi.advanceTimersByTimeAsync(0)
-  const stale = reads.answering(spec)
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(reader.events).toHaveLength(1)
-  expect(stale.publish({ result: 'stale-value' })).toBe(false)
-  expect(reader.events).toHaveLength(1)
-})
-
-it('marks an HTTP action started before a watch opens as superseded once the new watch publishes', async () => {
-  const { reads, page } = setup()
-  const earlyHttp = reads.answering(spec)
-  const reader = page()
-  reads.subscribe(spec, undefined, reader.send)
-  await vi.advanceTimersByTimeAsync(0)
-  expect(reader.events).toHaveLength(1)
-  expect(reader.events[0].rev).toBeGreaterThan(earlyHttp.rev)
-  expect(earlyHttp.publish({ error: 'stale failure', status: 500 })).toBe(false)
-  expect(reader.events).toHaveLength(1)
 })
 
 it('runs fresh after an obsolete non-polling attempt exits following a 5xx so a late subscriber never hangs', async () => {

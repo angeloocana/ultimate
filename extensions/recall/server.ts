@@ -11,7 +11,7 @@ import type { Message } from '@earendil-works/pi-ai'
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { isInput, messageTextBlocks } from '../../lib/entries.shared.ts'
+import { isInput } from '../../lib/entries.shared.ts'
 import { ClassifyApi } from '../classify/api.ts'
 import type { ClassifyQuestion } from '../classify/api.ts'
 import { ContextUsageDoc } from '../conversations/api.ts'
@@ -25,12 +25,12 @@ import { MessageEntry } from '../entries/api.ts'
 import type { Recalled } from './types.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
-const FROM_PERCENT = 20
+export const FROM_PERCENT = 20
 const memoryStillFreshInPrompt = (percent: number) => percent < FROM_PERCENT
 const RECALLED_MEMORY_FRESH_WINDOW_SHARE = 0.3
-const CALIBRATED_RECALL_PROBABILITY = 0.25
+export const CALIBRATED_RECALL_PROBABILITY = 0.25
 const TOP = 3
-const CALIBRATED_QUERY_PROBABILITY = 0.15
+export const CALIBRATED_QUERY_PROBABILITY = 0.15
 const QUERY_TOP = 5
 
 export const Recall = defineDoc<RecallState>({
@@ -62,15 +62,21 @@ function memoryChoice(
   return { type: 'choice', instructions, criteria }
 }
 
-const recallQuestion = (memories: Record<string, MemoryItem>) =>
+export const recallQuestion = (memories: Record<string, MemoryItem>) =>
   memoryChoice(INSTRUCTIONS, 'No memory is specifically triggered by this message.', memories)
 
-const queryQuestion = (memories: Record<string, MemoryItem>) =>
+export const queryQuestion = (memories: Record<string, MemoryItem>) =>
   memoryChoice(QUERY_INSTRUCTIONS, 'No memory is about this query.', memories)
 
 const textOf = (entry: EntryRecord) =>
   (entry.model ?? [])
-    .flatMap((message) => (message.role === 'user' ? messageTextBlocks(message.content) : []))
+    .flatMap((message) =>
+      message.role !== 'user'
+        ? []
+        : typeof message.content === 'string'
+          ? [message.content]
+          : message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])),
+    )
     .join('\n')
 
 const messageOf = (input: EntryRecord) =>
@@ -93,7 +99,7 @@ function senderOf(entry: EntryRecord) {
   return typeof from === 'number' ? `a branch (#${from}) reporting to @ultimate` : 'the user'
 }
 
-function recallText(picked: { slug: string; item: MemoryItem }[]) {
+export function recallText(picked: { slug: string; item: MemoryItem }[]) {
   return [
     'Recalled from project memory for the message above. Act on each that applies, and say so in one line when it changes what you do:',
     ...picked.map(({ slug, item }) =>
@@ -149,9 +155,7 @@ export default function recall(host: ExtensionHost) {
             return { messages: [...request.messages, ...placed.model!] }
           }
           const usage = await api.snapshot(ContextUsageDoc, id, ctx)
-          const lineage = host.need(LineageApi)
-          const found = await lineage.memoriesOf(id, ctx)
-          const memories = found?.memories ?? {}
+          const memories = await host.need(LineageApi).memories(ctx)
           const tokens = usage?.tokens
           const percent = usage?.percent
           const signal = AbortSignal.any([
@@ -166,7 +170,9 @@ export default function recall(host: ExtensionHost) {
             (await classify.paused(signal))
           ) {
             await host.harness().commit(async (tx) => {
-              ;(await tx.doc(Recall, id)).last = input.id
+              const doc = await tx.doc(Recall, id)
+              delete doc.pending
+              doc.last = input.id
             }, ctx)
             return undefined
           }
@@ -222,7 +228,6 @@ export default function recall(host: ExtensionHost) {
             }
             const data: Recalled = {
               input: message.id,
-              root: found!.root,
               memories: picked.map(({ slug, item, confidence }) => ({
                 slug,
                 line: item.line,

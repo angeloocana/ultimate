@@ -2,13 +2,12 @@ import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { defineTask } from '@earendil-works/pi-durable'
 import type { Harness, TaskId, Tx } from '@earendil-works/pi-durable'
-import { errorMessage } from './errors.shared.ts'
 
 export type EffectOutcome<R extends JsonValue> =
   | { ok: true; value: R }
   | { ok: false; error: string }
 
-const STOPPED: EffectOutcome<never> = { ok: false, error: 'stopped' }
+export const STOPPED: EffectOutcome<never> = { ok: false, error: 'stopped' }
 
 export function defineEffect<I extends JsonValue, R extends JsonValue>(
   name: string,
@@ -32,7 +31,7 @@ export function defineEffect<I extends JsonValue, R extends JsonValue>(
           (value): EffectOutcome<R> => ({ ok: true, value }),
           (error: unknown): EffectOutcome<R> => {
             runtime.signal.throwIfAborted()
-            return { ok: false, error: errorMessage(error) }
+            return { ok: false, error: error instanceof Error ? error.message : String(error) }
           },
         )
         await runtime.commit(async (tx) => {

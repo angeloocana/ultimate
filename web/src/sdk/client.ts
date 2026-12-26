@@ -1,6 +1,4 @@
-import { isPositiveSafeInteger, parseConversationId } from '../../../lib/ids.shared.ts'
-import { isObject, parseJson } from '../../../lib/object.shared.ts'
-import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
+import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ActionError, actionMessage, createApi } from './api.ts'
 import { createReads } from './reads.ts'
@@ -24,7 +22,7 @@ let selected: number | undefined
 function urlConversation() {
   const value = new URL(location.href).searchParams.get('conversation')
   const id = value && /^\d+$/.test(value) ? Number(value) : undefined
-  return isPositiveSafeInteger(id) ? id : undefined
+  return id !== undefined && Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 function writeConversation(id: ConversationId, replace: boolean) {
   const url = new URL(location.href)
@@ -36,14 +34,14 @@ function writeConversation(id: ConversationId, replace: boolean) {
 
 export const store = createStore({
   ui: {
-    theme: readStored('localStorage', 'ultimate.theme') === 'light' ? 'light' : 'dark',
+    theme: localStorage.getItem('ultimate.theme') === 'light' ? 'light' : 'dark',
   },
   onFallback: () => {
     replaceSelection = true
     uiState.delete('shell.conversation')
   },
 })
-const driven = readStored('sessionStorage', 'ultimate.driven') === '1'
+const driven = sessionStorage.getItem('ultimate.driven') === '1'
 if (driven) agentsPage()
 
 export const api = createApi(store)
@@ -53,7 +51,7 @@ export const reads = createReads(api, store)
 const { shares: followsSharedUiState, ...tabOnly } = tabWrites({
   driven,
   detached:
-    readStored('sessionStorage', 'ultimate.detached') === '1' ||
+    sessionStorage.getItem('ultimate.detached') === '1' ||
     initialUrl.searchParams.has('showme') ||
     initialUrl.searchParams.has('shell'),
   webdriver: navigator.webdriver,
@@ -68,12 +66,6 @@ export const uiState = createUiState(followsSharedUiState ? api.updateUi : undef
   ...tabOnly,
 })
 
-if (followsSharedUiState && !driven) {
-  const present = () => store.present(document.visibilityState === 'visible')
-  present()
-  addEventListener('visibilitychange', present)
-}
-
 export const uiAgent = createUiAgent()
 export const controlWaiter = createControlWaiter(uiAgent.bridge, firstRender, (signal) =>
   reads.settledInUse(signal),
@@ -87,42 +79,12 @@ export const bundle = document.querySelector<HTMLMetaElement>('meta[name=ultimat
 
 const reloadNoticeMs = 600
 let switching = false
-let reloadHolds = 0
-let reloadWaits = false
-
-function reloadUnlessHeld() {
-  if (reloadHolds) reloadWaits = true
-  else location.reload()
-}
-
-/** Keeps the page from switching to a new bundle until the returned release runs (a recording in progress). */
-export function holdReload() {
-  reloadHolds++
-  let released = false
-  return () => {
-    if (released) return
-    released = true
-    reloadHolds--
-    if (!reloadHolds && reloadWaits) location.reload()
-  }
-}
-
 const switchKey = 'ultimate.web-switch'
 export const switched = ((): { at: number; changed: string[] } | undefined => {
-  const stored = readStored('sessionStorage', switchKey)
-  if (stored === undefined) return undefined
-  dropStored('sessionStorage', switchKey)
-  const value = parseJson(stored)
-  if (!isObject(value)) return undefined
-  const { at, changed } = value
-  if (
-    typeof at === 'number' &&
-    Date.now() - at < 30000 &&
-    Array.isArray(changed) &&
-    changed.every((file): file is string => typeof file === 'string')
-  )
-    return { at, changed }
-  return undefined
+  const stored = sessionStorage.getItem(switchKey)
+  sessionStorage.removeItem(switchKey)
+  const value = stored ? (JSON.parse(stored) as { at: number; changed: string[] }) : undefined
+  return value && Date.now() - value.at < 30000 ? value : undefined
 })()
 
 let uiStateServerProcess: string | undefined
@@ -142,18 +104,16 @@ function resetRevisionsBeforeUiSnapshot(process: string | undefined, shared: unk
 let appliedTheme: string | undefined
 
 store.subscribe(() => {
-  const { shared, ui, system, viewer } = store.getState()
-  uiState.view(viewer)
+  const { shared, ui, system } = store.getState()
   if (system && !registry.getReady().ready) registry.receiveSystem()
 
   if (!switching && system?.web.id && bundle && system.web.id !== bundle) {
     switching = true
-    writeStored(
-      'sessionStorage',
+    sessionStorage.setItem(
       switchKey,
       JSON.stringify({ at: Date.now(), changed: system.web.changed }),
     )
-    deadline(reloadNoticeMs, reloadUnlessHeld)
+    deadline(reloadNoticeMs, () => location.reload())
   }
 
   const process = system && `${system.process.pid}:${system.process.generation}`
@@ -185,7 +145,7 @@ store.subscribe(() => {
 
   if (ui.theme !== appliedTheme) {
     appliedTheme = ui.theme
-    writeStored('localStorage', 'ultimate.theme', ui.theme)
+    localStorage.setItem('ultimate.theme', ui.theme)
     document.documentElement.classList.toggle('dark', ui.theme === 'dark')
     document
       .querySelector('meta[name=theme-color]')
@@ -193,12 +153,12 @@ store.subscribe(() => {
   }
 })
 
-const compactFailures = new Set<string>()
+const whenFailures = new Set<string>()
 
-export function reportCompact(extension: string, error: unknown) {
-  const failure = `extension ${extension}: compact is off, its when() threw: ${errorMessage(error)}`
-  if (compactFailures.has(failure)) return
-  compactFailures.add(failure)
+export function reportWhen(what: 'compact' | 'panel', extension: string, error: unknown) {
+  const failure = `extension ${extension}: ${what} is off, its when() threw: ${errorMessage(error)}`
+  if (whenFailures.has(failure)) return
+  whenFailures.add(failure)
   queueMicrotask(() => store.notify({ level: 'error', message: failure }))
 }
 

@@ -1,4 +1,4 @@
-import { sliceWhole, utf8ByteLength } from '../../../lib/format.shared.ts'
+import { sliceWhole } from '../../../lib/format.shared.ts'
 import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { JsonObject, TaskGraph, ConversationId } from '@earendil-works/pi-durable'
 import { applyImmutable } from '@earendil-works/chord/delta'
@@ -10,7 +10,6 @@ import { HEARTBEAT_MS, MAX_SUBSCRIPTION_BATCH_BYTES } from '../../../shared/prot
 import type {
   ConversationSummary,
   ModelsResponse,
-  PresentPage,
   Notice,
   ReadPayload,
   ReadSpec,
@@ -56,10 +55,6 @@ export interface State {
   shared?: Readonly<Record<string, JsonValue>>
   /** The Tailscale login this page's requests carry through Tailscale Serve; absent on loopback. */
   login?: string
-  /** Whose view this tab shows, as an extension named it (`host.viewers`); absent for the shared view. */
-  viewer?: string
-  /** Every page announced as a person's tab (`present`), this one included; nothing is kept when the server restarts. */
-  pages: readonly PresentPage[]
   system?: SystemInfo
   conversations: readonly ConversationSummary[]
   tasks?: TaskGraph
@@ -86,12 +81,11 @@ const ROOT = parseConversationId(1)
 const EVENT_SOURCE_CLOSED_NO_RETRY = 2
 const SILENT_STREAM_IS_DEAD_MS = HEARTBEAT_MS * 2 + 5_000
 const STREAM_GONE_RECONNECT_RESUBSCRIBES = 410
-const jsonBytes = (value: unknown) => utf8ByteLength(JSON.stringify(value))
+const utf8Bytes = new TextEncoder()
+const jsonBytes = (value: unknown) => utf8Bytes.encode(JSON.stringify(value)).byteLength
 const EMPTY_BATCH_BYTES = jsonBytes({ subscribe: [], unsubscribe: [] })
 const names = [
   'stream',
-  'viewer',
-  'pages',
   'system',
   'conversations',
   'view',
@@ -156,7 +150,6 @@ export function createStore(options: StoreOptions = {}) {
     docs: {},
     docsOf: {},
     conversations: [],
-    pages: [],
     notices: [],
     ui: {
       paletteOpen: false,
@@ -201,27 +194,6 @@ export function createStore(options: StoreOptions = {}) {
   const retainedConversationLimit = 6
 
   let lastSystemText: string | undefined
-  let visible: boolean | undefined
-  let lastAttempt: { stream: string; visible: boolean } | undefined
-  let announcing: string | undefined
-  function announce() {
-    const stream = streamId
-    if (visible === undefined || stream === undefined || announcing === stream) return
-    if (lastAttempt?.stream === stream && lastAttempt.visible === visible) return
-    lastAttempt = { stream, visible }
-    announcing = stream
-    void request(`/api/events/${stream}/presence`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visible }),
-    })
-      .catch(keepLast)
-      .finally(() => {
-        if (announcing !== stream) return
-        announcing = undefined
-        announce()
-      })
-  }
   function remember(view: StreamedView, raw?: string) {
     const id = view.conversation.id
     recentViewsWithRawSnapshots.delete(id)
@@ -240,14 +212,6 @@ export function createStore(options: StoreOptions = {}) {
 
   function handle(name: keyof ServerEvents, data: unknown) {
     switch (name) {
-      case 'viewer': {
-        const { viewer } = data as ServerEvents['viewer']
-        if (state.viewer !== viewer) set({ viewer })
-        break
-      }
-      case 'pages':
-        set({ pages: data as ServerEvents['pages'] })
-        break
       case 'stream':
       case 'view':
       case 'read':
@@ -641,7 +605,6 @@ export function createStore(options: StoreOptions = {}) {
   }
   function forgetStream() {
     streamId = undefined
-    if (state.pages.length) set({ pages: [] })
   }
   function retireShownUntilReconcile() {
     for (const [key, { sub }] of live)
@@ -747,7 +710,6 @@ export function createStore(options: StoreOptions = {}) {
           const handshake = JSON.parse(raw) as ServerEvents['stream']
           streamId = handshake.id
           if (state.login !== handshake.login) set({ login: handshake.login })
-          announce()
           abortActiveFlush()
           flushing = false
           flushQueued = false
@@ -812,12 +774,6 @@ export function createStore(options: StoreOptions = {}) {
       multiplexedEventSource?.close()
       multiplexedEventSource = undefined
       if (state.connection.status === 'open') setConnection('reconnecting')
-    },
-
-    present(shown: boolean) {
-      if (visible === shown) return
-      visible = shown
-      announce()
     },
 
     show(id: ConversationId | undefined) {

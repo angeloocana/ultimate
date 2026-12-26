@@ -1,23 +1,15 @@
 import { settle } from '@ui-sdk/core/testing'
-import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
-import type { EntryRecord, ToolCallView } from '@/sdk/solid'
-import { ConversationScope, closePanel, events, ROOT } from '@/sdk/solid'
-import { provide } from '@/sdk/types.ts'
+import type { ToolCallView } from '@/sdk/solid'
+import { ConversationScope, ROOT } from '@/sdk/solid'
 import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
-import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
-import { regionOpen } from '../../../../web/src/sdk/actions.ts'
-import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
-import { writerNow } from '../../../../web/src/sdk/writer.ts'
+import { registry, store } from '../../../../web/src/sdk/client.ts'
 import { WorkspaceCall } from '../../call.solid.tsx'
-import { LandingNote } from '../../landing-note.solid.tsx'
-import { Review } from '../../landing-points.web.ts'
 import { LandingCard } from '../../landing.solid.tsx'
-import { LanderReport } from '../../log.solid.tsx'
-import { LanderReportEntry, WorkspacesDoc } from '../../refs.ts'
+import { WorkspacesDoc } from '../../refs.ts'
 import type { LanderStep, WorkspaceIndex } from '../../types.ts'
 
 const harness = vi.hoisted(() => ({
@@ -52,12 +44,11 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     api,
     reads: createReads(api, clientStore),
     registry: createRegistry(),
-    reportCompact: () => {},
+    reportWhen: () => {},
     uiState: createUiState(undefined),
   }
 })
 
-const agent = createAgent()
 harness.server = fakeSubscriptions(harness.sources)
 const branch = parseConversationId(43)
 const lander = parseConversationId(71)
@@ -102,26 +93,6 @@ it("folds a standing agent's landing to its @name, not the feature it carried at
   expect(summary(43)).not.toContain('Chat Cards')
   expect(summary(60)).toContain('Chat Cards')
   expect(summary(60)).toContain('Fold cards in the chat')
-})
-
-it('names a failed push and a landing with nothing new in the folded line', () => {
-  const container = renderSolid(() => (
-    <ConversationScope value={branch}>
-      <LandingCard
-        card={1}
-        from={branch}
-        headline="Landed"
-        sha="5e1f0a2abc"
-        target="main"
-        tone="pushFailed"
-      />
-      <LandingCard card={2} from={branch} headline="Landed" target="main" tone="landed" />
-    </ConversationScope>
-  ))
-  const summary = (card: number) =>
-    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent
-  expect(summary(1)).toMatch(/^landed on main · push failed/)
-  expect(summary(2)).toMatch(/^nothing new to land on main/)
 })
 
 it('replaces running checks as results arrive, leaving their unfinished siblings spinning', async ({
@@ -203,234 +174,4 @@ it('replaces running checks as results arrive, leaving their unfinished siblings
     advance,
   ])
   expect(running()).toEqual(['fast-forwarding'])
-})
-
-it('starts a landing folded to one line, and lets an agent expand it, open the review range, expand the landing state, and switch to the branch', async ({
-  onTestFinished,
-}) => {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }))
-  onTestFinished(() => {
-    vi.unstubAllGlobals()
-    store.stop()
-  })
-  store.start()
-  harness.sources.at(-1)!.open()
-  await registry.setLoaders({ 'extensions/review/web.solid.tsx': async () => ({ default: {} }) })
-  const entry = {
-    id: 89,
-    kind: 'lineage.note',
-    data: {
-      source: 'lander',
-      text: 'Landed',
-      from: branch,
-      at: 42,
-      base: '1234567',
-      sha: 'abcdef0',
-      target: 'main',
-      pushed: 'origin/main',
-      title: 'Build the fold',
-      commits: [{ sha: 'abcdef0', subject: 'Ship fold' }],
-      more: 0,
-      paths: ['fold.ts'],
-      abstract: { at: 41, text: 'The branch has a working fold.' },
-    },
-  } as unknown as EntryRecord
-  const container = renderSolid(() => <LandingNote core={null} entry={entry} />)
-  await settle()
-  const findControl = (label: string) =>
-    agent.snapshot().find((item) => !item.offPage && item.label === label)
-  const toggle = findControl('Toggle landing card #89')!
-  expect(container.textContent).toMatch(/^landed on main.*#43· abcdef0· pushed$/)
-  expect(
-    await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
-  ).toMatchObject({ ok: true })
-  expect(container.textContent).toContain('Landed abcdef0 on main · pushed to origin/main')
-  const reviewLabel = 'Review landing #89: 1234567...abcdef0'
-  expect(findControl(reviewLabel)).toBeUndefined()
-  expect(findControl('Compare landing #89: 1234567...abcdef0 on DiffsHub')).toBeDefined()
-
-  const open = vi.fn<(spec: string, source: string) => void>()
-  await registry.setLoaders({
-    'extensions/local-review/web.solid.tsx': async () => ({
-      default: {
-        provides: [provide(Review, (spec) => () => () => open(spec(), writerNow()))],
-      },
-    }),
-  })
-  await settle()
-  await expectDistinctAgentNames(agent)
-  const emitted = vi.fn<() => void>()
-  onTestFinished(events.on('review:open', emitted))
-  const control = (label: string) => findControl(label)!.ref
-  expect(findControl(reviewLabel)).toBeDefined()
-  expect(
-    await agent.act({ steps: [{ ref: control(reviewLabel), action: 'press' }] }),
-  ).toMatchObject({
-    ok: true,
-  })
-  expect(open).toHaveBeenCalledExactlyOnceWith('1234567...abcdef0', 'agent')
-  expect(emitted).not.toHaveBeenCalled()
-  expect(
-    await agent.act({
-      steps: [{ ref: control('State at landing #89'), action: 'setOpen', args: [true] }],
-    }),
-  ).toMatchObject({ ok: true })
-  expect(container.textContent).toContain('The branch has a working fold.')
-  expect(
-    await agent.act({
-      steps: [{ ref: control('Open branch from landing row #89: #43/42'), action: 'press' }],
-    }),
-  ).toMatchObject({ ok: true })
-  expect(uiState.get('shell.conversation')).toBe(branch)
-})
-
-it('promises a self-restart only when restartsItself is true and reads needs restart when false or omitted', async () => {
-  const report = (id: number, restartsItself?: boolean) =>
-    ({
-      id,
-      kind: LanderReportEntry.kind,
-      data: {
-        id: `sub-${id}`,
-        outcome: {
-          outcome: 'landed',
-          sha: 'abcdef0123',
-          base: '1234567890',
-          target: 'main',
-          tip: 'abcdef0123',
-          lander,
-          conversationId: branch,
-          at: parseEntryId(50),
-          divergence: '',
-          commits: ['abcdef0 Update core'],
-          paths: ['server/main.ts'],
-          steps: [{ step: 'landed', at: 1_000 }],
-          needsRestart: true,
-          ...(restartsItself === undefined ? {} : { restartsItself }),
-        },
-      },
-    }) as unknown as EntryRecord
-
-  const container = renderSolid(() => (
-    <ConversationScope value={branch}>
-      <LanderReport entry={report(101, true)} />
-      <LanderReport entry={report(102, false)} />
-      <LanderReport entry={report(103)} />
-    </ConversationScope>
-  ))
-  await settle()
-
-  const summary = (card: number) =>
-    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent ?? ''
-  expect(summary(101)).toContain('restarts the host')
-  expect(summary(101)).not.toContain('needs restart')
-  expect(summary(102)).toContain('needs restart')
-  expect(summary(102)).not.toContain('restarts the host')
-  expect(summary(103)).toContain('needs restart')
-  expect(summary(103)).not.toContain('restarts the host')
-
-  const cards = [...container.querySelectorAll('[data-lander-report]')]
-  for (const card of [101, 102, 103]) {
-    const toggle = agent
-      .snapshot()
-      .find((item) => !item.offPage && item.label === `Toggle landing card #${card}`)!
-    expect(
-      await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
-    ).toMatchObject({ ok: true })
-  }
-
-  expect(cards[0].textContent).toContain('Restarts the host on the landed core.')
-  expect(cards[0].textContent).not.toContain('Needs restart.')
-  expect(cards[0].querySelector('p.text-muted-foreground')?.textContent).toBe(
-    'Restarts the host on the landed core.',
-  )
-  for (const card of [cards[1], cards[2]]) {
-    expect(card.textContent).toContain('Needs restart.')
-    expect(card.textContent).not.toContain('Restarts the host')
-    expect(card.querySelector('p.text-warning')?.textContent).toBe('Needs restart.')
-  }
-})
-
-it('shows the undecided project setup reason and opens Extensions from Decide project setup', async ({
-  onTestFinished,
-}) => {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }))
-  onTestFinished(() => {
-    vi.unstubAllGlobals()
-  })
-  closePanel()
-  uiState.set('shell.panel', null)
-  expect(regionOpen('panels')).toBe(false)
-
-  const report = (id: number, setupUndecided?: boolean) =>
-    ({
-      id,
-      kind: LanderReportEntry.kind,
-      data: {
-        id: `sub-${id}`,
-        outcome: {
-          outcome: 'landed',
-          sha: 'abcdef0123',
-          base: '1234567890',
-          target: 'main',
-          tip: 'abcdef0123',
-          lander,
-          conversationId: branch,
-          at: parseEntryId(50),
-          divergence: '',
-          commits: ['abcdef0 Ship change'],
-          paths: ['app.ts'],
-          steps: [{ step: 'landed', at: 1_000 }],
-          ...(setupUndecided ? { setupUndecided: true } : {}),
-        },
-      },
-    }) as unknown as EntryRecord
-
-  const container = renderSolid(() => (
-    <ConversationScope value={branch}>
-      <LanderReport entry={report(201, true)} />
-      <LanderReport entry={report(202)} />
-    </ConversationScope>
-  ))
-  await settle()
-
-  const summary = (card: number) =>
-    container.querySelector(`button[aria-label="Toggle landing card #${card}"]`)?.textContent ?? ''
-  expect(summary(201)).toContain('landed on main')
-  expect(summary(201)).not.toContain('pushed')
-  expect(container.textContent).not.toContain('Decide project setup')
-
-  const findControl = (label: string) =>
-    agent.snapshot().find((item) => !item.offPage && item.label === label)
-  for (const card of [201, 202]) {
-    const toggle = findControl(`Toggle landing card #${card}`)!
-    expect(
-      await agent.act({ steps: [{ ref: toggle.ref, action: 'setOpen', args: [true] }] }),
-    ).toMatchObject({ ok: true })
-  }
-
-  const cards = [...container.querySelectorAll('[data-lander-report]')]
-  expect(cards[0].textContent).toContain(
-    'Landed abcdef0 on main · not pushed: project setup undecided',
-  )
-  expect(cards[0].querySelector('p.text-warning')?.textContent).toContain(
-    "Not pushed: this project's .ultimate/ setup is undecided, so lander.push is not read.",
-  )
-  expect(cards[1].textContent).toContain('Landed abcdef0 on main · not pushed')
-  expect(cards[1].textContent).not.toContain('project setup undecided')
-  expect(cards[1].textContent).not.toContain('Decide project setup')
-
-  const decide = findControl('Decide project setup')!
-  expect(await agent.act({ steps: [{ ref: decide.ref, action: 'press' }] })).toMatchObject({
-    ok: true,
-  })
-  expect(regionOpen('panels')).toBe(true)
-  expect(uiState.get('shell.panel')).toBe('extensions')
 })

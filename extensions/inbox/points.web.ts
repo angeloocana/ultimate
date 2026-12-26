@@ -6,17 +6,14 @@ import type { Message } from '../messages/refs.ts'
 export type InboxItem = {
   key: string
   at: number
-  priority?: 'high' | 'normal' | 'low'
-  due?: string
   conversation?: ConversationId
   tag: string
   title: string
-  heading?: () => JSX.Element
   gist?: string
-  pane: () => JSX.Element
+  pane: JSX.Element
 }
 
-export const InboxItems = definePoint<null, InboxItem[] | undefined>('inbox.items')
+export const InboxItems = definePoint<null, InboxItem[]>('inbox.items')
 export const QuestionPane = definePoint<
   { message: Message | undefined; phone: boolean; close: () => void },
   (() => JSX.Element) | undefined

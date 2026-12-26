@@ -1,8 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { clauses, createPlayer, fetchedVoice, splitReply } from '../speech.web.ts'
 import { until } from '../../../test/helpers.ts'
 
 function fakeVoice(options: { refuse?: () => Error | undefined; slots?: number } = {}) {
+  let selected: 'openai' | 'system' = 'openai'
   const spoken: string[] = []
   const system = {
     say: (text: string) => spoken.push(text),
@@ -50,11 +51,12 @@ function fakeVoice(options: { refuse?: () => Error | undefined; slots?: number }
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine,
+    engine: () => (selected === 'openai' ? engine : system),
   })
   const request = (text: string) => requests.find((item) => item.text === text)!
   const select = (to: 'openai' | 'system') => {
-    player.switched(to === 'openai' ? engine : system)
+    selected = to
+    player.switched()
   }
   return { player, engine, requests, request, audio, failures, select, spoken }
 }
@@ -224,11 +226,11 @@ it('a refusal from a sentence that was cut off never pauses the one playing now'
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine: {
+    engine: () => ({
       say: (_text, _rate, events) => void refusals.push(events.blocked),
       halt() {},
       reset() {},
-    },
+    }),
   })
   player.load('a', splitReply([{ text: 'One.', final: true }]).sentences, false)
   player.play(0)
@@ -279,6 +281,7 @@ it('a clause longer than one request allows is split at a word boundary', () => 
   expect(parts.every((part) => part.length <= 2000)).toBe(true)
   expect(parts.join('')).toBe(long)
   expect(parts[0].endsWith('word ')).toBe(true)
+  expect(clauses(`${'a'.repeat(1999)}😀b`)).toEqual(['a'.repeat(1999), '😀b'])
   expect(clauses(`${'a'.repeat(1999)}\t${'b'.repeat(2000)}`)).toEqual([
     `${'a'.repeat(1999)}\t`,
     'b'.repeat(2000),
@@ -297,11 +300,11 @@ it('reloading the reply that plays to seek in it keeps its idle waiter until the
     enabled: () => true,
     listening: () => false,
     frame: () => () => {},
-    engine: {
+    engine: () => ({
       say: (_text, _rate, events) => void ends.push(events.end),
       halt() {},
       reset() {},
-    },
+    }),
   })
   const sentences = splitReply([{ text: 'One. Two. Three.', final: true }]).sentences
   player.load('turn', [sentences[0], sentences[2]], false)
@@ -317,49 +320,4 @@ it('reloading the reply that plays to seek in it keeps its idle waiter until the
   ends.at(-1)!()
   ends.at(-1)!()
   await done
-})
-
-it('next paragraph at the end of what is queued waits while the reply streams and stops once it is done', () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  const said: string[] = []
-  const player = createPlayer({
-    rate: () => 1,
-    enabled: () => true,
-    listening: () => false,
-    frame: () => () => {},
-    engine: { say: (text) => void said.push(text), halt() {}, reset() {} },
-  })
-  const sentence = (text: string, paragraph: number) => ({
-    text,
-    paragraph,
-    starts: [0],
-    words: [],
-  })
-  const sentences = [sentence('A1.', 0), sentence('A2.', 0), sentence('B1.', 1), sentence('B2.', 1)]
-  player.load('turn', sentences, true)
-  player.play(2)
-  player.paragraph(1)
-  expect(player.state.get()).toMatchObject({ index: 2, playing: true, streaming: true })
-
-  // Back right after a paragraph starts goes to the previous one; well into it, back restarts it.
-  player.paragraph(-1)
-  expect(player.state.get().index).toBe(0)
-  player.play(2)
-  vi.advanceTimersByTime(2000)
-  player.paragraph(-1)
-  expect(player.state.get().index).toBe(2)
-  player.play(3)
-  player.paragraph(-1)
-  expect(player.state.get().index).toBe(2)
-  expect(said).toEqual(['B1.', 'A1.', 'B1.', 'B1.', 'B2.', 'B1.'])
-
-  player.streaming(false)
-  player.paragraph(1)
-  expect(player.state.get()).toMatchObject({ playing: false, paused: false })
-  vi.useRealTimers()
-})
-
-it('moves a whole emoji to the next clause when an unbroken word hits the speech limit', () => {
-  const word = 'a'.repeat(1999)
-  expect(clauses(`${word}😀b`)).toEqual([word, '😀b'])
 })

@@ -75,12 +75,11 @@ export function OpenMessages() {
   const counts = createMemo(() => {
     const messages = open()
     if (!messages) return ''
-    const { waiting, requests, delivering, queued } = messages
+    const { waiting, requests, delivering } = messages
     return [
       waiting.length && `${waiting.length} waiting`,
       requests.length && `${requests.length} owed`,
       delivering.length && `${delivering.length} delivering`,
-      queued.length && `${queued.length} queued`,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -103,8 +102,8 @@ export function OpenMessages() {
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          aria-label="Waiting, owed, delivering and queued messages"
-          class="grid w-80 gap-2.5 p-1.5 font-mono text-[11px]"
+          aria-label="Waiting, owed and delivering messages"
+          class="grid w-80 gap-2.5 p-1.5 font-mono text-[0.6875rem]"
           side="top"
         >
           <Section
@@ -127,13 +126,6 @@ export function OpenMessages() {
             open={go}
             side="to"
             title="Delivering to"
-          />
-          <Section
-            messages={open()?.queued ?? []}
-            now={now()}
-            open={go}
-            side="to"
-            title="Queued on"
           />
         </PopoverContent>
       </Popover>

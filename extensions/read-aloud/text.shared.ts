@@ -1,20 +1,28 @@
-import { markdownLines } from '../../lib/markdown.shared.ts'
-
 const firstSectionChars = 250
 const sectionChars = 1200
 
 export function sections(markdown: string): string[] {
   const blocks: string[] = []
+  let fence: string[] | undefined
   let block: string[] = []
   const flush = () => {
     if (block.join('').trim()) blocks.push(block.join('\n'))
     block = []
   }
-  for (const { line, kind } of markdownLines(markdown)) {
-    if (kind === 'open' || (kind === 'prose' && !line.trim())) flush()
-    if (kind !== 'prose' || line.trim()) block.push(line)
-    if (kind === 'close') flush()
+  for (const line of markdown.split('\n')) {
+    if (fence) {
+      fence.push(line)
+      if (/^\s*(```|~~~)/.test(line)) {
+        blocks.push(fence.join('\n'))
+        fence = undefined
+      }
+    } else if (/^\s*(```|~~~)/.test(line)) {
+      flush()
+      fence = [line]
+    } else if (!line.trim()) flush()
+    else block.push(line)
   }
+  if (fence) blocks.push(fence.join('\n'))
   flush()
   const parts: string[] = []
   let current = ''
@@ -35,7 +43,7 @@ function sentencesWithin(block: string): string[] {
     if (item.length <= firstSectionChars) return [item]
     const pieces: string[] = []
     let current = ''
-    for (const sentence of item.match(/(?:^[.!?]*)?[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) ?? [item]) {
+    for (const sentence of item.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [item]) {
       if (current && current.length + sentence.length > firstSectionChars) {
         pieces.push(current.trim())
         current = ''
@@ -47,34 +55,9 @@ function sentencesWithin(block: string): string[] {
   })
 }
 
-function linkLabels(text: string) {
-  const links = [...text.matchAll(/!?\[([^\]]*)\]\(/g)]
-  if (!links.length) return text
-  const openings: number[] = []
-  const closings = new Map<number, number>()
-  for (const { 0: paren, index } of text.matchAll(/\\[\\()]|[()]/g)) {
-    if (paren === '(') openings.push(index)
-    else if (paren === ')' && openings.length) closings.set(openings.pop()!, index)
-  }
-  const angleDestination = /<(?:[^<>\n\\]|\\.)*>[^()]*\)/y
-  let plain = ''
-  let from = 0
-  for (const { 0: prefix, 1: label, index } of links) {
-    angleDestination.lastIndex = index + prefix.length
-    const end = angleDestination.test(text)
-      ? angleDestination.lastIndex - 1
-      : closings.get(index + prefix.length - 1)
-    if (index < from || end === undefined) continue
-    plain += text.slice(from, index) + label
-    from = end + 1
-  }
-  return plain + text.slice(from)
-}
-
 export function plainSpeech(markdown: string): string {
-  const prose = Array.from(markdownLines(markdown))
-    .flatMap(({ line, kind }) => (kind === 'prose' ? [line] : kind === 'open' ? [''] : []))
-    .join('\n')
+  return markdown
+    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[^\n]*$/gm, '')
     .replace(/^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$/gm, '')
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells: string) =>
       cells
@@ -83,7 +66,7 @@ export function plainSpeech(markdown: string): string {
         .filter(Boolean)
         .join(', '),
     )
-  return linkLabels(prose)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/`([^`]*)`/g, (_, code: string) => (unspeakable(code) ? '' : code))
     .replace(/(^|[\s(])#\d+(\/\d+)?\b/g, '$1')

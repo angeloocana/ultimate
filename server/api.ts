@@ -1,9 +1,5 @@
-import {
-  isPositiveSafeInteger,
-  parseConversationId,
-  parseEntryId,
-  offsetEntryId,
-} from '../lib/ids.shared.ts'
+import { sliceWhole } from '../lib/format.shared.ts'
+import { parseConversationId, parseEntryId, offsetEntryId } from '../lib/ids.shared.ts'
 import type {
   ConversationId,
   ConversationDocToken,
@@ -13,11 +9,9 @@ import type {
   SubmissionId,
   TaskGraph,
 } from '@earendil-works/pi-durable'
-import { AgentDoc, configure as configureAgent } from '@earendil-works/pi-durable'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { onCommit } from '../lib/commits.ts'
-import { sliceWhole } from '../lib/format.shared.ts'
-import { errorMessage, inProcess } from '../lib/errors.shared.ts'
+import { inProcess } from '../lib/errors.shared.ts'
 import type {
   ServerEvents,
   ConversationSummary,
@@ -25,12 +19,18 @@ import type {
   ReadSpec,
   SubscriptionsAnswer,
   SubscriptionsRequest,
-  PresentPage,
   UiOp,
 } from '../shared/protocol.ts'
 import { createReads } from './reads.ts'
 import type { Reads } from './reads.ts'
-import { HEARTBEAT_MS, MAX_SUBSCRIPTION_BATCH_BYTES, UI_REVISION } from '../shared/protocol.ts'
+import {
+  HEARTBEAT_MS,
+  MAX_SUBSCRIPTION_BATCH_BYTES,
+  UI_REVISION,
+  imageMimeTypes,
+  maxImageBytes,
+  maxImages,
+} from '../shared/protocol.ts'
 import { listModels } from './models.ts'
 import { hostDefault } from '../lib/agents.ts'
 import { expandSkillCommand } from './skills.ts'
@@ -48,14 +48,17 @@ import { ChangedEvent, UserInputEvent, writerOf } from '../shared/events.ts'
 import type { Device } from '../shared/events.ts'
 import { admit, deviceOf, sourceOf, writerDevice } from './request-security.ts'
 import type { Access } from './request-security.ts'
-import type { Viewers } from './viewers.ts'
 import { conversationIndex } from './project.ts'
 import { shortTitle } from '../lib/title.ts'
 import { batch, every } from '../lib/timers.shared.ts'
-import { HttpError } from '../lib/http-error.ts'
-import { detachJson, isObject } from '../lib/object.shared.ts'
-import { promptImages } from '../lib/prompt-images.ts'
 
+class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 export class Events {
   readonly listeners = new Set<
     (name: keyof ServerEvents, data: ServerEvents[keyof ServerEvents]) => void
@@ -84,8 +87,8 @@ async function body(
   }
   if (tooLarge) throw new HttpError(413, 'Request too large')
   try {
-    const value: unknown = JSON.parse(data || '{}')
-    if (!isObject(value)) throw new Error()
+    const value = JSON.parse(data || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
     return value
   } catch {
     throw new HttpError(400, 'Expected a JSON object')
@@ -100,8 +103,9 @@ const validUiKey = (key: unknown): key is string =>
 function uiOps(ops: unknown): UiOp[] {
   if (!Array.isArray(ops)) throw new HttpError(400, 'Invalid UI update')
   return ops.map((op: unknown) => {
-    if (!isObject(op)) throw new HttpError(400, 'Invalid UI update')
-    const { key, value, who, seq } = op
+    if (!op || typeof op !== 'object' || Array.isArray(op))
+      throw new HttpError(400, 'Invalid UI update')
+    const { key, value, who, seq } = op as Record<string, unknown>
     if (!validUiKey(key)) throw new HttpError(400, 'Invalid UI key')
     if (key === UI_REVISION) throw new HttpError(400, 'The UI revision is the server’s')
     if (who !== undefined && who !== 'person' && who !== 'agent' && who !== 'app')
@@ -114,8 +118,8 @@ function uiOps(ops: unknown): UiOp[] {
 const maxUiWriters = 1000
 const actionPath = /^\/api\/extensions\/([^/]+)\/actions\/([^/]+)$/
 const subscriptionPath = /^\/api\/events\/([0-9a-f-]+)$/
-const presencePath = /^\/api\/events\/([0-9a-f-]+)\/presence$/
 const maxResentSummaryTitleCharacters = 200
+const asSent = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue
 const taskGraphBroadcastIntervalMs = 100
 const liveViewMinimumEntries = 150
 const minReadEveryMs = 250
@@ -128,8 +132,6 @@ interface Connection {
   subscriptions: Map<StreamUniqueSubscriptionId, () => Promise<void>>
   queue: Promise<void>
   ended: boolean
-  presence?: { visible: boolean }
-  viewer?: string
 }
 function reply(response: ServerResponse, status: number, data: unknown) {
   response.writeHead(status, { 'Content-Type': 'application/json' })
@@ -166,8 +168,10 @@ function eventStream(response: ServerResponse) {
   }
 }
 const browserRequest = (request: IncomingMessage) =>
-  request.headers['sec-fetch-site'] === 'same-origin' || !!request.headers.origin
-const validConversationId = (id: unknown) => id === undefined || isPositiveSafeInteger(id)
+  request.headers['sec-fetch-site'] === 'same-origin' ||
+  (request.headers['sec-fetch-site'] === undefined && !!request.headers.origin)
+const validConversationId = (id: unknown) =>
+  id === undefined || (typeof id === 'number' && Number.isSafeInteger(id) && id >= 1)
 const argsOf = (data: Record<string, unknown>) =>
   (Object.hasOwn(data, 'args') ? data.args : null) as JsonValue
 const readInterval = (againAfterMs: unknown) =>
@@ -175,16 +179,18 @@ const readInterval = (againAfterMs: unknown) =>
     ? Math.min(maxReadEveryMs, Math.max(minReadEveryMs, againAfterMs))
     : undefined
 function readSpec(value: unknown): ReadSpec {
-  if (!isObject(value)) throw new HttpError(400, 'Invalid read')
-  const { extension, action, conversation } = value
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new HttpError(400, 'Invalid read')
+  const read = value as Record<string, unknown>
+  const { extension, action, conversation } = read
   if (typeof extension !== 'string' || typeof action !== 'string')
     throw new HttpError(400, 'Invalid read')
   if (!validConversationId(conversation)) throw new HttpError(400, 'Invalid conversation id')
   return {
     extension,
     action,
-    args: argsOf(value),
-    ...(conversation === undefined ? {} : { conversation }),
+    args: argsOf(read),
+    ...(conversation === undefined ? {} : { conversation: conversation as number }),
   }
 }
 async function runAction(
@@ -245,7 +251,10 @@ async function runAction(
     const clientLeft = controller.signal.aborted
     const aborted = clientLeft || (error as Error)?.name === 'AbortError'
     if (!aborted) console.error(`Extension action ${name}/${key}:`, error)
-    const userFacingActionError = sliceWhole(errorMessage(error), 500)
+    const userFacingActionError = sliceWhole(
+      error instanceof Error ? error.message : String(error),
+      500,
+    )
     const current = clientLeft ? true : publish({ error: userFacingActionError, status: 500 })
     reply(response, 500, {
       error: userFacingActionError,
@@ -264,7 +273,6 @@ export async function createApi(
   system: Awaited<ReturnType<typeof createSystem>>,
   extensions: Extensions,
   access: Access,
-  viewers: Viewers,
   pageConnected: () => void,
 ) {
   const { harness, root } = opened
@@ -299,15 +307,12 @@ export async function createApi(
   )
   latestCommitGraph.tasks ??= graph.value
   const tasks = () => latestCommitGraph.tasks!
-  let sentTasks = detachJson(tasks())
+  let sentTasks = asSent(tasks()) as unknown as TaskGraph
   let closed = false
   let summaries: ConversationSummary[] = []
   const projectIndex = conversationIndex(host.home)
   function publishSummaries(next: ConversationSummary[]) {
-    const ops = diffRevisions(
-      detachJson(summaries) as unknown as JsonValue,
-      detachJson(next) as unknown as JsonValue,
-    )
+    const ops = diffRevisions(asSent(summaries), asSent(next))
     if (!ops.length) return
     summaries = next
     projectIndex.update(summaries)
@@ -369,7 +374,7 @@ export async function createApi(
     publishSummaries(summariesIncludingConcurrentUpdates)
   }
   const scheduleGraph = batch(taskGraphBroadcastIntervalMs, () => {
-    const next = detachJson(tasks())
+    const next = asSent(tasks()) as unknown as TaskGraph
     const ops = diffRevisions(sentTasks as unknown as JsonValue, next as unknown as JsonValue)
     if (ops.length) {
       sentTasks = next
@@ -432,8 +437,6 @@ export async function createApi(
     const { send } = sse
     const { login } = device
     send('stream', { id, ...(login ? { login } : {}) })
-    sendViewer(connection)
-    send('pages', presentPages())
     send('system', system.current())
     send('conversations', summaries)
     send('ui', { value: ui!.value })
@@ -447,7 +450,6 @@ export async function createApi(
       connection.ended = true
       connections.delete(id)
       events.listeners.delete(send)
-      if (connection.presence) events.emit('pages', presentPages())
       streams.delete(stop)
       sse.end()
       const established = [...connection.subscriptions.values()]
@@ -597,27 +599,9 @@ export async function createApi(
     const stop = reads.subscribe(spec, againAfterMs, send)
     connection.subscriptions.set(streamUniqueId, async () => stop())
   }
-  function presentPages(): PresentPage[] {
-    return [...connections.values()].flatMap(({ presence, device, viewer }) => {
-      if (!presence) return []
-      return [
-        {
-          ...(viewer === undefined ? {} : { viewer }),
-          ...(device.login ? { login: device.login } : {}),
-          device: device.device,
-          visible: presence.visible,
-        },
-      ]
-    })
-  }
-  function sendViewer(connection: Connection) {
-    const viewer = viewers.of(connection.device)
-    connection.viewer = viewer
-    connection.send('viewer', viewer === undefined ? {} : { viewer })
-  }
   function conversationParam(value: unknown) {
     const id = value === undefined ? root.id : Number(value)
-    if (!isPositiveSafeInteger(id)) throw new HttpError(400, 'Invalid conversation id')
+    if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid conversation id')
     return parseConversationId(id)
   }
   return {
@@ -625,19 +609,11 @@ export async function createApi(
       return summaries
     },
     pages: () => connections.size,
-    viewersChanged() {
-      for (const connection of connections.values()) sendViewer(connection)
-      events.emit('pages', presentPages())
-    },
     reads: () => reads.size(),
     async handle(request: IncomingMessage, response: ServerResponse) {
-      const url = URL.parse(request.url ?? '/', 'http://localhost')
-      const json = (status: number, data: unknown) => reply(response, status, data)
-      if (!url) {
-        json(400, { error: 'Bad request URL' })
-        return true
-      }
+      const url = new URL(request.url ?? '/', 'http://localhost')
       if (!url.pathname.startsWith('/api/')) return false
+      const json = (status: number, data: unknown) => reply(response, status, data)
       try {
         if (
           !(await admit(request, new URL(system.current().process.url).port || '80', access.rules))
@@ -645,19 +621,6 @@ export async function createApi(
           throw new HttpError(403, 'Forbidden')
         if (request.method === 'GET' && url.pathname === '/api/events') {
           await stream(request, response)
-          return true
-        }
-        const presence = presencePath.exec(url.pathname)
-        if (presence && request.method === 'POST') {
-          const connection = connections.get(presence[1])
-          if (!connection) throw new HttpError(410, 'Event stream ended')
-          const { visible } = await body(request, 1024)
-          if (typeof visible !== 'boolean') throw new HttpError(400, 'Invalid presence')
-          if (connection.presence?.visible !== visible) {
-            connection.presence = { visible }
-            events.emit('pages', presentPages())
-          }
-          json(200, { ok: true })
           return true
         }
         const subscription = subscriptionPath.exec(url.pathname)
@@ -680,10 +643,12 @@ export async function createApi(
           const closing = new Set(closes as number[])
           const specs = opens
             .map((item: unknown) => {
-              if (!isObject(item)) throw new HttpError(400, 'Invalid subscription')
-              if (!Number.isSafeInteger(item.sub))
+              if (typeof item !== 'object' || item === null || Array.isArray(item))
+                throw new HttpError(400, 'Invalid subscription')
+              const spec = item as Record<string, unknown>
+              if (!Number.isSafeInteger(spec.sub))
                 throw new HttpError(400, 'Invalid subscription id')
-              return item as Record<string, unknown> & { sub: number }
+              return spec as Record<string, unknown> & { sub: number }
             })
             .filter(({ sub }) => !closing.has(sub))
           const run = connection.queue.then(async () => {
@@ -741,8 +706,10 @@ export async function createApi(
             url.searchParams.has('after') ? Number(url.searchParams.get('after')) : 0,
           )
           if (
-            !isPositiveSafeInteger(id) ||
-            !isPositiveSafeInteger(before) ||
+            !Number.isSafeInteger(id) ||
+            id < 1 ||
+            !Number.isSafeInteger(before) ||
+            before < 1 ||
             !Number.isSafeInteger(revealLowerBoundEntryId) ||
             revealLowerBoundEntryId < 0
           )
@@ -835,9 +802,16 @@ export async function createApi(
           return true
         }
         if (url.pathname === '/api/restart') {
-          const error = await extensions.restart(async (generation) => {
-            json(202, { ok: true, generation })
-          })
+          if (data.force !== undefined && typeof data.force !== 'boolean')
+            throw new HttpError(400, 'Expected boolean force')
+          const error =
+            (await extensions.restartRefusal()) ??
+            (await host.restart(
+              async (generation) => {
+                if (!response.writableEnded) json(202, { ok: true, generation })
+              },
+              data.force ? { force: true } : { drain: { reason: 'Restart requested' } },
+            ))
           if (!response.writableEnded) json(500, { ok: false, error })
           return true
         }
@@ -899,7 +873,27 @@ export async function createApi(
                 throw new HttpError(400, 'Invalid whenBusy')
               if (typeof data.text !== 'string') throw new HttpError(400, 'Expected text')
               const length = data.text.length
-              const blocks = promptImages(data.images)
+              const images = data.images === undefined ? [] : data.images
+              if (!Array.isArray(images)) throw new HttpError(400, 'Expected images array')
+              if (images.length > maxImages) throw new HttpError(413, `At most ${maxImages} images`)
+              const blocks = images.map((image: unknown) => {
+                if (!image || typeof image !== 'object') throw new HttpError(400, 'Invalid image')
+                const { data: encoded, mimeType } = image as Record<string, unknown>
+                if (
+                  typeof mimeType !== 'string' ||
+                  !imageMimeTypes.includes(mimeType) ||
+                  typeof encoded !== 'string' ||
+                  !encoded ||
+                  encoded.length % 4 !== 0 ||
+                  !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)
+                )
+                  throw new HttpError(400, 'Expected supported image MIME type and base64 data')
+                if (Buffer.byteLength(encoded, 'base64') > maxImageBytes)
+                  throw new HttpError(413, 'Image exceeds 2 MiB')
+                if (Buffer.from(encoded, 'base64').toString('base64') !== encoded)
+                  throw new HttpError(400, 'Invalid image base64 data')
+                return { type: 'image' as const, data: encoded, mimeType }
+              })
               if (!data.text.trim() && !blocks.length)
                 throw new HttpError(400, 'Expected text or images')
               const expanded = data.text.startsWith('/skill:')
@@ -1013,22 +1007,7 @@ export async function createApi(
                     )
                 }
               }
-              const policy = host.registry
-                .snapshot()
-                .installed()
-                .find((extension) => extension.modelRequestPolicy)?.modelRequestPolicy
-              if (!configure.model || !policy?.wakeOnModelChange)
-                await conversation.configure(configure, context)
-              else
-                await harness.commit(async (tx) => {
-                  const previous = (await tx.doc(AgentDoc, conversation.id)).model
-                  await configureAgent(tx, conversation.id, configure)
-                  if (
-                    previous?.provider !== configure.model?.provider ||
-                    previous?.modelId !== configure.model?.modelId
-                  )
-                    await policy.wakeOnModelChange?.(tx, conversation.id)
-                }, context)
+              await conversation.configure(configure, context)
               json(200, { ok: true })
               break
             }

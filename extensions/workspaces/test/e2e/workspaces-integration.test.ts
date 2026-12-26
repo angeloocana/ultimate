@@ -1,19 +1,6 @@
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
-import {
-  cp,
-  chmod,
-  mkdir,
-  readdir,
-  readFile,
-  writeFile,
-  access,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  unlink,
-} from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { cp, mkdir, readdir, readFile, writeFile, access, realpath, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { obj } from '@earendil-works/pi-schema'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -35,18 +22,18 @@ import type { ActionContext } from '../../../../server/actions.ts'
 import workspaceExtension, { actions, order as workspacesOrder } from '../../server.ts'
 import { Workspaces, workspaces } from '../../workspaces.ts'
 import { git } from '../../../../lib/git.ts'
+import { exec } from '../../../../lib/exec.ts'
 import { setup } from '../../setup.ts'
-import { addCheckout } from '../../tree.ts'
 import type { LanderEntry, WorkspaceIndex } from '../../types.ts'
 import { createLander, landerCheckout, landerPath } from '../../lander.ts'
-import { CheckRan, SubmissionFailed, SubmissionLanded } from '../../api.ts'
-import lineage, { leaveNote, startBranch } from '../../../lineage/server.ts'
+import { CheckCache, CheckRan, SubmissionFailed, SubmissionLanded } from '../../api.ts'
+import lineage, { startBranch } from '../../../lineage/server.ts'
 import {
   actions as conversationActions,
   concludeIn,
   subject,
 } from '../../../conversations/server.ts'
-import { concludedIn, concludedOnceIn } from '../../../conversations/projection.ts'
+import { concludedIn, concludedOnceIn, ownerIn } from '../../../conversations/projection.ts'
 import { ConversationsApi } from '../../../conversations/api.ts'
 import type { ConversationsService } from '../../../conversations/api.ts'
 import { setAutomaticSummaries, Summaries } from '../../../conversations/summary.ts'
@@ -54,7 +41,6 @@ import { setStanding } from '../../../conversations/server.ts'
 import { SubmitAfter, submitAfter } from '../../../conversations/submit.ts'
 import self from '../../../self/server.ts'
 import codingTools from '../../../coding-tools/server.ts'
-import { BackgroundGroups } from '../../../coding-tools/api.ts'
 import { BackgroundEndedEntry } from '../../../coding-tools/refs.ts'
 import messagesExtension from '../../../messages/server.ts'
 import { Messages, MessagesApi } from '../../../messages/api.ts'
@@ -62,13 +48,7 @@ import { Started } from '../../../messages/addresses.ts'
 import promptExtension, { order as promptOrder } from '../../../prompt/server.ts'
 import subagents from '../../../subagents/server.ts'
 import { Standing, Subagents } from '../../../subagents/api.ts'
-import {
-  openers,
-  seedTally,
-  temp,
-  until,
-  createTestExtensionHost,
-} from '../../../../test/helpers.ts'
+import { openers, temp, until, createTestExtensionHost } from '../../../../test/helpers.ts'
 
 /** The part of the conversations service a test stands in for; standing a lander turns its summaries off and marks it standing. */
 const conversations = (service: Partial<ConversationsService>) =>
@@ -118,8 +98,15 @@ async function fixture(
   let opened: Awaited<ReturnType<typeof prepared.open>>
   const resources = new Map<string, unknown>()
   const services = new Map<string, unknown>()
-  const restart = vi.fn<ExtensionHost['restart']>(async () => 'RESTART_CALLED')
-  const notice = vi.fn<ExtensionHost['notice']>()
+  const restarts: number[] = []
+  const notices: string[] = []
+  const restart = vi.fn<ExtensionHost['restart']>(async () => {
+    restarts.push(1)
+    return 'RESTART_CALLED'
+  })
+  const notice = vi.fn<ExtensionHost['notice']>((message) => {
+    notices.push(message)
+  })
   // As the server: openers run each time the harness opens, cleanups each time it closes.
   const lifecycle = openers()
   const closers: (() => Promise<void>)[] = []
@@ -137,14 +124,15 @@ async function fixture(
     (_call, work) => work(),
   )
   let started = false
+  const bootedAt = new Date().toISOString()
   const host = createTestExtensionHost({
     ...prepared,
     harness: () => opened.harness,
     metadata: Metadata,
     emit: events.emit,
     eventLog: events.eventLog,
-    react: (...[name, tokens, handler]: Parameters<typeof events.reactor>) => {
-      const reactor = events.reactor(name, tokens, handler)
+    react: (...args: Parameters<typeof events.reactor>) => {
+      const reactor = events.reactor(...args)
       lifecycle.onOpen(async (thisOpen) => {
         thisOpen.defer(reactor.stop)
         await reactor.start()
@@ -162,12 +150,12 @@ async function fixture(
     need: (api: { name: string }) =>
       new Proxy({}, { get: (_, key) => (lookup(api) as Record<string | symbol, unknown>)?.[key] }),
     projectSettings: async () => ({ isolates: { worktree: { setup: commands } } }),
-    projectSetup: async () => ({ config: false, decision: null as boolean | null }),
     extensions: () => [{ name: 'workspaces', enabled: true }],
     resource<T>(key: string, create: () => T): T {
       if (!resources.has(key)) resources.set(key, create())
       return resources.get(key) as T
     },
+    coreChanged: () => false,
     restart,
     notice,
     onOpen: lifecycle.onOpen,
@@ -175,7 +163,7 @@ async function fixture(
     doc: () => undefined,
     conversations: () => [],
     build: () => ({ id: 'test-build' }),
-    system: () => ({ process: {} }),
+    system: () => ({ process: { startedAt: bootedAt } }),
   })
   // The core's conversations, until a test implements its own: nothing concluded, no titles or summaries.
   services.set(
@@ -184,7 +172,6 @@ async function fixture(
       concluded: async () => new Set<ConversationId>(),
       subject: async () => ({}),
       summaryModel: async () => undefined,
-      requestSummary: async () => {},
     }),
   )
   const service = workspaces(host)
@@ -278,7 +265,9 @@ async function fixture(
     host,
     service,
     restart,
+    restarts,
     notice,
+    notices,
     create,
     call,
     get opened() {
@@ -453,18 +442,6 @@ it.concurrent('creates and removes checkouts where isolates.worktree.path says, 
     `remove ${name}`,
   ])
 })
-it.concurrent('fails preparation when the configured add command leaves no worktree at the path', async () => {
-  const f = await fixture()
-  f.host.projectSettings = async () => ({
-    isolates: { worktree: { path: join(f.directory, 'trees', '{name}'), add: 'true' } },
-  })
-  const id = await f.create()
-  await f.service.ready(id, context)
-  expect((await f.service.get(id, context))!).toMatchObject({
-    state: 'failed',
-    error: expect.stringContaining('isolates.worktree.add left no worktree'),
-  })
-})
 it.concurrent('opens a conversation started in a subfolder of the repository in that subfolder of its checkout', async () => {
   const f = await fixture()
   await mkdir(join(f.projectRoot, 'app'))
@@ -531,12 +508,12 @@ it.concurrent('setup closes stdin so commands waiting for EOF finish', async () 
   expect(await readFile(join(paths.projectRoot, 'eof.txt'), 'utf8')).toBe('eof\n')
 })
 it.concurrent('failed setup keeps its output tail, removes its empty branch, and blocks tools rather than writing in the source', async () => {
-  const f = await fixture([`printf '😀%3982sSETUP_OUTPUT_TAIL' '' >&2; exit 1`])
+  const f = await fixture(['echo SETUP_OUTPUT_TAIL >&2; exit 1'])
   const id = await f.create()
   await f.service.ready(id, context)
   const workspace = (await f.service.get(id, context))!
   expect(workspace.state).toBe('failed')
-  expect(workspace.error).toBe('\n' + ' '.repeat(3982) + 'SETUP_OUTPUT_TAIL')
+  expect(workspace.error).toContain('SETUP_OUTPUT_TAIL')
   expect(await git(f.projectRoot, 'branch', '--list', workspace.branch)).toBe('')
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(true)
@@ -545,33 +522,6 @@ it.concurrent('failed setup keeps its output tail, removes its empty branch, and
   expect(f.writes).toBe(0)
   await expect(access(join(f.projectRoot, 'change.txt'))).rejects.toThrow('ENOENT')
 })
-it.concurrent('keeps whole characters in a configured checkout error tail', async () => {
-  const f = await fixture()
-  const path = join(f.directory, 'failed checkout')
-  const command = "printf '😀%3999s' '' >&2; exit 1"
-  await expect(
-    addCheckout({ isolates: { worktree: { add: command } } }, f.projectRoot, path, 'test', [
-      'HEAD',
-    ]),
-  ).rejects.toMatchObject({ message: 'isolates.worktree.add failed: ' + ' '.repeat(3999) })
-})
-
-it.concurrent('keeps whole characters in a Git checkout error saved on the workspace', async () => {
-  const f = await fixture()
-  const hooks = join(f.directory, 'test-hooks')
-  await mkdir(hooks)
-  const hook = join(hooks, 'post-checkout')
-  await writeFile(hook, "#!/bin/sh\nprintf '😀%3999s' '' >&2\nexit 1\n")
-  await chmod(hook, 0o755)
-  await git(f.projectRoot, 'config', 'core.hooksPath', hooks)
-  const id = await f.create()
-  await f.service.ready(id, context)
-  expect(await f.service.get(id, context)).toMatchObject({
-    state: 'failed',
-    error: ' '.repeat(3999),
-  })
-})
-
 it.concurrent('retries a failed setup on the next tool call, so a fixed environment takes effect without a new conversation', async () => {
   // The setup fails until the environment is fixed, as a unit PATH without pnpm did.
   const f = await fixture(['test -f "$ULTIMATE_SOURCE/fixed" || { echo NOT_FIXED >&2; exit 1; }'])
@@ -603,15 +553,11 @@ it.concurrent('runs shared-only until a fresh repository has its first commit, t
       (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
         .landerConversations,
     )
-  expect(await isolation()).toEqual({ reason: 'Isolation needs a Git repository', empty: true })
+  expect(await isolation()).toEqual({ reason: 'Isolation needs a Git repository' })
   await git(projectRoot, 'init', '-b', 'main')
   await f.reopen()
-  expect(await isolation()).toEqual({ reason: 'Isolation needs a first commit', empty: true })
   await writeFile(join(projectRoot, 'README.md'), 'app\n')
-  expect(await isolation()).toEqual({ reason: 'Isolation needs a first commit', empty: false })
-  await expect(actions.setupGit({}, { host: f.host } as ActionContext)).rejects.toThrow(
-    'This folder has files',
-  )
+  expect(await isolation()).toEqual({ reason: 'Isolation needs a first commit' })
   await expect(f.create()).rejects.toThrow('Isolation needs a first commit')
   expect(await landers()).toEqual([])
   await git(projectRoot, 'config', 'user.email', 'test@example.com')
@@ -619,22 +565,6 @@ it.concurrent('runs shared-only until a fresh repository has its first commit, t
   await commit(projectRoot)
   expect(await Promise.all([isolation(), isolation()])).toEqual([{}, {}])
   expect(await landers()).toEqual([await realpath(projectRoot)])
-  await f.service.ready(await f.create(), context)
-})
-it.concurrent('sets up Git in an empty folder with a first commit and its lander', async () => {
-  const directory = await temp('ultimate-workspaces-empty-')
-  const projectRoot = join(directory, 'project')
-  await mkdir(projectRoot)
-  const f = await fixture([], { directory, projectRoot, home: join(directory, 'state') })
-  await actions.setupGit({}, { host: f.host } as ActionContext)
-  expect(await git(projectRoot, 'log', '--format=%s')).toBe('Initial commit')
-  expect(await actions.isolation({}, { host: f.host } as ActionContext)).toEqual({})
-  expect(
-    Object.keys(
-      (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
-        .landerConversations,
-    ),
-  ).toEqual([await realpath(projectRoot)])
   await f.service.ready(await f.create(), context)
 })
 it.concurrent('rejects a detached source and preserves existing paths and branches instead of adopting them', async () => {
@@ -778,19 +708,6 @@ it('isolated restart refuses before landing and accepts a clean running clone at
   expect(JSON.stringify(await f.call(id, 'restart'))).toContain('land your workspace into')
   expect(f.restart).toHaveBeenCalledOnce()
 })
-// Git quotes non-ASCII paths ("server/caf\303\251.ts"), and even with core.quotePath=false a tab or a double quote,
-// so a landed core change asked for no restart.
-it.concurrent('a landed core path with a non-ASCII character, tab or quote needs a restart', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await mkdir(join(workspace.path, 'server'))
-  await commit(workspace.path, 'server/café\t".ts')
-  const landed = await f.service.land(id, context)
-  expect(landed.paths).toEqual(['server/café\t".ts'])
-  expect(landed.needsRestart).toBe(true)
-})
 it.concurrent('starts a worker isolate, commits in the child and lands it through the parent tool', async () => {
   const f = await fixture()
   const result = await f.call(f.opened.root.id, 'subagent', {
@@ -859,7 +776,12 @@ async function submitted(f: Awaited<ReturnType<typeof fixture>>, id: Conversatio
   const view = await conversation.context(context)
   const reports = view.entries.filter((entry) => entry.kind === 'workspaces.lander-report')
   for (const report of reports) {
-    const { outcome } = report.data as { outcome: WorkspaceIndex['results'][string] }
+    const { id: submission, outcome } = report.data as {
+      id: string
+      outcome: WorkspaceIndex['results'][string]
+    }
+    const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+    expect(outcome).toEqual(index.results[submission])
     expect(outcome.lander).toBeGreaterThan(0)
     expect(outcome.steps.length).toBeGreaterThan(0)
   }
@@ -884,19 +806,13 @@ async function landerLog(f: Awaited<ReturnType<typeof fixture>>) {
 /** Wait until every reactor has handled every event so far. */
 const reacted = (f: Awaited<ReturnType<typeof fixture>>) =>
   until(async () => (await f.host.eventLog.reactors()).every((reactor) => reactor.lag === 0))
-async function rootNotes(f: Awaited<ReturnType<typeof fixture>>) {
-  const root = (await f.opened.harness.conversation(ROOT_CONVERSATION_ID, context))!
-  const view = await root.context(context)
-  return view.entries.filter((entry) => entry.kind === 'lineage.note')
-}
-
-it.concurrent('emits one landed event and notes the root once, across a replayed report and a reopen', async () => {
+it.concurrent('emits one landed event across a replayed report and a reopen', async () => {
   const f = await lander({})
-  f.prepared.registry.install(lineage(f.host))
   const task = createLander(f.host, Workspaces, (_source, operation) => operation(), {
     starter: async () => undefined,
     working: async () => false,
     conclude: async () => {},
+    ownerIn: async (_tx, id) => id,
     release: async () => [],
   })
   const report = task.definition.phases.report
@@ -926,7 +842,6 @@ it.concurrent('emits one landed event and notes the root once, across a replayed
       ],
     }),
   )
-  // The submitter is a branch of the root, so its landing is the root's tally.
   const at = await f.opened.harness.commit(
     async (tx) =>
       (await tx.appendEntry(f.opened.root.id, { kind: 'test.branch-point', data: {} })).id,
@@ -963,9 +878,7 @@ it.concurrent('emits one landed event and notes the root once, across a replayed
   await f.opened.harness.commit(async (tx) => {
     ;(await tx.doc(Metadata, id)).title = 'Renamed later'
   }, context)
-  expect(await submitted(f, id)).toEqual([
-    expect.stringContaining(`landed as ${sha.slice(0, 7)} on main.`),
-  ])
+  expect(await submitted(f, id)).toHaveLength(1)
   const featureOf = {
     title: 'Write the feature',
     summary: 'Adds the landed file.',
@@ -1007,37 +920,8 @@ it.concurrent('emits one landed event and notes the root once, across a replayed
       paths: ['landed.txt'],
     },
   ])
-  // Lineage's reactor notes the root; it is no tally, so a delivery task writes the note.
-  await reacted(f)
-  await until(async () => (await rootNotes(f)).length > 0)
-  // A rerun of that delivery reuses the same write request.
-  await leaveNote(f.host, 'root', 'duplicate delivery', {
-    source: 'lander',
-    from: id,
-    requestId: `lander-root:${submission}`,
-  })
-  const notes = await rootNotes(f)
-  expect(notes).toHaveLength(1)
-  expect(notes[0].data).toMatchObject({
-    source: 'lander',
-    from: id,
-    at: submittedAt,
-    divergence: 'Added a landing file instead of changing the UI.',
-    sha,
-    target: 'main',
-    title: 'Write the feature',
-    summary: 'Adds the landed file.',
-    feature: 'Landing',
-    commits: [{ sha: sha.slice(0, 7), subject: 'landed.txt' }],
-    paths: ['landed.txt'],
-  })
-  expect((notes[0].data as { text: string }).text).toContain(
-    `Landed ${sha.slice(0, 7)} on main from #${id}/${submittedAt} Write the feature (Landing):\nDiverged: Added a landing file instead of changing the UI.`,
-  )
   await f.reopen()
   await reacted(f)
-  await (await f.opened.harness.conversation(ROOT_CONVERSATION_ID, context))!.waitForIdle(context)
-  expect(await rootNotes(f)).toHaveLength(1)
   expect(await f.host.eventLog.recent({ events: [SubmissionLanded] })).toHaveLength(1)
 })
 
@@ -1086,6 +970,93 @@ it.concurrent('records neither the submission nor the landing report in the mess
   expect(report!.entry).toBeDefined()
 })
 
+// Landing 98e5f4a bumped Pi in the lockfile; with the update extension off nothing installed it, and the restart
+// booted the old packages.
+it.concurrent('installs a landed lockfile into the host clone before its landing card reports', async () => {
+  const f = await lander({})
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const path = (await f.service.get(id, context))!.path
+  await mkdir(join(path, 'dep'))
+  await writeFile(join(path, 'dep/package.json'), '{"name":"dep","version":"1.0.0"}')
+  await writeFile(
+    join(path, 'package.json'),
+    '{"name":"x","private":true,"dependencies":{"dep":"file:./dep"}}',
+  )
+  await writeFile(join(path, '.gitignore'), 'node_modules\n')
+  await exec('pnpm', ['install', '--lockfile-only', '--offline'], { cwd: path })
+  await git(path, 'add', '.')
+  await git(path, 'commit', '-m', 'add dep')
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect(report).toContain('Restarts the host on the landed core.')
+  expect(await readFile(join(f.projectRoot, 'node_modules/.pnpm/lock.yaml'), 'utf8')).toBe(
+    await readFile(join(f.projectRoot, 'pnpm-lock.yaml'), 'utf8'),
+  )
+  expect((await landerLog(f)).log.map((row) => row.step)).toContain(
+    'installing packages into the host clone',
+  )
+  const outcome = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+    .results[submission]
+  expect(outcome).toMatchObject({ needsRestart: true, restartsItself: true })
+  await until(() => f.restarts.length > 0)
+  expect(f.restarts).toHaveLength(1)
+})
+
+it.concurrent('sets restartsItself to false and skips auto-restart when host clone pnpm install fails', async () => {
+  const f = await lander({})
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const path = (await f.service.get(id, context))!.path
+  await writeFile(
+    join(path, 'package.json'),
+    '{"name":"x","private":true,"dependencies":{"dep":"1.0.0"}}\n',
+  )
+  await writeFile(join(path, 'pnpm-lock.yaml'), 'lockfileVersion: 9\ninvalid: [\n')
+  await git(path, 'add', '.')
+  await git(path, 'commit', '-m', 'broken lockfile')
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect(report).toContain('Needs restart.')
+  expect(report).not.toContain('Restarts the host on the landed core.')
+  expect(report).toContain('pnpm install failed in the host clone')
+  const outcome = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
+    .results[submission]
+  expect(outcome.needsRestart).toBe(true)
+  expect(outcome.restartsItself).toBeUndefined()
+  await reacted(f)
+  expect(f.restarts).toHaveLength(0)
+})
+
+it.concurrent('falls back to running a check when CheckCache unloads or throws synchronously during preflight', async () => {
+  const f = await lander({ checks: ['echo RAN_AFTER_UNLOAD'] })
+  const unloaded = new Error(
+    'workspaces wants workspaces.check-cache, which no enabled extension provides',
+  )
+  f.host.implement(CheckCache, {
+    get lookup(): never {
+      throw unloaded
+    },
+    get record(): never {
+      throw unloaded
+    },
+  })
+  const id = await f.create()
+  await f.service.ready(id, context)
+  await commit((await f.service.get(id, context))!.path)
+  await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect(f.notices).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining('Check cache lookup failed'),
+      expect.stringContaining('Check cache record failed'),
+    ]),
+  )
+})
+
 const concludedIds = async (f: Awaited<ReturnType<typeof fixture>>) =>
   ((await f.opened.harness.snapshot(UiState, ROOT_CONVERSATION_ID, context))?.[
     'ext.conversations.concluded'
@@ -1101,8 +1072,7 @@ async function concluding() {
       concludeIn: (tx, ids, by) => concludeIn(f.host, tx, ids, by),
       concludedIn,
       concludedOnceIn,
-      summaryModel: async () => undefined,
-      requestSummary: async () => {},
+      ownerIn,
     }),
   )
   f.prepared.registry.install(lineage(f.host))
@@ -1273,34 +1243,6 @@ async function landedWhileBusy() {
 }
 const rootInputs = async (f: Awaited<ReturnType<typeof fixture>>, kind: string) =>
   (await f.opened.root.context(context)).entries.filter((entry) => entry.kind === kind)
-it.concurrent("keeps a landed branch open while it waits on a notify for a sibling's verification", async () => {
-  // Review of 0db0157: a notify must not hold back a branch's report, but a landing must not conclude the branch
-  // before the notify it waits on fires.
-  const { f, id } = await concluding()
-  await f.opened.harness.commit(async (tx) => {
-    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ROOT_CONVERSATION_ID
-  }, context)
-  const sibling = await f.opened.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  const branch = (await f.opened.harness.conversation(id, context))!
-  await (
-    await branch.submit(
-      {
-        type: 'input',
-        content: `CALL ${JSON.stringify({ tool: 'notify', args: { id: sibling.id } })}`,
-      },
-      context,
-    )
-  ).wait(context)
-  await routed(f, id)
-  await f.service.submit(id, 'None', context)
-  await submitted(f, id)
-  await f.opened.root.waitForIdle(context)
-  expect(await concludedIds(f)).not.toContain(id)
-  expect((await f.service.get(id, context))?.landedOpen).toBeDefined()
-})
 it.concurrent('concludes a branch that landed while busy once its next run ends with nothing under way', async () => {
   const { f, id, open, branchRuns } = await landedWhileBusy()
   await f.opened.harness.commit(async (tx) => {
@@ -1312,6 +1254,46 @@ it.concurrent('concludes a branch that landed while busy once its next run ends 
   expect((await f.service.get(id, context))?.landedOpen).toBeUndefined()
   await until(async () => (await f.service.get(id, context))?.state === 'removed')
   expect(await rootInputs(f, 'workspaces.still-open')).toHaveLength(0)
+})
+it.concurrent("keeps a landed branch open while an idle worker's reply is owed", async () => {
+  const { f, id } = await concluding()
+  await f.call(id, 'subagent', { action: 'start', agent: 'worker', task: 'finish' })
+  const worker = Object.values((await f.opened.harness.snapshot(Subagents, id, context))!.agents)[0]
+    .conversationId
+  await routed(f, worker)
+  await routed(f, id)
+  const open = await f.opened.harness.commit(async (tx) => {
+    // A reply-expected message persisted before messages between agents became one-way.
+    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
+    const message = log.next++
+    log.messages.push({
+      id: message,
+      from: worker,
+      to: id,
+      text: 'Review this?',
+      at: 1,
+      reply: true,
+      state: 'delivered',
+    })
+    return message
+  }, context)
+  const { id: submission } = await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect((await f.service.get(id, context))?.landedOpen).toMatchObject({ submission })
+  const branchRuns = async () => {
+    const branch = (await f.opened.harness.conversation(id, context))!
+    await (await branch.submit({ type: 'input', content: 'Report back.' }, context)).wait(context)
+    await routed(f, id)
+  }
+  await branchRuns()
+  expect(await concludedIds(f)).not.toContain(id)
+  await f.opened.harness.commit(async (tx) => {
+    const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
+    log.messages.find((m) => m.id === open)!.state = 'answered'
+  }, context)
+  await branchRuns()
+  expect(await concludedIds(f)).toContain(id)
 })
 it.concurrent('leaves a branch open when a newer submission was queued before the busy landing reported', async () => {
   const { f, id } = await concluding()
@@ -1356,47 +1338,6 @@ it.concurrent('leaves a branch open when a newer submission was queued before th
   await writeFile(join(f.directory, 'go'), '')
   await submitted(f, id)
 })
-it.concurrent("keeps a landed branch and its worker open while the worker's background command runs", async () => {
-  // Reported from the fleet twice: a branch landed while its worker waited on a background build, and the landing
-  // concluded both, which stopped the build and orphaned the worker's uncommitted changes.
-  const { f, id } = await concluding()
-  await f.call(id, 'subagent', {
-    action: 'start',
-    agent: 'worker',
-    task: 'build',
-    isolate: 'worktree',
-  })
-  const worker = Object.values((await f.opened.harness.snapshot(Subagents, id, context))!.agents)[0]
-    .conversationId
-  const workerCheckout = (await f.service.get(worker, context))!.path
-  await writeFile(join(workerCheckout, 'in-progress.txt'), 'uncommitted')
-  await f.opened.harness.commit(async (tx) => {
-    ;(await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[worker] = ['android-build']
-  }, context)
-  await f.service.submit(id, 'None', context)
-  await submitted(f, id)
-  await f.opened.root.waitForIdle(context)
-  expect(await concludedIds(f)).not.toContain(id)
-  expect((await f.service.get(id, context))?.landedOpen).toBeDefined()
-  expect(
-    (await f.opened.harness.snapshot(BackgroundGroups, ROOT_CONVERSATION_ID, context))?.started[
-      worker
-    ],
-  ).toEqual(['android-build'])
-  expect(await readFile(join(workerCheckout, 'in-progress.txt'), 'utf8')).toBe('uncommitted')
-  const branchRuns = async () => {
-    const branch = (await f.opened.harness.conversation(id, context))!
-    await (await branch.submit({ type: 'input', content: 'Report back.' }, context)).wait(context)
-    await routed(f, id)
-  }
-  await branchRuns()
-  expect(await concludedIds(f)).not.toContain(id)
-  await f.opened.harness.commit(async (tx) => {
-    delete (await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[worker]
-  }, context)
-  await branchRuns()
-  expect(await concludedIds(f)).toContain(id)
-})
 it.concurrent('wakes the starter once when a landed branch ends a run still busy', async () => {
   const { f, id, branchRuns } = await landedWhileBusy()
   await branchRuns()
@@ -1437,11 +1378,11 @@ it.concurrent('wakes only the submitter on a failed landing and leaves it open',
   f.host.projectSettings = async () => ({ lander: { checks: ['exit 1'] } })
   const { id: submission } = await f.service.submit(id, 'None', context)
   const [report] = await submitted(f, id)
-  expect(report).toContain('was not landed: check failed twice: exit 1')
+  expect(report).toContain('was not landed: check failed: exit 1')
   expect(await f.host.eventLog.recent({ events: [SubmissionFailed] })).toMatchObject([
     {
       fails: 'workspaces.landed',
-      data: { submission, conversationId: id, reason: 'check failed twice: exit 1' },
+      data: { submission, conversationId: id, reason: 'check failed: exit 1' },
     },
   ])
   expect(await concludedIds(f)).not.toContain(id)
@@ -1506,18 +1447,6 @@ it.concurrent('does not record a failed landing in the message log', async () =>
   await f.service.submit(id, 'None', context)
   await submitted(f, id)
   expect(await messageLog(f)).toEqual([])
-})
-it.concurrent('says a landing is not pushed because the project setup is undecided', async () => {
-  const f = await lander({ checks: [] })
-  f.host.projectSetup = async () => ({ config: true, decision: null })
-  const id = await f.create()
-  await f.service.ready(id, context)
-  await commit((await f.service.get(id, context))!.path)
-  await f.service.submit(id, 'None', context)
-  const [report] = await submitted(f, id)
-  expect(report).toContain("Not pushed: this project's .ultimate/ setup is undecided")
-  const { results } = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
-  expect(Object.values(results)).toMatchObject([{ setupUndecided: true }])
 })
 it.concurrent('lands two submissions in order onto a moved target and reports both', async () => {
   const f = await lander({ checks: ['test -f base.txt'] })
@@ -1600,8 +1529,6 @@ it.concurrent('lands two submissions in order onto a moved target and reports bo
   })
   const index = (await f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
   expect(index.results[submissionTwo]).toMatchObject({ outcome: 'landed' })
-  // Lineage is disabled in this fixture: landings leave no root note.
-  expect(await rootNotes(f)).toHaveLength(0)
 })
 it.concurrent('runs a check group concurrently and records each summary', async () => {
   const f = await fixture()
@@ -1643,9 +1570,12 @@ it.concurrent('runs a check group concurrently and records each summary', async 
   )
   expect(checks).toHaveLength(3)
 })
-it.concurrent('reruns only the failing command of a group, reports its output twice failed, and lands a flaky one', async () => {
-  const f = await lander({
-    checks: [['echo PASSING_SUMMARY', 'echo CHECK_OUTPUT_TAIL; test ! -f fail.txt']],
+it.concurrent('fails once on a failing check in a group without rerunning and emits one event per check', async () => {
+  const f = await lander({})
+  const runsFile = join(f.directory, 'runs')
+  const failing = `echo run >> '${runsFile}'; echo CHECK_OUTPUT_TAIL; test ! -f fail.txt`
+  f.host.projectSettings = async () => ({
+    lander: { checks: [['echo PASSING_SUMMARY', failing]] },
   })
   const id = await f.create()
   await f.service.ready(id, context)
@@ -1654,58 +1584,32 @@ it.concurrent('reruns only the failing command of a group, reports its output tw
   await commit(workspace.path, 'fail.txt')
   await f.service.submit(id, 'None', context)
   const [report] = await submitted(f, id)
-  expect(report).toContain('check failed twice')
+  expect(report).toContain(`check failed: ${failing}`)
   expect(report).toContain('CHECK_OUTPUT_TAIL')
+  expect(await readFile(runsFile, 'utf8')).toBe('run\n')
   expect(await git(f.projectRoot, 'rev-parse', 'HEAD')).toBe(head)
   const failed = (await landerLog(f)).log
-  expect(
-    failed.filter((line) => line.step?.startsWith('rerunning:')).map((line) => line.step),
-  ).toEqual(['rerunning: echo CHECK_OUTPUT_TAIL; test ! -f fail.txt'])
   expect(failed.filter((line) => line.check).map((line) => line.check)).toEqual(
     expect.arrayContaining([
       { command: 'echo PASSING_SUMMARY', result: 'passed', summary: 'PASSING_SUMMARY' },
-      { command: 'echo CHECK_OUTPUT_TAIL; test ! -f fail.txt', result: 'failed' },
+      { command: failing, result: 'failed' },
     ]),
   )
+  expect(failed.findLast((line) => line.check?.result === 'failed')).toMatchObject({
+    output: expect.stringContaining('CHECK_OUTPUT_TAIL'),
+  })
   expect(failed.at(-1)).toMatchObject({
     outcome: 'failed',
-    reason: 'check failed twice: echo CHECK_OUTPUT_TAIL; test ! -f fail.txt',
+    reason: `check failed: ${failing}`,
     output: expect.stringContaining('CHECK_OUTPUT_TAIL'),
   })
   expect(failed.at(-1)!.sha).toBeUndefined()
-  // A failed landing leaves no note in the root.
-  expect(await rootNotes(f)).toHaveLength(0)
-  const marker = join(f.directory, 'flaky')
-  f.host.projectSettings = async () => ({
-    lander: {
-      checks: [
-        [
-          'true',
-          `if [ -f '${marker}' ]; then echo ok; exit 0; fi; touch '${marker}'; echo FIRST_RUN_FAILED; exit 1`,
-        ],
-      ],
-    },
-  })
   await git(workspace.path, 'rm', '-q', 'fail.txt')
   await git(workspace.path, 'commit', '-qm', 'fix')
   await f.service.submit(id, 'None', context)
   const reports = await submitted(f, id)
   expect(reports.at(-1)).toContain('landed as')
-  expect(reports.at(-1)).toMatch(/Flaky: if \[.* · exit 1\\n/)
-  const flaky = (await landerLog(f)).log
-  expect(flaky.findLast((line) => line.check)!.check).toMatchObject({
-    result: 'flaky',
-    summary: 'ok',
-  })
-  // The run that failed keeps its output in the log, so the flake can be diagnosed later.
-  expect(flaky.findLast((line) => line.check?.result === 'failed')).toMatchObject({
-    output: expect.stringContaining('FIRST_RUN_FAILED'),
-  })
-  expect(flaky.at(-1)).toMatchObject({
-    outcome: 'landed',
-    flaky: [expect.stringMatching(/^if \[.* · exit 1$/)],
-  })
-  // Every run is one event, reruns included: the failing submission's, then the flaky one's.
+  expect(await readFile(runsFile, 'utf8')).toBe('run\nrun\n')
   const checks = await f.host.eventLog.recent({ events: [CheckRan], limit: 20 })
   const runs = (submission: string) =>
     checks
@@ -1714,12 +1618,8 @@ it.concurrent('reruns only the failing command of a group, reports its output tw
       .toSorted()
   const submissions = [...new Set(checks.map((event) => event.data.submission))]
   expect(submissions).toHaveLength(2)
-  expect(runs(submissions[1])).toEqual([
-    'echo CHECK_OUTPUT_TAIL; failed',
-    'echo CHECK_OUTPUT_TAIL; failed',
-    'echo PASSING_SUMMARY passed',
-  ])
-  expect(runs(submissions[0])).toEqual(['if [ failed', 'if [ flaky', 'true passed'])
+  expect(runs(submissions[1])).toEqual(['echo PASSING_SUMMARY passed', 'echo run failed'])
+  expect(runs(submissions[0])).toEqual(['echo PASSING_SUMMARY passed', 'echo run passed'])
   for (const event of checks) expect(event.data.ms).toEqual(expect.any(Number))
 })
 it.concurrent('fast-forwards the worktree that has the target checked out, past unrelated dirty files but not over overlapping ones', async () => {
@@ -1747,16 +1647,13 @@ it.concurrent('fast-forwards the worktree that has the target checked out, past 
   expect(reports.at(-1)).toContain('overlap.txt')
   expect(await git(elsewhere, 'rev-parse', 'HEAD')).toBe(tip)
 })
-it.concurrent('counts checkouts by state, commits, uncommitted changes and unreadable ones, names the git error, and measures their disk once a minute', async () => {
+it.concurrent('counts checkouts by state, commits and uncommitted changes, and measures their disk once a minute', async () => {
   const f = await fixture()
   const landed = await f.create()
   const ahead = await f.create()
   const dirty = await f.create()
   const removed = await f.create()
-  const broken = await f.create()
-  for (const id of [landed, ahead, dirty, removed, broken]) await f.service.ready(id, context)
-  const brokenPath = (await f.service.get(broken, context))!.path
-  await writeFile(join(brokenPath, '.git'), 'not a gitfile')
+  for (const id of [landed, ahead, dirty, removed]) await f.service.ready(id, context)
   await commit((await f.service.get(landed, context))!.path)
   await f.service.land(landed, context)
   await commit((await f.service.get(ahead, context))!.path, 'ahead.txt')
@@ -1764,8 +1661,8 @@ it.concurrent('counts checkouts by state, commits, uncommitted changes and unrea
   await f.service.discard(removed, context)
   const stats = await actions.stats({}, { host: f.host } as ActionContext)
   expect(stats).toEqual({
-    total: 5,
-    ready: 4,
+    total: 4,
+    ready: 3,
     preparing: 0,
     failed: 0,
     removed: 1,
@@ -1773,18 +1670,7 @@ it.concurrent('counts checkouts by state, commits, uncommitted changes and unrea
     ahead: 1,
     fresh: 1,
     dirty: 1,
-    unreadable: 1,
   })
-  const info = await actions.info({ id: broken }, { host: f.host } as ActionContext)
-  expect(info).toMatchObject({
-    state: 'ready',
-    tip: null,
-    currentBranch: null,
-    gitError: expect.stringMatching(/gitfile[^]*symbolic-ref/),
-  })
-  expect(await actions.info({ id: ahead }, { host: f.host } as ActionContext)).not.toHaveProperty(
-    'gitError',
-  )
   const disk = await actions.disk({}, { host: f.host } as ActionContext)
   expect(disk.bytes).toBeGreaterThan(0)
   expect(await actions.disk({}, { host: f.host } as ActionContext)).toBe(disk)
@@ -1944,36 +1830,24 @@ it.concurrent('reports a local landing whose push retry conflicts as landed loca
   ).toBe(true)
   expect((await f.service.get(id, context))!.landed).toBe(landed)
 })
-it.concurrent('resumes checks after a restart without rerunning passed ones and keeps flaky notes', async () => {
+it.concurrent('resumes checks after a restart without rerunning passed ones', async () => {
   const f = await fixture()
   const log = join(f.directory, 'runs')
-  const marker = join(f.directory, 'failed-once')
-  const gate = join(f.directory, 'rerun-gate')
+  const gate = join(f.directory, 'gate')
   f.host.projectSettings = async () => ({
     lander: {
       checks: [
         `echo first >> '${log}'`,
-        `echo second >> '${log}'; if [ ! -f '${marker}' ]; then touch '${marker}'; exit 1; fi; while [ ! -f '${gate}' ]; do sleep 0.05; done`,
+        `echo second >> '${log}'; while [ ! -f '${gate}' ]; do sleep 0.05; done`,
       ],
     },
   })
-  // c1685d08: the host closes right after the first run's failure is logged, before any later write of the lander.
-  const emit = f.host.emit.bind(f.host)
-  let closedAfterFailure: Promise<void> | undefined
-  f.host.emit = async (tx, event, data) => {
-    const emitted = await emit(tx, event, data)
-    if (event.name === CheckRan.name && (data as { result: string }).result === 'failed')
-      closedAfterFailure ??= f.reopen()
-    return emitted
-  }
   const id = await f.create()
   await f.service.ready(id, context)
   await commit((await f.service.get(id, context))!.path)
   await f.service.submit(id, 'None', context)
   const runs = () => readFile(log, 'utf8').catch(() => '')
-  await until(async () => closedAfterFailure !== undefined)
-  await closedAfterFailure
-  await until(async () => (await runs()) === 'first\nsecond\nsecond\n')
+  await until(async () => (await runs()) === 'first\nsecond\n')
   const merged = await git(
     join(f.home, 'lander', (await readdir(join(f.home, 'lander')))[0]),
     'rev-parse',
@@ -1982,9 +1856,8 @@ it.concurrent('resumes checks after a restart without rerunning passed ones and 
   await f.reopen()
   await writeFile(gate, '')
   const [report] = await submitted(f, id)
-  expect(await runs()).toBe('first\nsecond\nsecond\nsecond\n')
+  expect(await runs()).toBe('first\nsecond\nsecond\n')
   expect(report).toContain('landed as')
-  expect(report).toMatch(/Flaky: echo second.* · exit 1\\n/)
   expect(await git(f.projectRoot, 'rev-parse', 'main')).toBe(merged)
 })
 it.concurrent('starts a lander for queued submissions left by a lander task that ended', async () => {
@@ -2018,17 +1891,21 @@ it.concurrent('starts a lander for queued submissions left by a lander task that
   expect((await index())!.landers).toEqual({})
 })
 
-it.concurrent('starts an isolated branch of a tally whose first request sees its ready checkout', async () => {
+it.concurrent('starts an isolated branch whose first request sees its ready checkout', async () => {
   const f = await fixture()
   // Its prompt task delivers the first input.
   f.prepared.registry.install(lineage(f.host))
-  await seedTally(f.opened.harness)
-  const { id } = await startBranch(
-    f.host,
-    { from: ROOT_CONVERSATION_ID, prompt: 'ASK where am I?', isolated: true },
+  const at = await f.opened.harness.commit(
+    async (tx) =>
+      (await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: 'pi.reset', head: 'self' })).id,
     context,
   )
-  // The root is a tally that never runs, so it gets no checkout; its branch does.
+  const { id } = await startBranch(
+    f.host,
+    { from: ROOT_CONVERSATION_ID, at, prompt: 'ASK where am I?', isolated: true },
+    context,
+  )
+  // The source gets no checkout; its branch does.
   const conversation = (await f.opened.harness.conversation(id, context))!
   await until(async () => f.asked.length > 0)
   await conversation.waitForIdle(context)
@@ -2115,7 +1992,7 @@ it.concurrent('reports a merge that fails without conflicts by its error, not as
   expect(await git(f.projectRoot, 'rev-parse', 'HEAD')).toBe(head)
 })
 
-it.concurrent('resumes a group after a restart without a third run of its twice-failed member', async () => {
+it.concurrent('resumes a group after a restart without rerunning an already-failed member', async () => {
   const f = await fixture()
   const runs = join(f.directory, 'runs')
   const held = heldCheck(f)
@@ -2127,17 +2004,18 @@ it.concurrent('resumes a group after a restart without a third run of its twice-
   const head = await git(f.projectRoot, 'rev-parse', 'HEAD')
   const { id: submission } = await f.service.submit(id, 'None', context)
   const index = () => f.opened.harness.snapshot(Workspaces, ROOT_CONVERSATION_ID, context)
-  // The failing member's rerun outcome is stored while its sibling still runs.
+  const task = Object.values((await index())!.landers)[0]
+  // The failing member's outcome is stored while its sibling still runs.
   await until(async () => {
-    const outcome = (await index())!.queue[0]?.checks?.['1:0.0']
-    return outcome?.first === 'failed' && outcome.rerun !== undefined
+    const record = await f.opened.harness.commit((tx) => tx.task(task), context)
+    return record?.memos?.[`check-result:${submission}:1:0.0`] !== undefined
   })
   await held.started()
   await f.reopen()
   await held.release()
   const [report] = await submitted(f, id)
-  expect(await readFile(runs, 'utf8')).toBe('failing\nfailing\n')
-  expect(report).toContain(`was not landed: check failed twice: ${failing}`)
+  expect(await readFile(runs, 'utf8')).toBe('failing\n')
+  expect(report).toContain(`was not landed: check failed: ${failing}`)
   expect(report).toContain('FAILING_OUTPUT')
   expect((await index())!.results[submission]).toMatchObject({
     outcome: 'failed',
@@ -2756,25 +2634,22 @@ it.concurrent('recovery does not mark an unregistered folder ready or run tools 
   expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
 })
 
-it.concurrent.each(['.vite', 'café'])(
-  'a tool call recreates a released checkout over a leftover folder of ignored files in %s/',
-  async (cache) => {
-    const f = await fixture()
-    const id = await f.create()
-    await f.service.ready(id, context)
-    const workspace = (await f.service.get(id, context))!
-    await f.service.release([id], context)
-    // A dev server still running in the released folder writes its cache back.
-    await writeFile(join(f.projectRoot, '.git/info/exclude'), `${cache}/\n`)
-    await mkdir(join(workspace.path, cache, 'deps'), { recursive: true })
-    await writeFile(join(workspace.path, cache, 'deps/chunk.js'), '')
-    const result = await f.call(id, 'bash', { command: 'pwd' })
-    expect(JSON.stringify(result)).toContain(workspace.path)
-    expect(JSON.stringify(result)).not.toContain('Workspace is removed')
-    expect((await f.service.get(id, context))!.state).toBe('ready')
-    await expect(access(join(workspace.path, cache))).rejects.toThrow('ENOENT')
-  },
-)
+it.concurrent('a tool call recreates a released checkout over a leftover folder of ignored files', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await f.service.release([id], context)
+  // A dev server still running in the released folder writes its cache back.
+  await writeFile(join(f.projectRoot, '.git/info/exclude'), '.vite/\n')
+  await mkdir(join(workspace.path, '.vite/deps'), { recursive: true })
+  await writeFile(join(workspace.path, '.vite/deps/chunk.js'), '')
+  const result = await f.call(id, 'bash', { command: 'pwd' })
+  expect(JSON.stringify(result)).toContain(workspace.path)
+  expect(JSON.stringify(result)).not.toContain('Workspace is removed')
+  expect((await f.service.get(id, context))!.state).toBe('ready')
+  await expect(access(join(workspace.path, '.vite'))).rejects.toThrow('ENOENT')
+})
 it.concurrent('a tool call mid-run recreates a checkout released after the run began', async () => {
   const f = await fixture()
   const id = await f.create()
@@ -2842,7 +2717,9 @@ it.concurrent('release never removes a registered checkout whose .git file is br
       id,
       uncommitted: 0,
       unlanded: 0,
-      reason: expect.stringContaining('not a registered checkout'),
+      reason: expect.stringMatching(
+        /not a git repository|gitfile does not point to a valid repository/,
+      ),
     },
   ])
   expect((await f.service.get(id, context))!).toMatchObject({
@@ -2850,72 +2727,6 @@ it.concurrent('release never removes a registered checkout whose .git file is br
     path: workspace.path,
   })
   expect(await readFile(join(workspace.path, 'precious.txt'), 'utf8')).toBe('keep me')
-})
-it.concurrent('a failed release keeps a checkout whose registration it cannot read', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await commit(workspace.path)
-  await f.service.land(id, context)
-  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
-  f.host.projectSettings = async () => ({
-    isolates: {
-      worktree: {
-        remove: `mv {path}/.git {path}/.git-aside; printf '[broken' >> ${join(f.projectRoot, '.git/config')}; exit 1`,
-      },
-    },
-  })
-  const kept = await f.service.release([id], context)
-  expect(kept).toEqual([{ id, uncommitted: 0, unlanded: 0, reason: expect.any(String) }])
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  const blocked = await f.call(id, 'write_commit')
-  expect(JSON.stringify(blocked)).toContain('Workspace checkout registration is unknown:')
-  expect(f.writes).toBe(0)
-  await writeFile(join(f.projectRoot, '.git/config'), config)
-  await rename(join(workspace.path, '.git-aside'), join(workspace.path, '.git'))
-  const result = await f.call(id, 'write_commit')
-  expect(result?.role === 'toolResult' && result.isError).toBe(false)
-  expect(f.writes).toBe(1)
-})
-it.concurrent('a source outage never marks a repository at a released path ready', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await f.service.release([id], context)
-  await mkdir(workspace.path)
-  await git(workspace.path, 'init', '-b', 'main')
-  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
-  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
-  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
-  await f.service.ready(id, context)
-  expect((await f.service.get(id, context))!.state).toBe('removed')
-  await writeFile(join(f.projectRoot, '.git/config'), config)
-  await f.service.release([id], context)
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-})
-it.concurrent('the tool gate refuses a repository that replaced a still-listed checkout', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await rm(workspace.path, { recursive: true, force: true })
-  await mkdir(workspace.path)
-  await git(workspace.path, 'init', '-b', 'main')
-  expect(await git(f.projectRoot, 'worktree', 'list', '--porcelain')).toContain(
-    `worktree ${workspace.path}`,
-  )
-  const result = await f.call(id, 'write_commit')
-  expect(JSON.stringify(result)).toContain('Workspace checkout is missing or unregistered:')
-  await rm(join(workspace.path, '.git'), { recursive: true })
-  await writeFile(
-    join(workspace.path, '.git'),
-    `gitdir: ${join(f.projectRoot, '.git/objects/info')}\n`,
-  )
-  const pointer = await f.call(id, 'write_commit')
-  expect(JSON.stringify(pointer)).toContain('Workspace checkout is missing or unregistered:')
-  expect(f.writes).toBe(0)
 })
 it.concurrent('release leaves a folder that a failed preparation found at the path', async () => {
   const f = await fixture()
@@ -2969,7 +2780,7 @@ it.concurrent('the tool gate names a git failure instead of a missing checkout',
   const result = await f.call(id, 'write_commit')
   expect(result?.role === 'toolResult' && result.isError).toBe(true)
   const text = JSON.stringify(result)
-  expect(text).toContain('Workspace checkout registration is unknown:')
+  expect(text).toContain('Workspace check failed: git worktree list:')
   expect(text).toContain("bad boolean config value 'core.sparseCheckoutCone'")
   expect(text).not.toContain('missing or unregistered')
   expect(f.writes).toBe(0)
@@ -3004,120 +2815,31 @@ it.concurrent('a conversation whose checkout is gone can still message', async (
   expect(f.writes).toBe(0)
 })
 
-it.concurrent('release refuses a clean repository that replaced a still-listed checkout', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await rm(workspace.path, { recursive: true, force: true })
-  await mkdir(workspace.path)
-  await git(workspace.path, 'init', '-b', 'main')
-  await git(workspace.path, 'config', 'user.email', 'test@example.com')
-  await git(workspace.path, 'config', 'user.name', 'Test')
-  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
-  await git(workspace.path, 'add', 'unrelated.txt')
-  await git(workspace.path, 'commit', '-m', 'unrelated')
-  f.host.projectSettings = async () => ({
-    isolates: { worktree: { remove: 'rm -rf {path}' } },
-  })
-  expect(await f.service.release([id], context)).toEqual([
-    {
-      id,
-      uncommitted: 0,
-      unlanded: 0,
-      reason: expect.stringContaining('not a registered checkout'),
-    },
-  ])
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
-  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
-  expect(await f.service.release([id], context)).toEqual([
-    {
-      id,
-      uncommitted: 0,
-      unlanded: 0,
-      reason: expect.stringContaining('Workspace checkout registration is unknown:'),
-    },
-  ])
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-})
+it.concurrent('checks stale references in the project subdirectory rather than the repository root', async () => {
+  const paths = await repository()
+  const repoRoot = paths.projectRoot
+  const appRoot = join(repoRoot, 'packages/app')
+  await mkdir(join(repoRoot, 'docs'), { recursive: true })
+  await writeFile(join(repoRoot, 'docs/kept.md'), '')
+  await writeFile(join(repoRoot, 'AGENTS.md'), 'See `docs/missing-at-root.md`.\n')
+  await mkdir(join(appRoot, 'docs'), { recursive: true })
+  await writeFile(join(appRoot, 'docs/kept.md'), '')
+  await writeFile(join(appRoot, 'AGENTS.md'), 'See `docs/kept.md`.\n')
+  await git(repoRoot, 'add', '.')
+  await git(repoRoot, 'commit', '-qm', 'add subdir project')
 
-it.concurrent('ready refuses a repository that replaced a still-listed removed checkout', async () => {
-  const f = await fixture()
+  const f = await lander({ checks: [] }, { ...paths, projectRoot: appRoot })
   const id = await f.create()
   await f.service.ready(id, context)
   const workspace = (await f.service.get(id, context))!
-  await f.opened.harness.commit(async (tx) => {
-    ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
-  }, context)
-  await rm(workspace.path, { recursive: true, force: true })
-  await mkdir(workspace.path)
-  await git(workspace.path, 'init', '-b', 'main')
-  await git(workspace.path, 'config', 'user.email', 'test@example.com')
-  await git(workspace.path, 'config', 'user.name', 'Test')
-  await git(workspace.path, 'commit', '--allow-empty', '-m', 'init')
-  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
-  expect(await f.service.ready(id, context)).toEqual({
-    id,
-    uncommitted: 0,
-    unlanded: 0,
-    reason: expect.stringContaining('not a registered checkout'),
-  })
-  expect((await f.service.get(id, context))!.state).toBe('removed')
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-})
-
-it.concurrent('discard refuses a repository that replaced a still-listed checkout or an unreadable source', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  await rm(workspace.path, { recursive: true, force: true })
-  await mkdir(workspace.path)
-  await git(workspace.path, 'init', '-b', 'main')
-  await git(workspace.path, 'config', 'user.email', 'test@example.com')
-  await git(workspace.path, 'config', 'user.name', 'Test')
-  await writeFile(join(workspace.path, 'unrelated.txt'), 'keep me')
-  await git(workspace.path, 'add', 'unrelated.txt')
-  await git(workspace.path, 'commit', '-m', 'unrelated')
-  f.host.projectSettings = async () => ({
-    isolates: { worktree: { remove: 'rm -rf {path}' } },
-  })
-  await expect(f.service.discard(id, context)).rejects.toThrow(
-    'Workspace path is not a registered checkout:',
+  await writeFile(
+    join(workspace.path, 'packages/app/AGENTS.md'),
+    'See `docs/kept.md` and `docs/gone.md`.\n',
   )
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-  const config = await readFile(join(f.projectRoot, '.git/config'), 'utf8')
-  await writeFile(join(f.projectRoot, '.git/config'), `${config}[broken`)
-  await expect(f.service.discard(id, context)).rejects.toThrow(
-    'Workspace checkout registration is unknown:',
-  )
-  expect((await f.service.get(id, context))!.state).toBe('ready')
-  expect(await readFile(join(workspace.path, 'unrelated.txt'), 'utf8')).toBe('keep me')
-})
-
-it.concurrent('a checkout reached through a symlink passes registration and runs tools', async () => {
-  const f = await fixture()
-  const id = await f.create()
-  await f.service.ready(id, context)
-  const workspace = (await f.service.get(id, context))!
-  const linkWorktrees = join(f.home, 'worktrees-link')
-  const linkSourceParent = join(f.home, 'source-link')
-  await symlink(dirname(workspace.path), linkWorktrees)
-  await symlink(dirname(workspace.source), linkSourceParent)
-  const symlinkedPath = join(linkWorktrees, basename(workspace.path))
-  const symlinkedSource = join(linkSourceParent, basename(workspace.source))
-  await f.opened.harness.commit(async (tx) => {
-    const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
-    saved.path = symlinkedPath
-    saved.source = symlinkedSource
-  }, context)
-  const result = await f.call(id, 'write_commit')
-  expect(result?.role === 'toolResult' && result.isError).toBe(false)
-  expect(f.writes).toBe(1)
-  await f.service.discard(id, context)
-  expect((await f.service.get(id, context))!.state).toBe('removed')
+  await git(workspace.path, 'add', 'packages/app/AGENTS.md')
+  await git(workspace.path, 'commit', '-qm', 'stale ref in subdir')
+  await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('Stale reference: AGENTS.md:1: `docs/gone.md` does not exist')
+  expect(report).not.toContain('missing-at-root.md')
 })

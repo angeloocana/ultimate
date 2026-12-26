@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { createRealtimeVoice } from '../openai-voice.ts'
 import { until } from '../../../test/helpers.ts'
 
@@ -14,8 +14,6 @@ function fakeRealtime({ closeLate = false } = {}) {
     sent: Sent[]
     listeners: Map<string, ((event: { data?: string }) => void)[]>
     closed: boolean
-    readyState: number
-    failNextSend?: Error
     finishClose: () => void
   }[] = []
   const voice = createRealtimeVoice(() => {
@@ -23,36 +21,17 @@ function fakeRealtime({ closeLate = false } = {}) {
       sent: [] as Sent[],
       listeners: new Map<string, ((event: { data?: string }) => void)[]>(),
       closed: false,
-      readyState: WebSocket.CONNECTING as number,
-      failNextSend: undefined as Error | undefined,
-      finishClose: () => {
-        own.readyState = WebSocket.CLOSED
-        emit('close')
-      },
+      finishClose: () => emit('close'),
     }
     sockets.push(own)
     const emit = (type: string, event: { data?: string } = {}) => {
       for (const listener of own.listeners.get(type) ?? []) listener(event)
     }
-    queueMicrotask(() => {
-      own.readyState = WebSocket.OPEN
-      emit('open')
-    })
+    queueMicrotask(() => emit('open'))
     return {
-      get readyState() {
-        return own.readyState
-      },
-      send: (data: string) => {
-        if (own.failNextSend) {
-          const error = own.failNextSend
-          own.failNextSend = undefined
-          throw error
-        }
-        own.sent.push(JSON.parse(data))
-      },
+      send: (data: string) => own.sent.push(JSON.parse(data)),
       close: () => {
         own.closed = true
-        own.readyState = closeLate ? WebSocket.CLOSING : WebSocket.CLOSED
         if (!closeLate) emit('close')
       },
       addEventListener: (type: string, listener: (event: { data?: string }) => void) =>
@@ -63,12 +42,9 @@ function fakeRealtime({ closeLate = false } = {}) {
     for (const listener of sockets[at].listeners.get('message') ?? [])
       listener({ data: JSON.stringify(data) })
   }
-  const raw = (data: string, at = sockets.length - 1) => {
-    for (const listener of sockets[at].listeners.get('message') ?? []) listener({ data })
-  }
   const creates = (at = sockets.length - 1) =>
     sockets[at].sent.filter((item) => item.type === 'response.create')
-  return { voice, sockets, event, raw, creates }
+  return { voice, sockets, event, creates }
 }
 
 const audio = (bytes: number[]) => Buffer.from(bytes).toString('base64')
@@ -167,89 +143,4 @@ it('a request aborted while the socket connects stops waiting at once', async ()
   const waiting = voice.speak('sk', 'Hi.', 'cedar', aborting.signal)
   aborting.abort(new Error('deadline'))
   await expect(waiting).rejects.toThrow('deadline')
-})
-
-it('skips an unreadable message and keeps reading', async () => {
-  const { voice, event, raw, creates } = fakeRealtime()
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const speaking = voice.speak('sk', 'Hi.', 'cedar', new AbortController().signal)
-  await until(() => creates().length === 1)
-  event({
-    type: 'response.created',
-    response: { id: 'r1', metadata: creates()[0].response!.metadata },
-  })
-  raw('{')
-  raw('null')
-  event({ type: 'response.output_audio.delta', response_id: 'r1', delta: audio([7]) })
-  event({ type: 'response.done', response: { id: 'r1', status: 'completed' } })
-  expect(await speaking).toEqual(Buffer.from([7]))
-  expect(warn).toHaveBeenCalledTimes(2)
-  warn.mockRestore()
-})
-
-it('a settled request leaves no abort listener on its signal', async () => {
-  const { voice, event, creates } = fakeRealtime()
-  const signal = new AbortController().signal
-  const added = vi.spyOn(signal, 'addEventListener')
-  const removed = vi.spyOn(signal, 'removeEventListener')
-  const speaking = voice.speak('sk', 'Hi.', 'cedar', signal)
-  await until(() => creates().length === 1)
-  event({
-    type: 'response.created',
-    response: { id: 'r1', metadata: creates()[0].response!.metadata },
-  })
-  event({ type: 'response.done', response: { id: 'r1', status: 'completed' } })
-  await speaking
-  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  expect(listeners.length).toBeGreaterThan(0)
-  expect(gone).toEqual(expect.arrayContaining(listeners))
-})
-
-it('a failed send cleans up waiting state and its abort listener', async () => {
-  const { voice, sockets, event } = fakeRealtime()
-  await voice.connect('sk', new AbortController().signal)
-  const signal = new AbortController().signal
-  const added = vi.spyOn(signal, 'addEventListener')
-  const removed = vi.spyOn(signal, 'removeEventListener')
-  sockets[0].failNextSend = new Error('send failed')
-  await expect(voice.speak('sk', 'Hi.', 'cedar', signal)).rejects.toThrow('send failed')
-  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  expect(listeners.length).toBeGreaterThan(0)
-  expect(gone).toEqual(expect.arrayContaining(listeners))
-  // The failed tag was removed from waiting, so a matching response.created is cancelled as unknown.
-  event({ type: 'response.created', response: { id: 'r1', metadata: { tag: '1' } } })
-  expect(sockets[0].sent.at(-1)).toEqual({ type: 'response.cancel', response_id: 'r1' })
-})
-
-it('aborting a running request on a non-open socket skips cancel send and still rejects', async () => {
-  const { voice, sockets, event, creates } = fakeRealtime()
-  const aborting = new AbortController()
-  const speaking = voice.speak('sk', 'Hi.', 'cedar', aborting.signal)
-  await until(() => creates().length === 1)
-  event({
-    type: 'response.created',
-    response: { id: 'r1', metadata: creates()[0].response!.metadata },
-  })
-  sockets[0].readyState = WebSocket.CLOSING
-  aborting.abort(new Error('cut in'))
-  await expect(speaking).rejects.toThrow('cut in')
-  expect(sockets[0].sent.filter((item) => item.type === 'response.cancel')).toEqual([])
-})
-
-it('speaking on a non-open socket rejects without sending or leaking an abort listener', async () => {
-  const { voice, sockets, creates } = fakeRealtime()
-  await voice.connect('sk', new AbortController().signal)
-  sockets[0].readyState = WebSocket.CLOSING
-  const signal = new AbortController().signal
-  const added = vi.spyOn(signal, 'addEventListener')
-  const removed = vi.spyOn(signal, 'removeEventListener')
-  await expect(voice.speak('sk', 'Hi.', 'cedar', signal)).rejects.toThrow(
-    'The OpenAI voice disconnected',
-  )
-  expect(creates()).toEqual([])
-  const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  const gone = removed.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn)
-  expect(gone).toEqual(expect.arrayContaining(listeners))
 })

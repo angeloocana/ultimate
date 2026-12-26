@@ -1,12 +1,5 @@
 import type { JsonValue } from '@earendil-works/chord/json'
-import {
-  parseViewerUiKey,
-  sharedUiKey,
-  UI_REVISION,
-  viewerUiKey,
-} from '../../../shared/protocol.ts'
-import { utf8ByteLength } from '../../../lib/format.shared.ts'
-import { sameJson } from '../../../lib/object.shared.ts'
+import { UI_REVISION } from '../../../shared/protocol.ts'
 import { deadline } from '../../../lib/timers.shared.ts'
 import type { Cancel } from '../../../lib/timers.shared.ts'
 import type { UiUpdateRequest, UiUpdateResponse } from '../../../shared/protocol.ts'
@@ -29,14 +22,14 @@ interface SentWrite {
   rev?: number
 }
 
+const same = (a: JsonValue | undefined, b: JsonValue | undefined) =>
+  JSON.stringify(a) === JSON.stringify(b)
 const revision = (values: UiValues) => {
   const rev = values[UI_REVISION]
   return typeof rev === 'number' ? rev : 0
 }
 
 const movesTheUsersView = (key: string) => key.startsWith('shell.')
-const viewersOwn = new Set<string>()
-const isViewersOwn = (key: string) => movesTheUsersView(key) || viewersOwn.has(key)
 const KEEPALIVE_BYTES = 60 * 1024
 
 export function tabWrites(tab: { driven: boolean; detached: boolean; webdriver: boolean }) {
@@ -65,13 +58,10 @@ export function createUiState(
   let streamSnapshot: UiValues = {}
   const pending: PendingOp[] = []
   const unconfirmedSentWrites = new Map<string, SentWrite>()
-  const refusedAppWrites = new Map<string, (JsonValue | undefined)[]>()
+  const refusedAppWrites = new Map<string, Set<string>>()
   const refused = (key: string, value: JsonValue | undefined) =>
-    refusedAppWrites.get(key)?.some((each) => sameJson(each, value)) ?? false
-  const tabOnlyKey = options.tabOnly ?? (() => false)
-  const tabOnly = (stored: string) => tabOnlyKey(sharedUiKey(stored))
-  let viewer: string | undefined
-  const stored = (key: string) => (viewer && isViewersOwn(key) ? viewerUiKey(viewer, key) : key)
+    refusedAppWrites.get(key)?.has(JSON.stringify(value)) ?? false
+  const tabOnly = options.tabOnly ?? (() => false)
   let tabOnlyAtLoad: UiValues | undefined
   const tabOnlyWrites = new Map<string, JsonValue | undefined>()
   let values: UiValues = {}
@@ -104,19 +94,8 @@ export function createUiState(
       if (value === undefined) delete next[key]
       else next[key] = value
     }
-    values = shown(next)
+    values = next
     for (const listener of listeners) listener()
-  }
-
-  function shown(raw: Record<string, JsonValue>) {
-    const next: Record<string, JsonValue> = {}
-    for (const [key, value] of Object.entries(raw))
-      if (!parseViewerUiKey(key) && !(viewer && isViewersOwn(key))) next[key] = value
-    for (const [key, value] of Object.entries(raw)) {
-      const parsed = parseViewerUiKey(key)
-      if (parsed && parsed.viewer === viewer) next[parsed.key] = value
-    }
-    return next
   }
 
   function releaseStreamConfirmedWrites() {
@@ -147,7 +126,7 @@ export function createUiState(
     tab,
   })
   const fitsKeepalive = (ops: PendingOp[]) =>
-    utf8ByteLength(JSON.stringify(request(ops))) <= KEEPALIVE_BYTES
+    new TextEncoder().encode(JSON.stringify(request(ops))).byteLength <= KEEPALIVE_BYTES
 
   function send(ops = oldestWriterRun(), exit = false) {
     if (!write || ops.length === 0) return undefined
@@ -175,10 +154,9 @@ export function createUiState(
       (error: unknown) => {
         if (sentInServerEpoch !== serverProcessEpoch) return
         ops.forEach(({ key, value, who }, index) => {
-          if (who !== 'app' || !sameJson(streamSnapshot[key], storedAtSend[index])) return
-          const refusals = refusedAppWrites.get(key) ?? []
-          if (!refusals.some((each) => sameJson(each, value))) refusals.push(value)
-          refusedAppWrites.set(key, refusals)
+          if (who !== 'app' || !same(streamSnapshot[key], storedAtSend[index])) return
+          const refusals = refusedAppWrites.get(key) ?? new Set()
+          refusedAppWrites.set(key, refusals.add(JSON.stringify(value)))
         })
         const queued = pending.filter((op) => op.who !== 'app' || !refused(op.key, op.value))
         pending.splice(0, pending.length, ...queued)
@@ -192,11 +170,10 @@ export function createUiState(
     const sent = { ops, done }
     return sent
   }
-  function set(shownKey: string, value: JsonValue | undefined) {
+  function set(key: string, value: JsonValue | undefined) {
     const who = writerNow()
-    const key = stored(shownKey)
     if (who !== 'app') refusedAppWrites.delete(key)
-    if (sameJson(values[shownKey], value)) return
+    if (same(values[key], value)) return
     if (!write || tabOnly(key)) {
       tabOnlyWrites.set(key, value)
       update()
@@ -220,16 +197,6 @@ export function createUiState(
       }
     },
     set: (key: string, value: JsonValue) => set(key, value),
-    perViewer(key: string) {
-      if (viewersOwn.has(key)) return
-      viewersOwn.add(key)
-      if (viewer) update()
-    },
-    view(next: string | undefined) {
-      if (next === viewer) return
-      viewer = next
-      update()
-    },
     delete: (key: string) => set(key, undefined),
 
     receive(next: UiValues) {
@@ -237,7 +204,7 @@ export function createUiState(
       const rev = revision(next)
       if (rev < newestStreamRevision) return
       for (const key of refusedAppWrites.keys())
-        if (!sameJson(next[key], streamSnapshot[key])) refusedAppWrites.delete(key)
+        if (!same(next[key], streamSnapshot[key])) refusedAppWrites.delete(key)
       streamSnapshot = next
       tabOnlyAtLoad ??= Object.fromEntries(Object.entries(next).filter(([key]) => tabOnly(key)))
       newestStreamRevision = rev

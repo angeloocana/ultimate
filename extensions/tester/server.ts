@@ -20,15 +20,17 @@ import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { implementAction } from '../../lib/actions.ts'
 import { exec } from '../../lib/exec.ts'
 import { formatAgo, formatDuration, sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
+import { contains, git } from '../../lib/git.ts'
 import { logTail } from '../../lib/log-tail.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
-import { debounce, MAX_TIMER_MS } from '../../lib/timers.shared.ts'
+import { debounce } from '../../lib/timers.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Profile } from '../subagents/api.ts'
+import { CheckCache } from '../workspaces/api.ts'
 import { testCommand } from './matcher.ts'
 import { OverridesAction, TestResultEntry } from './refs.ts'
 import type { Override, TestResult as Result } from './refs.ts'
@@ -66,7 +68,6 @@ async function clearPending(tx: Tx, task: TaskId, waiters: ConversationId[]) {
 const recentPasses = 100
 const recentOverrides = 200
 const defaultIdleTimeoutSeconds = 600
-const partialLineLimit = 1000
 const failureLine = /^\s*(FAIL|×|✗|✖)\s(?!failing tests:)/
 
 const Runs = defineDoc<{ runs: Record<string, Joined> }>({
@@ -132,6 +133,26 @@ async function checkoutIn(dir: string, roots: string[]) {
   )
 }
 
+const cacheKey = (tree: string, prefix: string, command: string, node = process.version) =>
+  createHash('sha256')
+    .update(JSON.stringify([tree, prefix, command, node]))
+    .digest('hex')
+
+const lastLine = (text: string) =>
+  stripVTControlCharacters(text)
+    .split('\n')
+    .findLast((line) => line.trim())
+    ?.trim()
+    .slice(0, 200)
+
+async function cleanHead(cwd: string, signal?: AbortSignal) {
+  if (await git({ cwd, signal }, 'status', '--porcelain')) return undefined
+  const [commit, tree, prefix = ''] = (
+    await git({ cwd, signal }, 'rev-parse', 'HEAD', 'HEAD^{tree}', '--show-prefix')
+  ).split('\n')
+  return { commit, tree, prefix }
+}
+
 async function snapshot(cwd: string) {
   const index = join(tmpdir(), `ultimate-tester-${randomUUID()}.index`)
   const env = {
@@ -142,14 +163,14 @@ async function snapshot(cwd: string) {
     GIT_COMMITTER_NAME: 'Ultimate tester',
     GIT_COMMITTER_EMAIL: 'tester@ultimate.invalid',
   }
-  const git = async (...args: string[]) =>
+  const runGit = async (...args: string[]) =>
     (await exec('git', args, { cwd, env, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout.trim()
   try {
-    await git('read-tree', 'HEAD')
-    await git('add', '-A')
-    const tree = await git('write-tree')
-    const commit = await git('commit-tree', tree, '-p', 'HEAD', '-m', 'Ultimate tester snapshot')
-    return { tree, commit, prefix: await git('rev-parse', '--show-prefix') }
+    await runGit('read-tree', 'HEAD')
+    await runGit('add', '-A')
+    const tree = await runGit('write-tree')
+    const commit = await runGit('commit-tree', tree, '-p', 'HEAD', '-m', 'Ultimate tester snapshot')
+    return { tree, commit, prefix: await runGit('rev-parse', '--show-prefix') }
   } finally {
     await rm(index, { force: true })
   }
@@ -196,9 +217,56 @@ const content = (result: Result) => {
 export default function tester(
   host: Pick<
     ExtensionHost,
-    'harness' | 'home' | 'need' | 'notice' | 'onOpen' | 'projectRoot' | 'projectSettings'
+    | 'harness'
+    | 'home'
+    | 'implement'
+    | 'need'
+    | 'notice'
+    | 'onOpen'
+    | 'projectRoot'
+    | 'projectSettings'
   >,
 ) {
+  host.implement(CheckCache, {
+    async lookup(cwd, command, base, ctx) {
+      const head = await cleanHead(cwd, ctx.abortSignal)
+      if (!head) return undefined
+      const key = cacheKey(head.tree, head.prefix, command.trim())
+      const passes = (await host.harness().snapshot(Cache, ROOT_CONVERSATION_ID, ctx))?.passes ?? []
+      for (let index = passes.length - 1; index >= 0; index--) {
+        const pass = passes[index]
+        if (pass.key !== key) continue
+        if (!(await contains(cwd, base, pass.commit, ctx.abortSignal))) continue
+        const summary = lastLine(pass.tail)
+        return { at: pass.at, ...(summary ? { summary } : {}) }
+      }
+      return undefined
+    },
+    async record(cwd, command, result, ctx) {
+      const head = await cleanHead(cwd, ctx.abortSignal)
+      if (!head || head.commit !== result.expectedHead) return
+      const trimmed = command.trim()
+      const node = process.version
+      const key = cacheKey(head.tree, head.prefix, trimmed, node)
+      await host.harness().commit(async (tx) => {
+        const cache = await tx.doc(Cache, ROOT_CONVERSATION_ID)
+        cache.passes.push({
+          key,
+          command: trimmed,
+          node,
+          prefix: head.prefix,
+          commit: head.commit,
+          at: Date.now(),
+          ms: Math.max(0, Math.round(result.ms)),
+          run: result.run,
+          log: result.log,
+          tail: result.tail,
+          cwd,
+        })
+        cache.passes.splice(0, cache.passes.length - recentPasses)
+      }, ctx)
+    },
+  })
   const directory = join(host.home, 'tester')
   const startedHere = (name: string) => name.startsWith(`${process.pid}-`)
   host.onOpen(() =>
@@ -213,17 +281,6 @@ export default function tester(
       id = (await tx.conversation(id))?.owner?.conversationId
     }
     return false
-  }
-
-  async function idleTimeoutMs() {
-    const seconds = ((await host.projectSettings()).tester as { idleTimeout?: unknown } | undefined)
-      ?.idleTimeout
-    if (seconds === undefined) return defaultIdleTimeoutSeconds * 1000
-    if (typeof seconds !== 'number' || !(seconds > 0) || seconds * 1000 > MAX_TIMER_MS)
-      throw new Error(
-        `tester.idleTimeout in .ultimate/settings.json is ${JSON.stringify(seconds)}: it must be a number of seconds above 0 and at most ${Math.floor(MAX_TIMER_MS / 1000)}; leave it out for the default of ${defaultIdleTimeoutSeconds}.`,
-      )
-    return seconds * 1000
   }
 
   const logOf = (run: string) => join(directory, `${run}.log`)
@@ -244,12 +301,7 @@ export default function tester(
     }
     let tail = ''
     let partial = ''
-    let partialFull = false
     const failed = new Set<string>()
-    const recordFailure = (line: string) => {
-      const plain = stripVTControlCharacters(line).trim()
-      if (failureLine.test(plain)) failed.add(sliceWhole(plain, 300))
-    }
     let exitCode = 1
     const again = existsSync(log)
       ? 'Ultimate restarted during the run; the command ran again from the start.'
@@ -263,12 +315,12 @@ export default function tester(
         silent()
         if (!logFailed) out.write(text)
         tail = sliceWholeEnd(tail + text, 8000)
-        const lines = text.split('\n')
-        lines[0] = partialFull ? partial : partial + lines[0]
-        const last = lines.pop()!
-        partialFull = (partialFull && !lines.length) || last.length >= partialLineLimit
-        partial = sliceWhole(last, partialLineLimit)
-        for (const line of lines) recordFailure(line)
+        const lines = (partial + text).split('\n')
+        partial = sliceWholeEnd(lines.pop()!, 1000)
+        for (const line of lines) {
+          const plain = stripVTControlCharacters(line).trim()
+          if (failureLine.test(plain)) failed.add(sliceWhole(plain, 300))
+        }
       }
       silent()
       try {
@@ -292,7 +344,6 @@ export default function tester(
       signal.throwIfAborted()
       logError(error)
     }
-    recordFailure(partial)
     const stalled = idle.signal.aborted
       ? `Stopped: no output for ${formatDuration(idleMs)}. A suite that is quiet longer sets tester.idleTimeout (seconds) in .ultimate/settings.json.`
       : undefined
@@ -378,12 +429,15 @@ export default function tester(
       },
       run: async (task, runtime, context) => {
         const { input } = task
+        const idleTimeout = (
+          (await host.projectSettings()).tester as { idleTimeout?: unknown } | undefined
+        )?.idleTimeout
         const { notes: ran, ...measured } = await runTests(
           String(runtime.taskId),
           input.command,
           input.cwd,
           runtime.signal,
-          await idleTimeoutMs(),
+          (typeof idleTimeout === 'number' ? idleTimeout : defaultIdleTimeoutSeconds) * 1000,
         )
         const result: Result = { ...measured, ms: Date.now() - task.startedAt! }
         const after =
@@ -497,7 +551,6 @@ export default function tester(
         )
       if (!asked.alone) throw new Error(notAlone)
       if (!api.env) throw new Error('No execution environment is configured')
-      await idleTimeoutMs()
       const command = asked.dir === undefined ? raw.trim() : asked.matched
       const cwd =
         asked.dir === undefined
@@ -512,9 +565,7 @@ export default function tester(
         )
       })
       const node = process.version
-      const key = createHash('sha256')
-        .update(JSON.stringify([tree, prefix, command, node]))
-        .digest('hex')
+      const key = cacheKey(tree, prefix, command, node)
       const me = api.conversationId
       const { task, joined } = await api.commit(async (tx) => {
         const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)

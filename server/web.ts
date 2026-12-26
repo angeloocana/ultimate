@@ -1,13 +1,12 @@
-import { createReadStream, renameSync } from 'node:fs'
-import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { inExtensionTests } from '../shared/extension-api.ts'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { exec } from '../lib/exec.ts'
-import { inProcess, ignoring, isMissing, meansNone } from '../lib/errors.shared.ts'
-import { parseJson } from '../lib/object.shared.ts'
+import { inProcess, ignoring, isMissing } from '../lib/errors.shared.ts'
 import { debounce } from '../lib/timers.shared.ts'
 import { writeTextAtomically } from '../lib/json-file.ts'
 import { discoverExtensions, webFacet } from '../lib/discovery.ts'
@@ -98,12 +97,19 @@ export async function createWeb(options: {
   ]
   const webRoot = join(ultimateRoot, 'web')
   const always = [join(ultimateRoot, 'vite.config.ts'), join(ultimateRoot, 'pnpm-lock.yaml')]
-  const manifestFile = join(folder, 'manifest.json')
-  let manifest = (await readFile(manifestFile, 'utf8').then(parseJson, meansNone)) as
-    | Manifest
-    | undefined
+  let manifest = await readFile(join(folder, 'manifest.json'), 'utf8').then(
+    (text) => {
+      try {
+        return JSON.parse(text) as Manifest
+      } catch {
+        return undefined
+      }
+    },
+    () => undefined,
+  )
   let inputs = new Set(manifest?.inputs)
   let brokenRoots = manifest?.broken ?? []
+  const retired = new Map(Object.entries(manifest?.retired ?? {}))
   let stale = !manifest || !(await fresh(manifest))
   let servableWhileStale = !stale
   let identity = await appIdentity(projectRoot, userHome)
@@ -236,6 +242,7 @@ export async function createWeb(options: {
       () => false,
     )
     if (identicalBundleExists) await rm(outDir, { recursive: true, force: true })
+    else await rename(outDir, bundlePath)
     const publicFiles = (
       (await readdir(join(webRoot, 'public'), { recursive: true }).catch(ignoring(isMissing))) ?? []
     ).map((file) => join(webRoot, 'public', file))
@@ -259,25 +266,14 @@ export async function createWeb(options: {
       stale = true
       return
     }
-    const retired = new Map(Object.entries(manifest?.retired ?? {}))
-    if (manifest && manifest.id !== id) retired.set(manifest.id, Date.now())
+    const switched = manifest?.id !== id
+    if (manifest && switched) retired.set(manifest.id, Date.now())
     retired.delete(id)
     for (const [old, since] of retired)
       if (Date.now() - since > replacedBundleGracePeriodMs) retired.delete(old)
     next.retired = Object.fromEntries(retired)
-    const stagedManifest = join(folder, '.manifest.next.json')
-    try {
-      await writeTextAtomically(stagedManifest, JSON.stringify(next))
-      if (options.held()) {
-        stale = true
-        return
-      }
-      if (!identicalBundleExists) renameSync(outDir, bundlePath)
-      renameSync(stagedManifest, manifestFile)
-      manifest = next
-    } finally {
-      await rm(stagedManifest, { force: true })
-    }
+    await writeTextAtomically(join(folder, 'manifest.json'), JSON.stringify(next))
+    manifest = next
     identity = await appIdentity(projectRoot, userHome)
     inputs = new Set(next.inputs)
     brokenRoots = next.broken
@@ -399,19 +395,6 @@ export async function createWeb(options: {
       if (options.pages() > 0 || building) await buildUntilFreshSerially()
     },
     async handle(request: IncomingMessage, response: ServerResponse) {
-      const url = URL.parse(request.url ?? '/', 'http://localhost')
-      let path: string | null
-      try {
-        path = url && decodeURIComponent(url.pathname)
-      } catch (error) {
-        if (!(error instanceof URIError)) throw error
-        path = null
-      }
-      if (path === null) {
-        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
-        response.end('Bad request path')
-        return
-      }
       if (!manifest && !building) stale = true
       if (!manifest || !servableWhileStale) await buildUntilFreshSerially()
       else if (stale)
@@ -430,6 +413,7 @@ export async function createWeb(options: {
         response.end('The web UI did not build; the notices name the error.')
         return
       }
+      const path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
       const { name, icon } = identity
       if (path === '/manifest.webmanifest' && (name || icon)) {
         const stock = JSON.parse(
@@ -467,10 +451,7 @@ export async function createWeb(options: {
       }
       let found: string | undefined
       if (path !== '/' && path !== '/index.html')
-        for (const id of [
-          bundleForEntireRequest.id,
-          ...Object.keys(bundleForEntireRequest.retired ?? {}),
-        ]) {
+        for (const id of [bundleForEntireRequest.id, ...retired.keys()]) {
           found = await bundled(id, path)
           if (found) break
         }

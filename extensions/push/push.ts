@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import {
   createCipheriv,
   createECDH,
@@ -6,7 +7,6 @@ import {
   randomBytes,
   sign,
 } from 'node:crypto'
-import { sliceWhole } from '../../lib/format.shared.ts'
 import type { Subscription } from './refs.ts'
 
 const P256_SCALAR_HEX_DIGITS = 64

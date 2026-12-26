@@ -1,4 +1,4 @@
-type Accent = { fill: string; edge: string; name: string }
+export type Accent = { fill: string; edge: string; name: string }
 
 const palette: readonly Accent[] = [
   {
@@ -50,7 +50,7 @@ const remoteVioletOutsidePalette: Accent = {
   name: 'text-violet-700 dark:text-violet-300',
 }
 
-function accentIndex(id: number, size: number) {
+export function accentIndex(id: number, size: number) {
   let hash = 0
   for (const char of `#${id}`) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) | 0
   return (hash >>> 0) % size

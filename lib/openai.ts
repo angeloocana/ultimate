@@ -2,11 +2,11 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { ExtensionHost } from '../server/extensions.ts'
 import { readSecret } from './secrets.ts'
 
-type OpenAiError = { status: number; message?: string; code?: string }
+export type OpenAiError = { status: number; message?: string; code?: string }
 
 export const OPENAI_SECRET = 'OPENAI_API_KEY'
 
-function openaiProviderKeyUsable(
+export function openaiProviderKeyUsable(
   runtime: Pick<
     ModelRuntime,
     'getProviderAuthStatus' | 'isUsingOAuth' | 'getProvider' | 'getAllModels'
@@ -38,7 +38,7 @@ export async function openaiSecretOrNonOAuthKey(
   return (await runtime.getAuth('openai', { signal }))?.auth.apiKey
 }
 
-async function openaiError(failedResponse: Response): Promise<OpenAiError> {
+export async function openaiError(failedResponse: Response): Promise<OpenAiError> {
   let body: unknown
   try {
     body = await failedResponse.json()

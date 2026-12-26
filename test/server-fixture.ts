@@ -18,7 +18,10 @@ afterEach(async () => {
   // directories (first seen in messages.test.ts; server.test.ts timed out in this hook too).
   const closing = servers.splice(0)
   const taken = directories.splice(0)
-  for (const server of closing) await server.close()
+  for (const server of closing) {
+    await server.vite.watcher.close()
+    await server.close()
+  }
   for (const directory of taken) await removeTemp(directory)
 })
 export async function fixture(extra = false, sources?: Record<string, string>, empty = false) {
@@ -31,7 +34,6 @@ export async function fixture(extra = false, sources?: Record<string, string>, e
   })
   await mkdir(join(ultimateRoot, 'web'), { recursive: true })
   await linkDependencies(ultimateRoot)
-  await writeFile(join(ultimateRoot, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(ultimateRoot, 'vite.config.ts'),
     "import { defineConfig } from 'vite-plus'; export default defineConfig({ root: 'web', cacheDir: '.vite-cache', optimizeDeps: { noDiscovery: true } })",

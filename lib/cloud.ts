@@ -1,5 +1,4 @@
 import { machineHostname } from './machine.ts'
-import { isObject } from './object.shared.ts'
 import { readSecret } from './secrets.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
 import type { ExtensionHost } from '../server/extensions.ts'
@@ -16,7 +15,7 @@ async function userCloudSettings(host: Pick<ExtensionHost, 'userHome'>) {
     reportedInvalidSettingsMeanUnset,
   )
   const cloud = 'cloud' in settings ? settings.cloud : undefined
-  return isObject(cloud) ? cloud : {}
+  return cloud && typeof cloud === 'object' && !Array.isArray(cloud) ? cloud : {}
 }
 
 export async function cloudConfig(

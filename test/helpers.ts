@@ -5,17 +5,11 @@ import { setImmediate as yieldIO } from 'node:timers/promises'
 import { join, resolve, sep } from 'node:path'
 import { applyImmutable } from '@earendil-works/chord/delta'
 import type { Op } from '@earendil-works/chord/delta'
-import type {
-  ConversationId,
-  ConversationView,
-  Harness,
-  TaskGraph,
-} from '@earendil-works/pi-durable'
+import type { ConversationView, Harness, TaskGraph } from '@earendil-works/pi-durable'
 import { afterAll, inject, vi } from 'vitest'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import { Tally } from '../extensions/lineage/api.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { context } from '../server/harness.ts'
 import { createServer, prepareServer } from '../server/main.ts'
@@ -28,7 +22,7 @@ import type { EventData, EventToken } from '../shared/events.ts'
 import { EventFeed, EventLog, eventLog } from '../server/events.ts'
 import { copySource } from './source-copy.ts'
 import type { Reactor } from '../server/events.ts'
-import type { ExtensionHost, Opener, Watch } from '../server/extensions.ts'
+import type { ExtensionHost, Opener } from '../server/extensions.ts'
 
 vi.mock('@earendil-works/pi-ai/providers/faux', async (importOriginal) => {
   const original = await importOriginal<typeof import('@earendil-works/pi-ai/providers/faux')>()
@@ -51,12 +45,14 @@ const hostMembers = {
   images: true,
   uiState: true,
   scanSubmissions: true,
+  sql: true,
   models: true,
   skills: true,
   restart: true,
-  chapter: true,
+  hold: true,
+  release: true,
+  v2Migration: true,
   access: true,
-  viewers: true,
   notice: true,
   implement: true,
   need: true,
@@ -193,26 +189,6 @@ export function eventHost(harness: () => Harness, name: string) {
   }
 }
 
-/** A `Watch` double that captures the `'change'` handler so tests can trigger file saves directly. */
-export function fakeWatcher() {
-  let handler: ((file: string) => Promise<void> | void) | undefined
-  const watch: Watch = (register) =>
-    register({
-      add: () => {},
-      on: (event: string, listener: typeof handler) => {
-        if (event === 'change') handler = listener
-      },
-      off: () => {},
-    } as never)
-  return {
-    watch,
-    change: (file: string) => {
-      if (!handler) throw new Error('fakeWatcher: no change handler attached')
-      return handler(file)
-    },
-  }
-}
-
 /** The notices recorded in a running server's event log, newest first: what the Activity panel shows. */
 export async function notices(server: { harness: Harness }) {
   const recent = await eventHost(() => server.harness, 'test').eventLog.recent({
@@ -293,8 +269,8 @@ export async function sourceCopy(parent: string) {
 }
 /**
  * Give the source copy `ultimateRoot` a built-in `branch-probe` extension whose `branch` action starts a branch through
- * the lineage service, as the `branch` tool does without its message; post `{ args }` to
- * `/api/extensions/branch-probe/actions/branch`.
+ * the lineage service, as the `branch` tool does without its message, at `args.at` or else the source's latest entry
+ * (a new empty one when it has none); post `{ args }` to `/api/extensions/branch-probe/actions/branch`.
  */
 export async function branchProbe(ultimateRoot: string) {
   const dir = join(ultimateRoot, 'extensions/branch-probe')
@@ -304,7 +280,15 @@ export async function branchProbe(ultimateRoot: string) {
     `import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { LineageApi } from ${JSON.stringify(resolve('extensions/lineage/api.ts'))}
 export const actions = {
-  branch: (args, { host }) => host.need(LineageApi).branch(args, BACKGROUND_CONTEXT),
+  branch: async (args, { host }) => {
+    const at =
+      args.at ??
+      (await host.harness().commit(async (tx) => {
+        const latest = (await tx.scanEntries({ conversationId: args.from }, 1)).items[0]
+        return latest?.id ?? (await tx.appendEntry(args.from, { kind: 'pi.reset', head: 'self' })).id
+      }, BACKGROUND_CONTEXT))
+    return host.need(LineageApi).branch({ ...args, at }, BACKGROUND_CONTEXT)
+  },
 }
 export default { name: 'branch-probe' }
 `,
@@ -351,15 +335,6 @@ export async function fauxServer(options: FixtureOptions) {
   }
   return server
 }
-export function prebuiltWeb() {
-  const prebuilt = inject('prebuiltWeb')
-  if (!prebuilt)
-    throw new Error(
-      'No prebuilt web UI: call prebuiltWeb or prebuiltServer from a test in the e2e project',
-    )
-  return prebuilt
-}
-
 /**
  * A faux server on the e2e run's shared source copy, its web UI already built (test/e2e/prebuilt-web.ts), for a test
  * that browses the built-ins without changing their files. Facets or settings of its own rebuild in its home.
@@ -367,7 +342,12 @@ export function prebuiltWeb() {
 export async function prebuiltServer(
   options: Omit<FixtureOptions, 'ultimateRoot' | 'projectRoot'>,
 ) {
-  const { root, web, bundle } = prebuiltWeb()
+  const prebuilt = inject('prebuiltWeb')
+  if (!prebuilt)
+    throw new Error(
+      'No prebuilt web UI: test/e2e/prebuilt-web.ts builds it only when a test file of the run calls prebuiltServer',
+    )
+  const { root, web, bundle } = prebuilt
   const folder = join(options.home, 'web')
   await mkdir(folder, { recursive: true })
   await cp(join(web, 'manifest.json'), join(folder, 'manifest.json'))
@@ -386,14 +366,6 @@ export const held: FauxResponseFactory = (_context, options) =>
  * Make the empty root `id` (default the project's first conversation) a tally from an empty head, as if it had read
  * nothing yet, so tests can branch from it. Does nothing when it already has entries.
  */
-export async function seedTally(harness: Harness, id = 1) {
-  await harness.commit(async (tx) => {
-    const root = id as ConversationId
-    if ((await tx.scanEntries({ conversationId: root }, 1)).items.length) return
-    const entry = await tx.appendEntry(root, { kind: 'pi.reset', head: 'self' })
-    ;(await tx.doc(Tally, root)).since = entry.id
-  }, context)
-}
 export async function until(
   test: () => boolean | Promise<boolean>,
   timeout = 30000,

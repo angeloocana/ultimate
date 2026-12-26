@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import {
   groupAlive,
-  handshake,
   runGroup,
   spawnGroup,
   stopGroup,
@@ -44,52 +43,10 @@ it('records the pid and start time before the program runs, and the program keep
           Date.parse(recorded.trim()) <= Date.now()
         : new RegExp(`^${await bootId()}:\\d+\n$`).test(recorded)
     expect(validStart).toBe(true)
-    await stopGroup(child.pid!, { pidFile })
-    expect(await readdir(directory)).toEqual([])
   } finally {
     await removeTemp(directory)
   }
 })
-
-it('does not run a program if its PID cannot be recorded', async () => {
-  const directory = await temp('ultimate-process-group-')
-  const marker = join(directory, 'ran')
-  const pidFile = join(directory, 'missing', 'run.pid')
-  const url = new URL('../../lib/process-group.ts', import.meta.url).href
-  // The host waits for the launcher's pipes to close before exiting.
-  execFileSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `import { throws } from 'node:assert/strict';
-     import { spawnGroup } from ${JSON.stringify(url)};
-     throws(() => spawnGroup('/usr/bin/touch', [process.argv[1]], { pidFile: process.argv[2] }), { code: 'ENOENT' })`,
-      marker,
-      pidFile,
-    ],
-    { timeout: 2000 },
-  )
-  expect(await readdir(directory)).toEqual([])
-})
-
-it.each([false, true])(
-  'launch handshake go=%s: EOF aborts; exec keeps the pid and gives the script empty stdin',
-  async (go) => {
-    const script = 'echo "$$"; if read -r value; then echo unexpected-input; else echo eof; fi'
-    const child = spawn('/bin/sh', ['-c', handshake, '/bin/sh', '-c', script], {
-      detached: true,
-      stdio: ['pipe', 'pipe', 'inherit'],
-    })
-    let output = ''
-    child.stdout.setEncoding('utf8').on('data', (text: string) => (output += text))
-    const exited = once(child, 'close')
-    child.stdin.end(go ? '\n' : undefined)
-    expect(await exited).toEqual([go ? 0 : 1, null])
-    expect(output).toBe(go ? `${child.pid}\neof\n` : '')
-    expect(() => process.kill(-child.pid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
-  },
-)
 
 it('recognizes a zombie-only group without mistaking Darwin EPERM for a live survivor', async () => {
   // Block the holder's event loop so libuv cannot reap its exited child until this test releases it.
@@ -243,12 +200,11 @@ it('never signals a pid file whose pid now names another process, or a group who
   }
 })
 
-it('sweeps the groups a crash left behind, skipping empty pid files and groups asked for', async () => {
+it('sweeps the groups that pid files a crash left behind name, keeping the ones asked for', async () => {
   const directory = await temp('ultimate-process-group-')
   const orphan = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
   const live = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
   try {
-    await writeFile(join(directory, 'empty.pid'), '')
     await writeFile(join(directory, 'left.pid'), `${orphan.pid}\n`)
     await writeFile(join(directory, 'left.pid.start'), `${await startTime(orphan.pid!)}\n`)
     await writeFile(join(directory, 'live.pid'), `${live.pid}\n`)
@@ -256,7 +212,7 @@ it('sweeps the groups a crash left behind, skipping empty pid files and groups a
     await sweepPidFiles(directory, (name) => name === 'live.pid')
     await until(() => !groupAlive(orphan.pid))
     expect(groupAlive(live.pid)).toBe(true)
-    expect((await readdir(directory)).toSorted()).toEqual(['empty.pid', 'live.pid', 'note.txt'])
+    expect((await readdir(directory)).toSorted()).toEqual(['live.pid', 'note.txt'])
     await sweepPidFiles(join(directory, 'missing'))
   } finally {
     for (const child of [orphan, live])
@@ -265,7 +221,7 @@ it('sweeps the groups a crash left behind, skipping empty pid files and groups a
   }
 })
 
-it('returns the exit code; an already-aborted signal runs nothing', async () => {
+it('runs a group to its exit code and stops it on abort; an aborted signal runs nothing', async () => {
   const directory = await temp('ultimate-process-group-')
   try {
     let output = ''
@@ -275,6 +231,16 @@ it('returns the exit code; an already-aborted signal runs nothing', async () => 
       onOutput: (text) => (output += text),
     })
     expect({ code, output }).toEqual({ code: 3, output: 'out\n' })
+
+    const controller = new AbortController()
+    const aborted = runGroup('/bin/sh', ['-c', 'echo go; sleep 60'], {
+      cwd: directory,
+      pidFile: join(directory, 'pids', 'b.pid'),
+      signal: controller.signal,
+      onOutput: () => controller.abort(),
+    })
+    expect((await aborted).code).toBe(128 + 15)
+    expect(await readdir(join(directory, 'pids'))).toEqual([])
 
     const marker = join(directory, 'ran')
     await expect(
@@ -288,41 +254,6 @@ it('returns the exit code; an already-aborted signal runs nothing', async () => 
     await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     await removeTemp(directory)
-  }
-})
-
-it('aborting a running group stops the leader and its child and removes its pid file', async () => {
-  const directory = await temp('ultimate-process-group-')
-  const controller = new AbortController()
-  const pidFile = join(directory, 'run.pid')
-  let output = ''
-  // Reap the shell's child before exiting, so Linux hosts without a reaping init do not retain a zombie group.
-  const script = `trap 'wait; trap - TERM; kill -TERM "$$"' TERM
-    sleep 60 & printf '%s %s\\n' "$$" "$!"; wait`
-  const run = runGroup('/bin/sh', ['-c', script], {
-    cwd: directory,
-    pidFile,
-    signal: controller.signal,
-    onOutput: (text) => (output += text),
-  })
-  try {
-    await until(() => output.endsWith('\n'), 2000)
-    const pids = output.trim().split(' ').map(Number)
-    expect(pids).toHaveLength(2)
-    expect(pids.map(running)).toEqual([true, true])
-    controller.abort()
-    await until(() => pids.every((pid) => !running(pid)), 2000)
-    expect(await run).toEqual({ code: 128 + 15, outOfMemory: false })
-    expect(await readdir(directory)).toEqual([])
-  } finally {
-    controller.abort()
-    const leader = Number(output.trim().split(' ')[0])
-    if (groupAlive(leader)) process.kill(-leader, 'SIGKILL')
-    try {
-      await run
-    } finally {
-      await removeTemp(directory)
-    }
   }
 })
 

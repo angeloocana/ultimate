@@ -2,7 +2,7 @@ import { sliceWhole } from '../../lib/format.shared.ts'
 import type { OverviewRow } from '../conversations/types.ts'
 import type { Message, Question } from '../messages/api.ts'
 import type { LandedData } from '../workspaces/api.ts'
-import type { Answer } from '../questions/refs.ts'
+import type { Answer } from '../messages/refs.ts'
 
 export type Push = {
   title: string
@@ -31,7 +31,7 @@ function recommended(question: Question): Answer['answer'] | undefined {
   return question.kind === 'choice' && picks.length === 1 ? picks[0].label : undefined
 }
 
-function approval(questions: Question[] | undefined) {
+export function approval(questions: Question[] | undefined) {
   if (!questions?.length) return undefined
   const answers = questions.map((question) => ({
     question: question.text,

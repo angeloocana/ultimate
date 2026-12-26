@@ -1,4 +1,4 @@
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -29,7 +29,7 @@ import {
 import { formatDuration } from '../../lib/format.shared.ts'
 import { git, inWorkTree } from '../../lib/git.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { watchSteer } from '../../lib/steer.ts'
 import {
   BackgroundEndedEntry,
@@ -37,7 +37,10 @@ import {
   CancelAction,
   CancelledDoc,
   Committed,
+  EditorUrlAction,
+  SetEditorUrlAction,
 } from './refs.ts'
+import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { Concluded, ConversationsApi } from '../conversations/api.ts'
 import { defineEffect } from '../../lib/effect.ts'
 import { BackgroundGroups, PendingWork } from './api.ts'
@@ -147,8 +150,10 @@ function defaultBashTimeout() {
   return seconds
 }
 
+const backgroundHint =
+  'For a server or a long run (a full test suite, a build), pass `background: true` instead: the call returns at once and the exit wakes you.'
 const bashTripwireMessage = (seconds: number) =>
-  `Tripwire: bash ran past the ${seconds} s default limit and was stopped. Pass timeout for longer commands.`
+  `Tripwire: bash ran past the ${seconds} s default limit and was stopped. ${backgroundHint} Otherwise pass a longer timeout.`
 
 const hookRepoFields = `"$(git symbolic-ref -q --short HEAD)" "$(git rev-parse --show-toplevel)" "$(git rev-parse --path-format=absolute --git-common-dir)"`
 const logCommit = `printf 'commit\\t%s\\t%s\\t%s\\t%s\\n' "$(git rev-parse HEAD)" ${hookRepoFields} 2>/dev/null >> "$ULTIMATE_COMMIT_LOG" || true #`
@@ -249,10 +254,36 @@ async function untilStopped(
   }
 }
 
-export const userActions = ['cancel']
+const editorUrl = (settings: JsonObject) => {
+  const editor = settings.editor
+  const url = editor && typeof editor === 'object' && !Array.isArray(editor) && editor.openUrl
+  return typeof url === 'string' && url ? url : null
+}
+
 export const actions = {
+  'editor-url': implementAction(EditorUrlAction, async (_args, { host }) =>
+    editorUrl(await readSettings(userSettingsPath(host.userHome))),
+  ),
+  'set-editor-url': implementAction(SetEditorUrlAction, async (args, { host }) => {
+    const url = args && typeof args === 'object' && !Array.isArray(args) ? args.url : undefined
+    if (typeof url !== 'string') throw new Error('url must be a string, empty to turn links off')
+    if (url.trim() && !url.includes('{path}'))
+      throw new Error('The URL needs {path}, e.g. zed://file{path}:{line}:{column}')
+    let saved: string | null = null
+    await updateSettings(userSettingsPath(host.userHome), (settings) => {
+      const editor = settings.editor ?? {}
+      if (typeof editor !== 'object' || Array.isArray(editor))
+        throw new Error('"editor" in ~/.ultimate/settings.json must be an object')
+      if (url.trim()) editor.openUrl = url.trim()
+      else delete editor.openUrl
+      settings.editor = editor
+      saved = editorUrl(settings)
+    })
+    return saved
+  }),
   cancel: implementAction(CancelAction, async (args, { host, conversationId }) => {
-    const callId = unwrap(args).callId
+    const callId =
+      args && typeof args === 'object' && !Array.isArray(args) ? args.callId : undefined
     if (typeof callId !== 'string' || conversationId === undefined)
       throw new Error('Invalid bash call')
     const id = conversationId
@@ -308,10 +339,8 @@ async function madeCommits(path: string, conversation: ConversationId) {
       sharedGitDir,
       'log',
       '--no-walk=unsorted',
-      '--ignore-missing',
       '--format=%H%x00%P%x00%s%x1e',
       ...commits.map((commit) => commit.sha),
-      '--',
     )
     const details = new Map(
       shown
@@ -556,15 +585,15 @@ export default function codingTools(
       try {
         return await untilStopped(run, api, interruptible, context)
       } finally {
-        try {
-          const advisoryCommits = await madeCommits(invocationLog, api.conversationId)
-          if (advisoryCommits.length)
-            await api.commit(async (tx) => {
+        const advisoryCommits = await madeCommits(invocationLog, api.conversationId)
+        if (advisoryCommits.length)
+          await api
+            .commit(async (tx) => {
               for (const commit of advisoryCommits) await host.emit(tx, Committed, commit)
             }, context)
-        } catch (error) {
-          console.error('coding-tools: recording commits failed:', error)
-        }
+            .catch((error: unknown) =>
+              console.error('coding-tools: recording commits failed:', error),
+            )
       }
     },
   })
@@ -581,8 +610,8 @@ export default function codingTools(
       wrapTool(createBashTool(), (bash) => ({
         ...bash,
         async execute(args, api, context) {
-          if (args.timeout !== undefined) return bash.execute(args, api, context)
-          const timeout = defaultBashTimeout()
+          const explicit = args.timeout !== undefined
+          const timeout = args.timeout ?? defaultBashTimeout()
           try {
             return await bash.execute({ ...args, timeout }, api, context)
           } catch (error) {
@@ -590,7 +619,10 @@ export default function codingTools(
               error instanceof Error &&
               /^Command timed out after [\d.e+-]+ seconds$/.test(error.message)
             )
-              throw new Error(bashTripwireMessage(timeout), { cause: error })
+              throw new Error(
+                explicit ? `${error.message}. ${backgroundHint}` : bashTripwireMessage(timeout),
+                { cause: error },
+              )
             throw error
           }
         },

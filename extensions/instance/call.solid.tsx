@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/collapsible.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { useToolDuration, cn, shortenPath, useSystem, type SolidToolProps } from '@/sdk/solid'
-import { parseJson } from '../../lib/object.shared.ts'
 import { usePreviewTarget } from './link.solid.tsx'
 import { label } from './links.web.ts'
 
@@ -24,6 +23,14 @@ interface Instance {
   url: string
   home: string
   pid: number
+}
+
+function result(output: string): unknown {
+  try {
+    return JSON.parse(output)
+  } catch {
+    return undefined
+  }
 }
 
 function Card(props: { instance: Instance; status: string; call: string }) {
@@ -73,7 +80,7 @@ function Card(props: { instance: Instance; status: string; call: string }) {
               {(open) => (
                 <Button
                   aria-label={`Show preview ${props.instance.url} (call ${props.call.slice(-8)})`}
-                  class="h-auto p-0 font-mono text-[12px] font-normal text-brand hover:underline"
+                  class="h-auto p-0 font-mono text-[0.75rem] font-normal text-brand hover:underline"
                   onClick={(event) => open()(event)}
                   size={null}
                   variant={null}
@@ -91,9 +98,11 @@ function Card(props: { instance: Instance; status: string; call: string }) {
           )}
         </Show>
         <span class="text-muted-foreground/70">{offline()?.toLowerCase() ?? props.status}</span>
-        <span class="ml-auto text-[11px] text-muted-foreground/70">pid {props.instance.pid}</span>
+        <span class="ml-auto text-[0.6875rem] text-muted-foreground/70">
+          pid {props.instance.pid}
+        </span>
       </div>
-      <div class="flex gap-3 text-[11px] text-muted-foreground/70">
+      <div class="flex gap-3 text-[0.6875rem] text-muted-foreground/70">
         <span class="truncate" title={props.instance.home}>
           home {shortenPath(props.instance.home, { home: system()?.machine.home })}
         </span>
@@ -135,7 +144,7 @@ export function InstanceCall(props: SolidToolProps) {
   const id = () => (typeof props.call.args.id === 'string' ? props.call.args.id : undefined)
   const done = () => props.call.status === 'done'
   const failed = () => props.call.status === 'error'
-  const value = createMemo(() => (done() ? parseJson(props.call.output) : undefined))
+  const value = createMemo(() => (done() ? result(props.call.output) : undefined))
   const started = () => {
     const instance = value()
     return action() === 'start' && instance && typeof instance === 'object' && 'url' in instance
@@ -168,7 +177,7 @@ export function InstanceCall(props: SolidToolProps) {
       <ToolContent>
         <Show when={props.call.status === 'running'}>
           <ToolSection>
-            <Shimmer class="text-[12px]">
+            <Shimmer class="text-[0.75rem]">
               {action() === 'start' ? 'booting a second Ultimate…' : `${action()}…`}
             </Shimmer>
           </ToolSection>

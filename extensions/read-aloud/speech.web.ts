@@ -1,10 +1,9 @@
-import { untrack } from 'solid-js'
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { cell } from '../../lib/cell.web.ts'
 import { inProcess, overshadowed } from '../../lib/errors.shared.ts'
-import { sliceWhole } from '../../lib/format.shared.ts'
 import { MAX_SPOKEN } from './voices.shared.ts'
 
-const CHARS_PER_SECOND = 14.5
+export const CHARS_PER_SECOND = 14.5
 
 export type Sentence = {
   text: string
@@ -28,7 +27,8 @@ export type PlayerState = {
 const measured = new Map<number, number>()
 const rateKey = (rate: number) => Math.round(rate * 20) / 20
 
-const charsPerSecond = (rate: number) => measured.get(rateKey(rate)) ?? CHARS_PER_SECOND * rate
+export const charsPerSecond = (rate: number) =>
+  measured.get(rateKey(rate)) ?? CHARS_PER_SECOND * rate
 
 function learn(rate: number, chars: number, seconds: number) {
   if (seconds < 0.8 || chars < 12) return
@@ -81,14 +81,14 @@ export function splitSentences(text: string, final: boolean) {
   return { sentences, pending: rest }
 }
 
-type SpeechEvents = {
+export type SpeechEvents = {
   start: (seconds?: number) => void
   boundary: (charIndex: number) => void
   end: () => void
   blocked: () => void
 }
 
-type SpeechEngine = {
+export type SpeechEngine = {
   say: (text: string, rate: number, events: SpeechEvents) => void
   prefetch?: (text: string) => void
   unlock?: () => void
@@ -104,7 +104,8 @@ export const systemVoices = () => {
   }
 }
 
-const isBlocked = (error: unknown) => error instanceof Error && error.name === 'NotAllowedError'
+export const isBlocked = (error: unknown) =>
+  error instanceof Error && error.name === 'NotAllowedError'
 
 function queueSystemSpeech(
   text: string,
@@ -158,7 +159,7 @@ export function systemVoice(): SpeechEngine {
   }
 }
 
-type AudioLike = {
+export type AudioLike = {
   src: string
   playbackRate: number
   readonly duration: number
@@ -333,10 +334,9 @@ export function createPlayer(options: {
   enabled: () => boolean
   listening: () => boolean
   frame: (fn: () => void) => () => void
-  engine: SpeechEngine
+  engine: () => SpeechEngine
 }) {
-  let wanted = options.engine
-  let engine = wanted
+  let engine = options.engine()
   let items: Sentence[] = []
   const state = cell<PlayerState>({
     index: -1,
@@ -364,7 +364,7 @@ export function createPlayer(options: {
   function play(index: number) {
     const item = items[index]
     if (!item) return
-    if (untrack(options.listening)) {
+    if (options.listening()) {
       engine.halt()
       publish({ index, charIndex: -1, playing: false, paused: true, blocked: false })
       return
@@ -375,7 +375,7 @@ export function createPlayer(options: {
     stopWordClock?.()
     let boundaries = false
     let audible: number | undefined
-    const rate = untrack(options.rate)
+    const rate = options.rate()
     const startedAt = Date.now()
     const show = (at: number) => {
       const charIndex = item.starts.findLast((start) => start <= at) ?? 0
@@ -413,14 +413,15 @@ export function createPlayer(options: {
   }
 
   function pick() {
-    if (wanted === engine) return
+    const picked = options.engine()
+    if (picked === engine) return
     engine.reset()
-    engine = wanted
+    engine = picked
   }
 
   const prefetchNext = () => {
     const next = items[state.get().index + 1]
-    if (next && state.get().playing && wanted === engine) engine.prefetch?.(next.text)
+    if (next && state.get().playing && options.engine() === engine) engine.prefetch?.(next.text)
   }
 
   const halt = () => {
@@ -463,8 +464,7 @@ export function createPlayer(options: {
       else prefetchNext()
     },
     play,
-    switched(next: SpeechEngine) {
-      wanted = next
+    switched() {
       const now = state.get()
       if (now.playing) play(Math.max(0, now.index))
       else pick()
@@ -517,3 +517,5 @@ export function createPlayer(options: {
     },
   }
 }
+
+export type Player = ReturnType<typeof createPlayer>

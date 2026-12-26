@@ -8,9 +8,7 @@ export const UnderUltimate = definePoint<{ conversation: ConversationId | undefi
 export const UnderRow = definePoint<{ conversation: ConversationId }, JSX.Element>(
   'sidebar.under-row',
 )
-export const RowEnd = definePoint<{ conversation: ConversationId }, JSX.Element>('sidebar.row-end')
 export const Unlisted = definePoint<ConversationId | undefined, ReadonlySet<number>>(
   'sidebar.unlisted',
 )
 export const PreviewUp = definePoint<ConversationId | undefined, boolean>('sidebar.preview-up')
-export const ProjectSwitch = definePoint<{ shown: boolean }, JSX.Element>('sidebar.project-switch')

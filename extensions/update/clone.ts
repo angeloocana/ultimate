@@ -1,15 +1,122 @@
-import { sliceWhole } from '../../lib/format.shared.ts'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Git } from '../../lib/git.ts'
-import { fetchOrigin, standing } from '../../lib/fast-forward.ts'
+import type { Git } from '../../lib/fast-forward.ts'
+import { defaultRemote, fetchOrigin, standing } from '../../lib/fast-forward.ts'
+import { compareVersion, parseVersion, pickLatestReleaseTag } from '../../lib/calver.ts'
+import type { Version } from '../../lib/calver.ts'
 import { readJson, writeJson } from '../../lib/json-file.ts'
-import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
+import { meansNone } from '../../lib/errors.shared.ts'
 import { corePath, packagePath } from '../../lib/layers.ts'
 import { acquireLock } from '../../lib/lock.ts'
-import type { Layers, UpdateState } from './refs.ts'
+import { sliceWhole } from '../../lib/format.shared.ts'
+import type { Channel, Layers, UpdateState } from './refs.ts'
 
-const FETCH_EVERY = 60 * 60_000
+export { compareVersion, parseVersion, pickLatestReleaseTag }
+export type { Version }
+
+export const FETCH_EVERY = 60 * 60_000
+export const MIGRATION_GUIDE_CAP = 24_000
+
+export async function latestReleaseTag(git: Git, originDefault: string) {
+  const tag = pickLatestReleaseTag(
+    (await git('tag', '--merged', originDefault, '-l', 'v*')).split('\n'),
+  )
+  return tag ? { tag, commit: await git('rev-parse', `refs/tags/${tag}^{commit}`) } : undefined
+}
+
+const validVersion = (value: unknown) =>
+  typeof value === 'string' && parseVersion(value) ? value.trim() : undefined
+
+export const readVersion = async (root: string) =>
+  validVersion(
+    (await readJson<{ version?: unknown }>(join(root, 'package.json'), {}).catch(meansNone))
+      ?.version,
+  )
+
+export async function versionAtRef(git: Git, ref: string) {
+  const raw = await git('show', `${ref}:package.json`).catch(meansNone)
+  if (!raw) return undefined
+  try {
+    return validVersion((JSON.parse(raw) as { version?: unknown }).version)
+  } catch (error) {
+    return meansNone(error)
+  }
+}
+
+export async function migrationsInRange(git: Git, target: string): Promise<string[]> {
+  return (
+    await git(
+      'diff',
+      '-z',
+      '--name-only',
+      '--diff-filter=A',
+      `HEAD...${target}`,
+      '--',
+      'migrations/',
+    )
+  )
+    .split('\0')
+    .filter((file) => file.endsWith('.md') && file !== 'migrations/README.md')
+    .toSorted()
+}
+
+export async function readMigrationGuides(
+  git: Git,
+  target: string,
+  files: readonly string[],
+  cap = MIGRATION_GUIDE_CAP,
+) {
+  const guides: { path: string; body: string }[] = []
+  let remaining = cap
+  let truncated = false
+  for (const path of files) {
+    if (remaining <= 0) {
+      truncated = true
+      break
+    }
+    const raw = await git('show', `${target}:${path}`)
+    const body = raw.length > remaining ? raw.slice(0, remaining) : raw
+    guides.push({ path, body })
+    remaining -= body.length
+    if (raw.length > body.length) {
+      truncated = true
+      break
+    }
+  }
+  return { guides, truncated }
+}
+
+const aheadOf = async (git: Git, ref: string) =>
+  Number((await git('rev-list', '--left-right', '--count', `HEAD...${ref}`)).split(/\s+/)[0] ?? 0)
+
+export type ChannelTarget =
+  | { kind: 'ref'; ref: string; label: string; latestTag?: string; targetTag?: string }
+  | { kind: 'waiting-for-release'; latestTag: string; originDefault: string }
+  | { kind: 'no-releases'; originDefault: string }
+
+export async function resolveChannelTarget(
+  git: Git,
+  originDefault: string,
+  channel: Channel,
+  devCheckout = false,
+): Promise<ChannelTarget> {
+  const latest = await latestReleaseTag(git, originDefault)
+  const tagField = latest ? { latestTag: latest.tag } : {}
+  if (devCheckout || channel === 'nightly')
+    return { kind: 'ref', ref: originDefault, label: originDefault, ...tagField }
+  if (!latest) return { kind: 'no-releases', originDefault }
+  if ((await aheadOf(git, originDefault)) > 0)
+    return { kind: 'ref', ref: originDefault, label: originDefault, latestTag: latest.tag }
+  if ((await aheadOf(git, latest.commit)) > 0)
+    return { kind: 'waiting-for-release', latestTag: latest.tag, originDefault }
+  return {
+    kind: 'ref',
+    ref: latest.commit,
+    label: latest.tag,
+    latestTag: latest.tag,
+    targetTag: latest.tag,
+  }
+}
 
 export function layersOf(repositoryRelativePaths: string[]): Layers {
   const layers = { core: false, bin: false, lockfile: false, live: false }
@@ -26,7 +133,7 @@ export async function gitPath(git: Git, root: string, name: string) {
   return isAbsolute(path) ? path : join(root, path)
 }
 
-async function fetchedAt(git: Git, root: string) {
+export async function fetchedAt(git: Git, root: string) {
   return stat(await gitPath(git, root, 'FETCH_HEAD')).then(
     (info) => info.mtimeMs,
     () => undefined,
@@ -38,7 +145,10 @@ export async function fetchIfDue(git: Git, root: string, now: number, force = fa
   const cloneFetchStillFresh =
     !force && cloneFetchMtimeMs !== undefined && now - cloneFetchMtimeMs < FETCH_EVERY
   if (cloneFetchStillFresh) return undefined
-  return fetchOrigin(git).then(() => undefined, errorMessage)
+  return fetchOrigin(git).then(
+    () => undefined,
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  )
 }
 
 export async function withLock<T>(
@@ -61,39 +171,78 @@ export async function withLock<T>(
   }
 }
 
+export type CloneState = Omit<
+  UpdateState,
+  | 'root'
+  | 'summary'
+  | 'merge'
+  | 'error'
+  | 'compare'
+  | 'install'
+  | 'restart'
+  | 'updated'
+  | 'preview'
+  | 'autoRestartWhenIdle'
+> & { head: string; remoteHead?: string; diverged?: true }
+
 export async function cloneState(
   git: Git,
   root: string,
-): Promise<
-  Pick<
-    UpdateState,
-    'branch' | 'behind' | 'ahead' | 'commits' | 'layers' | 'refused' | 'fetchedAt'
-  > & {
-    head: string
-    remoteHead?: string
-    diverged?: true
-  }
-> {
-  const head = await git('rev-parse', 'HEAD')
-  const at = await fetchedAt(git, root)
-  const state = await standing(git)
+  options: { channel?: Channel; devCheckout?: boolean } = {},
+): Promise<CloneState> {
+  const channel = options.channel ?? 'stable'
+  const devCheckout = options.devCheckout === true
+  const [head, at, version, origin] = await Promise.all([
+    git('rev-parse', 'HEAD'),
+    fetchedAt(git, root),
+    readVersion(root),
+    defaultRemote(git),
+  ])
+  const resolved = await resolveChannelTarget(git, origin.remote, channel, devCheckout)
+  const state =
+    resolved.kind === 'ref'
+      ? await standing(git, resolved.ref, resolved.label)
+      : await standing(git)
+  const onWrongBranch = Boolean(state.refused?.startsWith('The checkout is on '))
+  const behind = resolved.kind === 'ref' ? state.behind : 0
+  const refused =
+    resolved.kind === 'ref' ? state.refused : state.diverged ? undefined : state.refused
+  const diverged = resolved.kind === 'ref' ? state.diverged : undefined
   const result = {
     head,
     branch: state.branch,
-    behind: state.behind,
+    ...(version ? { version } : {}),
+    channel,
+    ...(devCheckout ? { devCheckout: true as const } : {}),
+    ...('latestTag' in resolved && resolved.latestTag ? { latestTag: resolved.latestTag } : {}),
+    ...(resolved.kind === 'ref' && resolved.targetTag ? { targetTag: resolved.targetTag } : {}),
+    ...(resolved.kind === 'waiting-for-release' && !onWrongBranch
+      ? { waitingForRelease: true as const }
+      : {}),
+    ...(resolved.kind === 'no-releases' && !onWrongBranch ? { noReleases: true as const } : {}),
+    behind,
     ahead: state.ahead,
     commits: [] as UpdateState['commits'],
-    ...(state.refused ? { refused: state.refused } : {}),
-    ...(state.diverged ? { diverged: state.diverged } : {}),
+    ...(refused ? { refused } : {}),
+    ...(diverged ? { diverged } : {}),
     ...(at !== undefined ? { fetchedAt: at } : {}),
   }
-  if (!state.behind) return result
+  if (!behind) return result
   const range = `HEAD..${state.remote}`
-  const log = await git('log', '-5', '--format=%h%x09%s', range)
-  const files = await git('diff', '-z', '--name-only', 'HEAD', state.remote)
+  const [log, files, remoteHead] = await Promise.all([
+    git('log', '-5', '--format=%h%x09%s', range),
+    git('diff', '-z', '--name-only', 'HEAD', state.remote),
+    git('rev-parse', state.remote),
+  ])
+  const [targetVersion, migrations] = await Promise.all([
+    versionAtRef(git, remoteHead),
+    migrationsInRange(git, remoteHead),
+  ])
   return {
     ...result,
-    remoteHead: await git('rev-parse', state.remote),
+    remoteHead,
+    ...(targetVersion ? { targetVersion } : {}),
+    ...(migrations.length ? { migrations } : {}),
     commits: log
       .split('\n')
       .filter(Boolean)
@@ -107,7 +256,7 @@ export async function cloneState(
 
 export const SUMMARY_INPUT_CAP = 12_000
 
-const SUMMARY_COMMITS = 200
+export const SUMMARY_COMMITS = 200
 
 export const updateMessages = (git: Git, range: string) =>
   git('log', `--max-count=${SUMMARY_COMMITS}`, '--format=%s%n%n%b', range)
@@ -129,7 +278,7 @@ export async function summaryFor(
   file: string,
   range: string,
   commitMessages: () => Promise<string>,
-  askWhenNotPolling?: (input: string) => Promise<string | null | undefined>,
+  askWhenNotPolling?: (input: string) => Promise<string | undefined>,
 ): Promise<string[] | undefined> {
   const cached = await readJson<{ range?: string; lines?: string[] }>(file, {})
   if (cached.range === range) return cached.lines?.length ? cached.lines : undefined
@@ -137,7 +286,6 @@ export async function summaryFor(
   const text = await askWhenNotPolling(sliceWhole(await commitMessages(), SUMMARY_INPUT_CAP)).catch(
     meansNone,
   )
-  if (text === null) return undefined
   const attemptedSummaryLines = text === undefined ? [] : summaryLines(text)
   await writeJson(file, { range, lines: attemptedSummaryLines })
   return attemptedSummaryLines.length ? attemptedSummaryLines : undefined

@@ -1,28 +1,21 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { context } from '../../server/harness.ts'
 import { extensionGraph } from '../../scripts/deps.ts'
-import { defaultOff } from '../../shared/extension-api.ts'
 import { fauxServer, removeTemp, temp } from '../helpers.ts'
-import { linkServerSource } from '../server-source.ts'
 
 // Each case boots its own server on its own home; a few at a time keep the machine responsive.
 vi.setConfig({ maxConcurrency: 6 })
 
 const graph = extensionGraph(resolve('extensions'))
 const optional = [...graph].filter(([, entry]) => !entry.core).map(([name]) => name)
-const defaultOn = optional.filter((name) => !defaultOff.includes(name))
 const core = [...graph].filter(([, entry]) => entry.core).map(([name]) => name)
-const enabledByDefault = [...core, ...defaultOn].toSorted()
-
-let source: string
-beforeAll(async () => {
-  source = await linkServerSource(await temp('ultimate-disable-each-source-'), [...graph.keys()])
-})
 
 /** A faux server on the built-ins with `disable` in the user's settings, and what it reports. */
-async function boot(disable: readonly string[]) {
+async function boot(disable: string[]) {
+  // Each home holds a full source copy (about 1,000 files): it goes when its case ends, since deleting all of them in
+  // one afterAll took over its 10 s timeout under load.
   const home = await temp('ultimate-disable-each-')
   await mkdir(join(home, 'project'))
   await mkdir(join(home, '.ultimate'))
@@ -31,7 +24,7 @@ async function boot(disable: readonly string[]) {
     JSON.stringify({ extensions: { disable } }),
   )
   const server = await fauxServer({
-    ultimateRoot: source,
+    ultimateRoot: resolve('.'),
     projectRoot: join(home, 'project'),
     userHome: home,
     home: join(home, 'state'),
@@ -39,11 +32,11 @@ async function boot(disable: readonly string[]) {
   try {
     const info = server.extensions.info()
     const agent = await server.root.agent(context)
-    expect(info.flatMap((entry) => (entry.server?.error ? [entry.name] : []))).toEqual([])
-    expect(server.extensions.catalogue().missing).toEqual([])
     return {
       enabled: info.filter((entry) => entry.enabled).map((entry) => entry.name),
+      errors: info.flatMap((entry) => (entry.server?.error ? [entry.name] : [])),
       diagnostics: server.system.current().extensionDiagnostics,
+      missing: server.extensions.catalogue().missing,
       tools: agent.tools.map((tool) => tool.name),
     }
   } finally {
@@ -52,52 +45,31 @@ async function boot(disable: readonly string[]) {
   }
 }
 
-it('knows optional extensions and the core tier', () => {
-  expect(optional.length).toBeGreaterThan(10)
-  expect(core).toEqual(expect.arrayContaining(['conversations', 'subagents', 'workspaces']))
-})
-
-/**
- * What turning each required built-in off keeps off with it, in the order reported: each default-on built-in that
- * declares `requires`, with the requirement of its own that is off.
- */
-const keptOff: Record<string, [name: string, requires: string][]> = {
-  dictation: [['side-chat', 'dictation']],
-  inbox: [['work', 'inbox']],
-  'page-agent': [['side-chat', 'page-agent']],
-  questions: [
-    ['inbox', 'questions'],
-    ['work', 'inbox'],
-  ],
-  'read-aloud': [['side-chat', 'read-aloud']],
-  system: [['ui', 'system']],
+/** What turning each required built-in off keeps off with it: the default-on built-ins that declare `requires`. */
+const keptOff: Record<string, string[]> = {
+  system: ['ui'],
 }
 
-it.concurrent.each(defaultOn)('boots cleanly with %s disabled', async (name) => {
+it.concurrent.each(optional)('boots cleanly with %s disabled', async (name) => {
   const state = await boot([name])
-  const kept = keptOff[name] ?? []
-  const off = [name, ...kept.map(([other]) => other)]
-  expect(state.enabled.toSorted()).toEqual(enabledByDefault.filter((entry) => !off.includes(entry)))
+  expect(state.enabled).not.toContain(name)
+  expect(state.errors).toEqual([])
   expect(state.diagnostics).toEqual(
-    kept.map(([other, requires]) => `${other} stays off: it requires ${requires}, which is off`),
+    (keptOff[name] ?? []).map((other) => `${other} stays off: it requires ${name}, which is off`),
   )
-  expect(state.tools).toContain('bash')
-})
-
-it.concurrent('boots cleanly with all default-off extensions explicitly disabled', async () => {
-  const state = await boot(defaultOff)
-  expect(state.enabled.toSorted()).toEqual(enabledByDefault)
-  expect(state.diagnostics).toEqual([])
+  expect(state.missing).toEqual([])
   expect(state.tools).toContain('bash')
 })
 
 it.concurrent('keeps every core-tier extension enabled when settings disable them all', async () => {
   const state = await boot(core)
   expect(state.enabled).toEqual(expect.arrayContaining(core))
+  expect(state.errors).toEqual([])
   expect(state.diagnostics.toSorted()).toEqual(
     core
       .map((name) => `${name} is core and stays enabled; extensions.disable ignores it`)
       .toSorted(),
   )
+  expect(state.missing).toEqual([])
   expect(state.tools).toEqual(expect.arrayContaining(['bash', 'subagent']))
 })

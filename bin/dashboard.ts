@@ -1,7 +1,7 @@
+import { sliceWhole } from '../lib/format.shared.ts'
 import { appendFileSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 import { createLogUpdate } from 'log-update'
-import { sliceWhole } from '../lib/format.shared.ts'
 import type { CoreReport } from '../server/supervisor-protocol.ts'
 
 const terminalSafeText = (text: string) =>

@@ -27,13 +27,13 @@ it('reports a new HEAD after a commit that only touches files no source watcher 
     '-m',
     'a',
   )
-  const before = await git(root, 'rev-parse', '--short', 'HEAD')
   const host = {
     ultimateRoot: root,
     projectRoot: root,
     userHome: join(home, 'user'),
     database: join(home, 'db.sqlite'),
     build: () => ({ id: 'test' }),
+    draining: () => undefined,
     modelRuntime: { refresh: async () => {} },
   } as unknown as PreparedHost
   const viteIgnoresGitAndThisCommitTouchesNothingElseWatched: Watch = (attach) =>
@@ -49,13 +49,7 @@ it('reports a new HEAD after a commit that only touches files no source watcher 
     () => {},
   )
   try {
-    expect(system.current().code).toEqual({
-      ultimateRoot: root,
-      branch: 'main',
-      sha: before,
-      dirty: false,
-      coreStale: false,
-    })
+    const before = system.current().code.sha
     await writeFile(join(root, '.ultimate/archive/note.md'), 'archived\n')
     await git(root, 'add', '.')
     await git(

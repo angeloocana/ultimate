@@ -13,22 +13,20 @@ import { Form } from '@/components/ui/form.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
 import { Provided } from '../sdk/parts.solid.tsx'
 import { escapeHeld } from '../sdk/shortcuts.ts'
-import type { PromptBoxProps, UploadSource } from '../sdk/types.ts'
+import type { PromptBoxProps } from '../sdk/types.ts'
 import {
   Dictation,
   errorMessage,
   FileUpload,
   formatBytes,
-  PromptRecorder,
   touchKeyboard,
   writerNow,
   writingAs,
 } from '../sdk/hooks.ts'
 import { useAllProvided } from '../sdk/contribution.solid.tsx'
 import { imageMimeTypes } from '../../../shared/protocol.ts'
-import { withAttachments } from '../../../lib/attachments.shared.ts'
 import { Attached, cancelUpload, createAttach } from './attach.solid.tsx'
-import { attached } from './attachments.ts'
+import { attached, withAttachments } from './attachments.ts'
 import { bindLongPress } from './hold.ts'
 import type { DraftFile, PastedImage } from './attachments.ts'
 import {
@@ -92,20 +90,6 @@ function createDraftState(props: PromptBoxProps) {
 const readValue = (props: PromptBoxProps) => () => props.value ?? ''
 const writeValue = (props: PromptBoxProps) => (next: string) => props.onValue?.(next)
 const reportUploading = (props: PromptBoxProps) => (busy: boolean) => props.onUploading?.(busy)
-function sent(target: DraftStore, gone: Promise<void>) {
-  return new Promise<boolean>((resolve) => {
-    if (!target.get().sending) return resolve(true)
-    const stop = target.subscribe(() => {
-      if (target.get().sending) return
-      stop()
-      resolve(true)
-    })
-    void gone.then(() => {
-      stop()
-      resolve(false)
-    })
-  })
-}
 
 export function PromptBox(props: PromptBoxProps) {
   const { draft, value, bound } = createDraftState(props)
@@ -120,26 +104,10 @@ export function PromptBox(props: PromptBoxProps) {
   const uploads = createMemo(() =>
     allowsFiles() ? provided().filter((upload) => upload !== undefined) : [],
   )
-  const general = () => uploads().findLast((upload) => !upload.accepts)
-  const pickable = () =>
-    general()
-      ? undefined
-      : [
-          ...(allowsImages() ? imageMimeTypes : []),
-          ...uploads().map((upload) => `${upload.accepts}*`),
-        ].join(',')
-  let mounted = true
-  let unmount!: () => void
-  const gone = new Promise<void>((resolve) => {
-    unmount = resolve
-  })
-  onCleanup(() => {
-    mounted = false
-    unmount()
-  })
+  const general = () => uploads().at(-1)
+  const pickable = () => (general() ? undefined : imageMimeTypes.join(','))
   const [level, setLevel] = createSignal<number>()
   const [heard, setHeard] = createSignal<{ text: string; pending: boolean }>()
-  const [recording, setRecording] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
 
   const setError = (message: string | undefined) => draft().set({ error: message })
@@ -157,7 +125,6 @@ export function PromptBox(props: PromptBoxProps) {
     disabled: () => !!props.loading || !!props.disabled || draft().get().sending,
     uploads,
     inlineImages: allowsImages,
-    conversation: () => props.conversation,
   })
   const uploading = () => files().some((file) => !attached(file))
   const empty = () =>
@@ -196,7 +163,7 @@ export function PromptBox(props: PromptBoxProps) {
       if (current.get().files === submitted.files) current.set({ files: [] })
     } catch (failure) {
       if (current.key && current.get().revision === submitted.revision)
-        current.set({ text: storedText(current) })
+        current.set({ text: localStorage.getItem(current.key) ?? '' })
       setError(errorMessage(failure))
     } finally {
       current.set({ sending: false })
@@ -256,14 +223,7 @@ export function PromptBox(props: PromptBoxProps) {
     }
   })
 
-  const signal = () =>
-    recording()
-      ? 'recording'
-      : level() !== undefined
-        ? 'listening'
-        : props.running
-          ? 'running'
-          : 'idle'
+  const signal = () => (level() !== undefined ? 'listening' : props.running ? 'running' : 'idle')
 
   const attachButton = () => (
     <Show when={canAttach()}>
@@ -300,22 +260,6 @@ export function PromptBox(props: PromptBoxProps) {
   const controls = () => (
     <>
       {attachButton()}
-      <Show when={canAttach()}>
-        <Provided
-          input={{
-            name: props.name,
-            draft: props.draft ?? `box:${props.name}`,
-            attach: async (picked: readonly File[], source: UploadSource = 'recording') => {
-              const target = draft()
-              const settled = await sent(target, gone)
-              return settled && mounted && draft() === target && attach.attach(picked, source)
-            },
-            recording: setRecording,
-          }}
-          last
-          point={PromptRecorder}
-        />
-      </Show>
       <Show when={props.dictation !== false && !props.disabled}>
         <Provided
           input={{
@@ -428,42 +372,39 @@ export function PromptBox(props: PromptBoxProps) {
     <div class={cn('grid', minimal() && 'min-w-48 flex-1')}>
       {textarea()}
       <Show when={heard()}>
-        {(words) => {
-          let element!: HTMLDivElement
-          const follow = () => {
-            element.scrollTop =
-              editor && editor.scrollHeight > editor.clientHeight
-                ? editor.scrollTop
-                : element.scrollHeight
-          }
-          createEffect(() => [text(), words().text, words().pending], follow)
-          onSettled(() => {
-            const field = editor
-            field?.addEventListener('scroll', follow)
-            return () => field?.removeEventListener('scroll', follow)
-          })
-          return (
-            <div
-              aria-hidden="true"
-              class={cn(
-                'pointer-events-none [grid-area:1/1] overflow-hidden font-sans leading-relaxed break-words whitespace-pre-wrap',
-                minimal()
-                  ? 'max-h-60 px-3 py-1.5 text-[13px]'
-                  : 'max-h-80 px-3.5 pt-3 pb-1 text-[14px]',
-              )}
-              data-ui="prompt-heard"
-              ref={element}
-            >
-              <span>{text()}</span>
-              <span class="text-muted-foreground/70">
-                {`${text() && !/\s$/.test(text()) && words().text ? ' ' : ''}${words().text}`}
-              </span>
-              <Show when={words().pending}>
-                <LoaderCircle class="ml-1 inline size-3 align-[-1px] text-muted-foreground motion-safe:animate-spin" />
-              </Show>
-            </div>
-          )
-        }}
+        {(words) => (
+          <div
+            aria-hidden="true"
+            class={cn(
+              'pointer-events-none [grid-area:1/1] overflow-hidden font-sans leading-relaxed break-words whitespace-pre-wrap',
+              minimal()
+                ? 'max-h-60 px-3 py-1.5 text-[0.8125rem]'
+                : 'max-h-80 px-3.5 pt-3 pb-1 text-[0.875rem]',
+            )}
+            data-ui="prompt-heard"
+            ref={(element) => {
+              const follow = () => {
+                element.scrollTop =
+                  editor && editor.scrollHeight > editor.clientHeight
+                    ? editor.scrollTop
+                    : element.scrollHeight
+              }
+              createEffect(() => [text(), words().text, words().pending], follow)
+              onSettled(() => {
+                editor?.addEventListener('scroll', follow)
+                return () => editor?.removeEventListener('scroll', follow)
+              })
+            }}
+          >
+            <span>{text()}</span>
+            <span class="text-muted-foreground/70">
+              {`${text() && !/\s$/.test(text()) && words().text ? ' ' : ''}${words().text}`}
+            </span>
+            <Show when={words().pending}>
+              <LoaderCircle class="ml-1 inline size-3 align-[-1px] text-muted-foreground motion-safe:animate-spin" />
+            </Show>
+          </div>
+        )}
       </Show>
     </div>
   )
@@ -475,8 +416,8 @@ export function PromptBox(props: PromptBoxProps) {
         'block min-h-0 w-full resize-none rounded-none border-0 bg-transparent font-sans leading-relaxed outline-none [grid-area:1/1] focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60',
         heard() && 'text-transparent caret-foreground',
         minimal()
-          ? 'max-h-60 min-w-48 flex-1 px-3 py-1.5 text-[13px]'
-          : 'max-h-80 px-3.5 pt-3 pb-1 text-[14px]',
+          ? 'max-h-60 min-w-48 flex-1 px-3 py-1.5 text-[0.8125rem]'
+          : 'max-h-80 px-3.5 pt-3 pb-1 text-[0.875rem]',
       )}
       data-conversation={props.conversation}
       data-resume={`prompt:${props.draft ?? props.name}`}
@@ -551,7 +492,7 @@ export function PromptBox(props: PromptBoxProps) {
           </div>
           <Show when={value().error ?? props.blocked}>
             {(message) => (
-              <p class="px-1 font-mono text-[11px] break-words text-error" role="alert">
+              <p class="px-1 font-mono text-[0.6875rem] break-words text-error" role="alert">
                 {message()}
               </p>
             )}
@@ -573,7 +514,7 @@ export function PromptBox(props: PromptBoxProps) {
           <div class="flex max-w-full min-w-0 shrink-0 items-center gap-0.5">
             <span
               class={cn(
-                'mr-1.5 truncate font-mono text-[11px]',
+                'mr-1.5 truncate font-mono text-[0.6875rem]',
                 value().error || props.blocked ? 'text-error' : 'text-muted-foreground/70',
               )}
             >
@@ -588,17 +529,13 @@ export function PromptBox(props: PromptBoxProps) {
   )
 }
 
-function Hairline(props: {
-  signal: 'idle' | 'running' | 'listening' | 'recording'
-  level: number | undefined
-}) {
+function Hairline(props: { signal: 'idle' | 'running' | 'listening'; level: number | undefined }) {
   return (
     <span
       aria-hidden="true"
       class={cn(
         'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden transition-colors',
         props.signal === 'idle' && 'bg-brand/0 group-focus-within/keel:bg-brand/70',
-        props.signal === 'recording' && 'bg-error',
       )}
       data-ui="prompt-hairline"
     >

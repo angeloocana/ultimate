@@ -1,36 +1,19 @@
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { beforeAll, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
 import { UiState } from '../shared/ui-state.ts'
 import { fauxServer, post, temp, until } from './helpers.ts'
-import { linkServerSource } from './server-source.ts'
-
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await linkServerSource(await temp(), [
-    'automations',
-    'conversations',
-    'lineage',
-    'messages',
-    'models',
-    'subagents',
-    'workspaces',
-  ])
-})
 
 async function fixture() {
   const home = await temp('ultimate-reopen-')
-  const projectRoot = join(home, 'project')
-  await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot,
-    projectRoot,
-    userHome: join(home, 'user'),
-    home: join(home, 'state'),
+    ultimateRoot: resolve('.'),
+    projectRoot: home,
+    userHome: home,
+    home,
   })
   const seed = await server.harness.commit(
     (tx) => tx.appendEntry(server.root.id, { kind: 'test.seed' }),
@@ -100,12 +83,12 @@ it('resumes ancestors in the commit that places any input, typed or extension', 
   }
 })
 
-it('a message, and one sent by an automation run, resume a concluded recipient', async () => {
+it('a message, and one sent on an automation fire, resume a concluded recipient', async () => {
   const f = await fixture()
   try {
     const target = f.unrelated.id
     await f.conclude([target])
-    // Every run, typed or an automation's, sends `target` a one-way message, then answers.
+    // Every run, typed or woken by an automation, sends `target` a one-way message, then answers.
     const route: FauxResponseFactory = (transcript) => {
       f.server.host.faux!.appendResponses([route])
       return transcript.messages.at(-1)?.role === 'toolResult'
@@ -125,8 +108,8 @@ it('a message, and one sent by an automation run, resume a concluded recipient',
       post(f.server, `/api/extensions/automations/actions/${name}`, { args })
     const created = await action('create', {
       name: 'relay',
-      prompt: `message #${target} one-way`,
       schedule: 'in 1h',
+      subscribers: [f.server.root.id],
     })
     expect(created).toMatchObject({ status: 200, data: { result: { id: 'A1' } } })
     expect((await action('run', { id: 'A1' })).status).toBe(200)

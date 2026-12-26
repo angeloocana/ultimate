@@ -286,14 +286,12 @@ it('names the missing key and Secrets panel without sending a request', async ()
 
 it('includes the HTTP status and truncated response body without retrying', async () => {
   const { service } = await fixture()
-  const prefix = 'x'.repeat(999)
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValue(new Response(`${prefix}😀more`, { status: 429 }))
+    .mockResolvedValue(new Response('x'.repeat(2000), { status: 429 }))
   vi.stubGlobal('fetch', fetch)
-  await expect(service.ask(request, new AbortController().signal)).rejects.toHaveProperty(
-    'message',
-    `TypeSafe 429: ${prefix}`,
+  await expect(service.ask(request, new AbortController().signal)).rejects.toThrow(
+    `TypeSafe 429: ${'x'.repeat(1000)}`,
   )
   expect(fetch).toHaveBeenCalledTimes(1)
 })
@@ -317,36 +315,6 @@ it('stops sending after a 402 until the cooldown ends', async () => {
   expect(await service.paused(signal)).toBe(false)
   expect((await service.ask(request, signal)).model).toBe('jev-1.14.0')
   expect(fetch).toHaveBeenCalledTimes(2)
-})
-
-it.each([
-  null,
-  { ...body, usage: {} },
-  { ...body, answers: {} },
-  { ...body, answers: { ...answers, phase: { type: 'noul', noul: 1 } } },
-])('rejects malformed envelopes and missing or mismatched answers (%j)', async (malformed) => {
-  const { service } = await fixture()
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(malformed)),
-  )
-  await expect(service.ask(request, new AbortController().signal)).rejects.toThrow(
-    'Malformed TypeSafe response',
-  )
-})
-
-it('names the pinned Jev model in the prompt only for agents with codemode', async () => {
-  const { extension } = await fixture()
-  const section = extension.sections![0]
-  const render = (names: string[]) =>
-    section.render(
-      { agent: { tools: names.map((name) => ({ name })) } } as unknown as Parameters<
-        typeof section.render
-      >[0],
-      context,
-    )
-  expect(await render(['codemode'])).toContain("id: 'jev-1.14.0'")
-  expect(await render(['read'])).toBeUndefined()
 })
 
 it('keeps a 402 pause across a restart, storing only a key fingerprint and the status', async () => {

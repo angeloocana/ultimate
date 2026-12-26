@@ -6,7 +6,7 @@ const allowProcessExitWhenUnref = (handle: Handle, unref: boolean | undefined) =
   return handle
 }
 
-export const MAX_TIMER_MS = 2 ** 31 - 1
+const MAX_TIMER_MS = 2 ** 31 - 1
 const fits = (ms: number) => {
   if (ms > MAX_TIMER_MS)
     throw new RangeError(
@@ -75,19 +75,14 @@ export function within<T>(
   error: () => Error,
   signal?: AbortSignal,
 ): Promise<T> {
-  if (signal?.aborted) return work
   let cancel: Cancel | undefined
-  const drop = () => cancel?.()
   return Promise.race([
     work,
     new Promise<never>((_resolve, reject) => {
       cancel = deadline(timeoutMs, () => reject(error()))
-      signal?.addEventListener('abort', drop, { once: true })
+      signal?.addEventListener('abort', () => cancel?.(), { once: true })
     }),
-  ]).finally(() => {
-    cancel?.()
-    signal?.removeEventListener('abort', drop)
-  })
+  ]).finally(() => cancel?.())
 }
 
 export const retryAfter = (

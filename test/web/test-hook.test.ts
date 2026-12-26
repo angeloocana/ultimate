@@ -1,4 +1,4 @@
-import type { ConversationView, ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationView } from '@earendil-works/pi-durable'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApi } from '../../web/src/sdk/api.ts'
 import { createStore } from '../../web/src/sdk/store.ts'
@@ -12,11 +12,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   sessionStorage.clear()
 })
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-  vi.useRealTimers()
-})
+afterEach(() => vi.useRealTimers())
 
 function setup() {
   const sources: FakeSource[] = []
@@ -109,7 +105,7 @@ it('until idle counts a turn too short to show busy by its answer, and times out
 })
 
 // A branch waited 35 minutes on `workspaces.submission-landed`, a name nothing emits, while its landing failed (#531986).
-it('until names an unknown event, a failed event, and a timed-out event', async () => {
+it('until fails at once on an unknown event, and on the event that fails the awaited one', async () => {
   const { hook, main, server } = setup()
   main.send('system', {
     extensions: [
@@ -138,74 +134,4 @@ it('until names an unknown event, a failed event, and a timed-out event', async 
   expect(String(await landing)).toContain(
     'workspaces.landing-failed instead of workspaces.landed: {"submission":"s1"',
   )
-  const missing = hook
-    .until({ event: 'workspaces.landed', where: { submission: 's2' } }, { timeoutMs: 200 })
-    .catch((error: unknown) => error)
-  await vi.advanceTimersByTimeAsync(200)
-  expect(String(await missing)).toContain(
-    'Timed out after 0.2s: no matching workspaces.landed event',
-  )
 })
-
-it('exposes the page api, so a driven page sets up state with one call', async () => {
-  const { hook, fetch } = setup()
-  await hook.api.configure(
-    { model: { provider: 'openai-codex', modelId: 'gpt-6.1-sol' } },
-    1 as ConversationId,
-  )
-  const [url, init] = fetch.mock.calls.at(-1)!
-  expect(url).toBe('/api/conversations/1/configure')
-  expect(JSON.parse(init?.body as string)).toEqual({
-    model: { provider: 'openai-codex', modelId: 'gpt-6.1-sol' },
-  })
-})
-
-it.each(['{', 'null', '{"sent":"bad"}', '{"sent":[[1,null]]}', '{"sent":[],"last":"bad"}'])(
-  'recovers from a corrupt ultimate.sent record (%s)',
-  async (record) => {
-    sessionStorage.setItem('ultimate.sent', record)
-    const { hook, list } = setup()
-    expect(sessionStorage.getItem('ultimate.sent')).toBeNull()
-    expect(await hook.send('hello')).toEqual({ conversation: 1, submissionId: 9 })
-    const waiting = hook.until('idle')
-    list(true)
-    list(false)
-    expect(await waiting).toEqual({ conversation: 1 })
-  },
-)
-
-it.each(['full', 'blocked'])(
-  'submits and tracks turns in memory when sessionStorage is %s',
-  async (mode) => {
-    const fail = () => {
-      throw new DOMException(mode, mode === 'full' ? 'QuotaExceededError' : 'SecurityError')
-    }
-    if (mode === 'blocked') {
-      vi.stubGlobal('sessionStorage', sessionStorage)
-      Object.defineProperty(globalThis, 'sessionStorage', { get: fail, configurable: true })
-    } else {
-      const store = new Map<string, string>()
-      vi.stubGlobal('sessionStorage', {
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: vi.fn<Storage['setItem']>(fail),
-        removeItem: (key: string) => store.delete(key),
-      })
-    }
-    const { hook, list, fetch } = setup()
-    expect(await hook.send('hello')).toEqual({ conversation: 1, submissionId: 9 })
-    expect(fetch).toHaveBeenCalledWith('/api/conversations/1/submit', expect.anything())
-    let done = false
-    const waiting = hook.until('idle').then((value) => {
-      done = true
-      return value
-    })
-    list(false)
-    await vi.advanceTimersByTimeAsync(10)
-    expect(done).toBe(false)
-    list(true)
-    await vi.advanceTimersByTimeAsync(10)
-    expect(done).toBe(false)
-    list(false)
-    expect(await waiting).toEqual({ conversation: 1 })
-  },
-)

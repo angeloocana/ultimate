@@ -1,7 +1,7 @@
 import type { EntryRecord, ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js'
 import type { Accessor } from 'solid-js'
-import { api, errorMessage } from '../sdk/hooks.ts'
+import { api } from '../sdk/hooks.ts'
 import { reachedFork } from './fork.ts'
 import { gapAfter, mergeRows } from './history.ts'
 
@@ -22,6 +22,8 @@ async function read(
   } while (next !== undefined)
   return { rows, before: undefined }
 }
+
+const message = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure))
 
 export function createHistory(
   id: ConversationId | undefined,
@@ -59,7 +61,7 @@ export function createHistory(
         if (fills.signal.aborted) return
         requestedGaps.delete(key)
         gapsAwaitingRetry.push([after, upTo])
-        setError(errorMessage(failure))
+        setError(message(failure))
       } finally {
         if (!fills.signal.aborted) setFilling((count) => count - 1)
       }
@@ -112,7 +114,7 @@ export function createHistory(
       setBefore(target ?? page.before)
       if (target === undefined) setExhausted(page.before === undefined)
     } catch (failure) {
-      if (!controller.signal.aborted) setError(errorMessage(failure))
+      if (!controller.signal.aborted) setError(message(failure))
     } finally {
       if (!controller.signal.aborted) {
         paging = null

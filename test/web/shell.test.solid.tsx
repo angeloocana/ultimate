@@ -13,7 +13,7 @@ vi.mock('../../web/src/sdk/client.ts', async () => {
     registry: createRegistry(),
     uiState: createUiState(undefined),
     api: {},
-    reportCompact: () => {},
+    reportWhen: () => {},
   }
 })
 vi.mock('../../web/src/sdk/resume.ts', () => ({ covered: () => false, rendered: () => {} }))
@@ -313,61 +313,6 @@ it('reports a throwing overlay with its JavaScript frames', async () => {
   fetch.mockRestore()
   expect(sent.mock.calls[0][0]).toMatch(/at BrokenOverlay \(.*shell\.test\.solid\.tsx/)
   expect(sent.mock.calls[0][0]).toContain('overlay broke')
-  await registry.setLoaders({})
-})
-
-it('shows an error card when a web.tsx facet loader rejects', async () => {
-  await registry.setLoaders({
-    'extensions/agent/web.solid.tsx': async () => ({
-      default: {
-        surfaces: [{ id: 'agent', title: 'Agent', icon: () => null, component: () => null }],
-      },
-    }),
-    'extensions/legacy/web.tsx': () =>
-      Promise.reject(
-        new Error('rename web.tsx to web.solid.tsx; see Moving a React facet to Solid'),
-      ),
-  })
-  registry.receiveSystem()
-  const container = renderSolid(() => <App />)
-  flush()
-  await settle()
-  const card = container.querySelector('[data-extension-error="legacy"]')?.textContent
-  expect(card).toContain('rename web.tsx to web.solid.tsx')
-  expect(card).toContain('Moving a React facet to Solid')
-  await registry.setLoaders({})
-})
-
-// Commit 2898f20a: the stack named `extensions/<name>/web.solid.tsx`, a file an extension with only `web.tsx` or a
-// server facet does not have.
-it('names the folder and the web facet of an extension that failed to install', async () => {
-  const sent = vi.fn<(report: string) => void>()
-  await registry.setLoaders({
-    'extensions/agent/web.solid.tsx': async () => ({
-      default: {
-        surfaces: [{ id: 'agent', title: 'Agent', icon: () => null, component: () => null }],
-      },
-    }),
-    'extensions/broken/web.solid.tsx': () => Promise.reject(new Error('install failed')),
-    'extensions/reporter/web.solid.tsx': async () => ({
-      default: {
-        provides: [provide(ErrorReport, () => () => ({ title: 'Report it', send: sent }))],
-      },
-    }),
-  })
-  registry.receiveSystem()
-  const container = renderSolid(() => <App />)
-  flush()
-  await settle()
-  const card = container.querySelector('[data-extension-error="broken"]')!.parentElement!
-  expect(card.textContent).toContain('extensions/broken · not loaded')
-  expect(card.textContent).not.toContain('web.solid.tsx')
-  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }))
-  card.querySelector<HTMLButtonElement>('button[aria-label="Report it: broken failed"]')!.click()
-  await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce())
-  fetch.mockRestore()
-  expect(sent.mock.calls[0][0]).toContain('the web facet did not load')
-  expect(sent.mock.calls[0][0]).not.toContain('web.solid.tsx')
   await registry.setLoaders({})
 })
 

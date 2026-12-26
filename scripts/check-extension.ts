@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { reactFacetRemoved } from '../lib/discovery.ts'
 
 const clone = resolve(import.meta.dirname, '..')
@@ -53,21 +54,11 @@ const temp = mkdtempSync(join(tmpdir(), 'ultimate-check-extension-'))
 let status = 1
 try {
   symlinkSync(join(clone, 'node_modules'), join(temp, 'node_modules'))
-  const scopes = new Map<string, string>()
+  mkdirSync(join(temp, 'ext'))
   const links = folders.map((folder) => {
-    const parent = dirname(folder)
-    const config = dirname(parent)
-    const root =
-      basename(parent) === 'extensions' && basename(config) === '.ultimate'
-        ? dirname(config)
-        : parent
-    let scope = scopes.get(root)
-    if (scope === undefined) {
-      scope = `scope-${scopes.size}`
-      symlinkSync(root, join(temp, scope))
-      scopes.set(root, scope)
-    }
-    return join(scope, relative(root, folder))
+    const link = `ext/${basename(folder)}`
+    symlinkSync(folder, join(temp, link))
+    return { link, folder }
   })
   const cloneOptions = JSON.parse(
     readFileSync(join(clone, 'tsconfig.json'), 'utf8'),
@@ -84,7 +75,7 @@ try {
           ]),
         ),
       },
-      include: links.flatMap((link) => [join(link, 'web.solid.tsx'), join(link, 'server.ts')]),
+      include: ['ext/*/web.solid.tsx', 'ext/*/server.ts'],
     }),
   )
   const tsc = spawnSync(join(clone, 'node_modules/.bin/tsc'), ['-p', '.', '--pretty', 'false'], {
@@ -92,7 +83,7 @@ try {
     encoding: 'utf8',
   })
   let output = (tsc.stdout + tsc.stderr).replaceAll(temp + '/', '')
-  for (const [root, scope] of scopes) output = output.replaceAll(`${scope}/`, `${root}/`)
+  for (const { link, folder } of links) output = output.replaceAll(`${link}/`, `${folder}/`)
   process.stdout.write(output)
   status = tsc.status ?? 1
   if (status === 0) console.log(`${folders.length} extension(s) type-check.`)

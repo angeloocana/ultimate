@@ -1,4 +1,4 @@
-// Pi upstream: @earendil-works/pi-durable@1.9.0 src/tools/bash.ts — internal bash exit_code diagnostic message drives exitOf. Drop when Pi exports structured bash outcomes.
+// Pi upstream: @earendil-works/pi-durable@1.10.0 src/tools/bash.ts — internal bash exit_code diagnostic message drives exitOf. Drop when Pi exports structured bash outcomes.
 import { X } from '@lucide/solid'
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import { AnsiOutput } from '@/components/ai/ansi-output.solid.tsx'
@@ -18,11 +18,10 @@ import {
   type SolidToolProps,
   type ToolCallView,
 } from '@/sdk/solid'
-import { stringOrEmpty } from '../../lib/object.shared.ts'
 import { formatBashCommand } from './bash-command.web.ts'
 import type { BashStep } from './bash-command.web.ts'
 import { CodeBlock } from './code.solid.tsx'
-import { Caret, useFollow, usePath } from './display.solid.tsx'
+import { Caret, text, useFollow, usePath } from './display.solid.tsx'
 import { CancelAction } from './refs.ts'
 
 function exitOf(call: ToolCallView): { label: string; ok: boolean } | undefined {
@@ -126,7 +125,7 @@ function CancelCall(props: { callId: string }) {
 }
 
 function useCommand(call: () => ToolCallView) {
-  const command = createMemo(() => stringOrEmpty(call().args.command))
+  const command = createMemo(() => text(call().args.command))
   const display = createMemo(() => formatBashCommand(command()))
   const parsed = () => display().steps.some((step) => step.programs.length > 0)
   const firstLine = () => command().split('\n')[0]

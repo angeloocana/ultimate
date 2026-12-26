@@ -143,16 +143,6 @@ async function fixture(events: EventRecord[] = [], summaries: ConversationSummar
 }
 const names = (rows: SystemRow[]) => rows.map((row) => row.name)
 
-it('keeps whole emoji in event summaries shown in System', async () => {
-  const prefix = 'a'.repeat(197)
-  const f = await fixture([event(1, 'x.one', 1, `${prefix}😀😀`)])
-  try {
-    expect((await f.stream()).rows[0].summary).toBe(`"${prefix}…`)
-  } finally {
-    f.trace.close()
-  }
-})
-
 it('merges events and calls newest first, calls by when they finished', async () => {
   const f = await fixture([event(1, 'x.one', 1, { n: 1 }), event(5, 'x.two', 4, { n: 2 })])
   f.call('c.at2', 2)
@@ -351,35 +341,6 @@ it("groups each conversation's tool and model calls into runs split by quiet, op
   await expect(f.lanesAt(0, { since: 'soon' })).rejects.toThrow('since')
 })
 
-it('reads only new spawn events on each poll and keeps the newest per conversation', async () => {
-  const events = [event(1, 'subagents.started', 0, { id: 9, agent: 'worker', parent: 7 })]
-  const f = await fixture(events)
-  const recent = vi.spyOn(f.ctx.host.eventLog, 'recent')
-  f.call('edit', 100, { kind: 'tool', conversation: 9 })
-  f.call('read', 100, { kind: 'tool', conversation: 11 })
-  expect((await f.lanesAt(150)).lanes.find((lane) => lane.conversation === 9)?.agent).toBe('worker')
-  events.push(
-    event(2, 'x.other', 110, {}),
-    event(3, 'subagents.started', 120, { id: 11, agent: 'scout', parent: 7 }),
-    event(4, 'subagents.started', 130, { id: 9, agent: 'reviewer', parent: 7 }),
-    event(5, 'x.other', 140, {}),
-  )
-  recent.mockClear()
-  const byId = new Map(
-    (await f.lanesAt(150)).lanes.map((lane) => [lane.conversation as number, lane]),
-  )
-  expect([byId.get(9)?.agent, byId.get(11)?.agent, byId.get(7)?.runs]).toEqual([
-    'reviewer',
-    'scout',
-    [],
-  ])
-  const spawnReads = recent.mock.calls.flatMap(([options = {}]) =>
-    options.events?.[0]?.kind === 'event.subagents.started' ? [[options.since, options.order]] : [],
-  )
-  expect(spawnReads).toEqual([[1, 'ascending']])
-  f.trace.close()
-})
-
 it('links each lane to its parent and the call that spawned it, exact or inferred', async () => {
   const iso = (seconds: number) => new Date(T0 + seconds * 1000).toISOString()
   const events: EventRecord[] = []
@@ -568,21 +529,11 @@ it('counts repeated polls instead of streaming them, and lists the counts', asyn
   expect(polls).toEqual([{ name: 'x/state', count: 3, since: expect.any(String) }])
 })
 
-it('rejects malformed arguments', async () => {
-  const f = await fixture()
-  await expect(f.stream({ limit: 501 })).rejects.toThrow('limit')
-  await expect(f.stream({ before: 'yesterday' })).rejects.toThrow('Invalid before cursor')
-  await expect(f.stream({ before: '1.1', after: '1.1' })).rejects.toThrow('not both')
-  await expect(f.stream({ sources: ['task'] })).rejects.toThrow('sources')
-  await expect(f.tree('')).rejects.toThrow('Expected { trace }')
-})
-
 // The real event log and action plumbing: `recent({ before, order })`, and a tree with the events emitted in it.
 it('returns a trace tree with its events on a running server', async () => {
   const root = await temp('ultimate-system-')
   await linkDependencies(root)
   await mkdir(join(root, 'web'))
-  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   await writeFile(
     join(root, 'vite.config.ts'),
     "export default { root: 'web', optimizeDeps: { noDiscovery: true } }",
@@ -619,29 +570,6 @@ export const actions = {
   const times = stream.rows.map((row) => Date.parse(row.at) + (row.ms ?? 0))
   for (const [index, time] of times.slice(1).entries())
     expect(time).toBeLessThanOrEqual(times[index] + 1)
-  // Older than the newest event, calls used up: the middle event, then the first.
-  const newest = stream.rows.find((row) => row.source === 'event')!.id.slice(1)
-  // Only the pings: opening storage recorded `ultimate.started` before them.
-  const paged = (await invoke('system', 'stream', {
-    kinds: ['alpha.pinged'],
-    limit: 1,
-    before: `${newest}.0`,
-  })) as { rows: SystemRow[]; next?: string }
-  expect(paged.rows.map((row) => row.summary)).toEqual(['{"n":2}'])
-  const last = (await invoke('system', 'stream', {
-    kinds: ['alpha.pinged'],
-    limit: 1,
-    before: paged.next!,
-  })) as { rows: SystemRow[]; next?: string }
-  expect(last.rows.map((row) => row.summary)).toEqual(['{"n":1}'])
-  expect(last.next).toBeUndefined()
-  // Following from the stream's head (ascending event reads): only the next ping.
-  const head = ((await invoke('system', 'stream', { sources: ['event'] })) as { head: string }).head
-  await invoke('alpha', 'ping', { n: 4 })
-  const live = (await invoke('system', 'stream', { sources: ['event'], after: head })) as {
-    rows: SystemRow[]
-  }
-  expect(live.rows.map((row) => row.summary)).toEqual(['{"n":4}'])
   // Lanes read the real task graph; actions are not tool or model calls, so no lanes.
   expect(await invoke('system', 'lanes', {})).toEqual({
     now: expect.any(String),

@@ -1,14 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { beforeAll, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import { context } from '../server/harness.ts'
 import type { ReactorStatus } from '../server/events.ts'
-import { notices, prepareFauxServer, sourceCopy, temp, until } from './helpers.ts'
-
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await sourceCopy(await temp())
-})
+import { notices, prepareFauxServer, temp, until } from './helpers.ts'
 
 it('a reactor registered inside a resource stays stopped once its facet is disabled, across a release and reacquire', async () => {
   const home = await temp('ultimate-extension-release-')
@@ -34,7 +29,7 @@ export default (host) => {
     resourceReactorProbe: (read: typeof reactors) => (reactors = read),
   })
   const prepared = await prepareFauxServer({
-    ultimateRoot,
+    ultimateRoot: resolve('.'),
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -71,7 +66,7 @@ it('a core swap release ends every extension commit observer, and a reacquire at
     JSON.stringify({ summaryModel: 'unavailable/test' }),
   )
   const prepared = await prepareFauxServer({
-    ultimateRoot,
+    ultimateRoot: resolve('.'),
     projectRoot,
     userHome: home,
     home: join(home, 'state'),

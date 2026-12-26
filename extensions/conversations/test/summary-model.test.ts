@@ -16,26 +16,21 @@ import {
   ProviderDoc,
   UsageDoc,
 } from '@earendil-works/pi-durable'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { onCommit } from '../../../lib/commits.ts'
 import type { ActionContext } from '../../../server/actions.ts'
-import type { ExtensionHost } from '../../../server/extensions.ts'
-import { ConversationsApi, SummaryAdmission } from '../api.ts'
-import type { ConversationsService, SummaryAdmissionService } from '../api.ts'
 import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
-import conversations, { actions } from '../server.ts'
-import { summaryModelStatus } from '../summary-model.ts'
+import { actions } from '../server.ts'
 import { parseSummaryModel } from '../summary-model-ref.shared.ts'
-import { requestSummary, Summaries, summaryBehavior } from '../summary.ts'
+import { Summaries, summaryBehavior } from '../summary.ts'
 import {
   IntentSummarized,
   ReplySummarized,
-  SpawnSummarized,
   SummaryDiscarded,
   TitleChanged,
 } from '../entries.shared.ts'
-import type { ResponseReceipt, SummaryHost } from '../summary.ts'
+import type { SummaryHost } from '../summary.ts'
 import { temp, until } from '../../../test/helpers.ts'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -86,59 +81,6 @@ function summaryProvider(provider: string, ids: string[]) {
     } as typeof handle.provider,
   }
 }
-
-it('skips only uncached requests for the cooling model through ConversationsApi', async () => {
-  const models = createModels()
-  const acme = summaryProvider('acme', ['mini', 'large'])
-  const other = summaryProvider('other', ['mini'])
-  models.setProvider(acme.provider)
-  models.setProvider(other.provider)
-  const harness = await Harness.open(
-    new MemoryStorage(),
-    { models, registry: createRegistry() },
-    context,
-  )
-  cleanups.push(() => harness.close(context))
-  let limited = false
-  const cooling = vi.fn<SummaryAdmissionService['cooling']>(
-    async (_tx, model) => limited && model.provider === 'acme' && model.modelId === 'mini',
-  )
-  const implement = vi.fn<ExtensionHost['implement']>()
-  const host: Pick<ExtensionHost, 'harness' | 'implement' | 'want' | 'onOpen' | 'resource'> = {
-    harness: () => harness,
-    implement,
-    want: (token) =>
-      (token.name === SummaryAdmission.name ? { cooling } : undefined) as typeof token.service,
-    onOpen: () => {},
-    resource: (_key, create) => create(),
-  }
-  conversations(host as ExtensionHost)
-  const [[token, service]] = implement.mock.calls
-  expect(token).toBe(ConversationsApi)
-  const api = service as ConversationsService
-  const ask = (receipt: Parameters<ConversationsService['askSummaryModel']>[4]) =>
-    api.askSummaryModel(models, 'Summarize.', 'Source text.', new AbortController().signal, receipt)
-  const model = { provider: 'acme', id: 'mini', thinking: 'off' } as const
-  const response = await ask({ model })
-  expect(response).toMatchObject({ provider: 'acme', model: 'mini', stopReason: 'stop' })
-  limited = true
-
-  const save = vi.fn<(received: ResponseReceipt) => Promise<ResponseReceipt>>(
-    async (received) => received,
-  )
-  expect(await ask({ model, save })).toBeUndefined()
-  expect(acme.requests.map((request) => request.model)).toEqual(['acme/mini'])
-  expect(save).not.toHaveBeenCalled()
-  expect(await ask({ model: { ...model, id: 'large' } })).toMatchObject({ model: 'large' })
-  expect(await ask({ model: { ...model, provider: 'other' } })).toMatchObject({ provider: 'other' })
-
-  cooling.mockClear()
-  expect(await ask({ model, response, save })).toBe(response)
-  expect(cooling).not.toHaveBeenCalled()
-  expect(save).not.toHaveBeenCalled()
-  expect(acme.requests.map((request) => request.model)).toEqual(['acme/mini', 'acme/large'])
-  expect(other.requests.map((request) => request.model)).toEqual(['other/mini'])
-})
 
 async function launch({
   user,
@@ -255,26 +197,6 @@ async function launch({
         ReplySummarized.is(entry) ? [entry.data] : [],
       ),
     entries: async () => (await root.context(context)).entries,
-    /** Request a spawn refresh for the latest answer, as a subagent start does. */
-    spawn: async () => {
-      const answer = (await harness.snapshot(Summaries, root.id, context))!.lastAnswer!
-      await harness.commit(
-        (tx) =>
-          requestSummary(
-            tx,
-            host,
-            root.id,
-            { reason: 'spawn', answer, agent: 'scout', task: 'Continue.' },
-            { provider: 'acme', id: 'large', thinking: 'medium' },
-          ),
-        context,
-      )
-    },
-    rename: (title: string) =>
-      harness.commit(async (tx) => {
-        delete (await tx.doc(Summaries, root.id)).generatedTitle
-        ;(await tx.doc(Metadata, root.id)).title = title
-      }, context),
     providerSession: async () => (await harness.snapshot(ProviderDoc, root.id, context))?.sessionId,
     ledger: async () =>
       Object.keys((await harness.snapshot(UsageDoc, root.id, context))?.models ?? {}),
@@ -394,7 +316,7 @@ it('writes only the user summary model, and refuses while project settings decid
   )
   const project: JsonObject = { summaryModel: 'acme/large' }
   const ctx = {
-    host: { userHome, projectRoot, projectSettings: async () => project, notice: () => {} },
+    host: { userHome, projectRoot, projectSettings: async () => project },
   } as unknown as ActionContext
   const projectFile = join(projectRoot, '.ultimate/settings.json')
   expect(await actions.summaryModel(null, ctx)).toEqual({
@@ -474,27 +396,6 @@ it('records the summary model on accepted intent and title entries', async () =>
   expect((await submission.wait(context)).status).toBe('done')
 })
 
-it('records an accepted spawn refresh behind a manual title, with its model', async () => {
-  const f = await launch({ user: { summaryModel: 'acme/mini' } })
-  await f.submit()
-  await until(async () => (await f.read())?.assessmentStatus === 'ready')
-  await f.rename('Manual title')
-  f.settings.project = { summaryModel: 'acme/large' }
-  await f.spawn()
-  await until(async () => (await f.tasks()).length === 0)
-  const entries = await f.entries()
-  const refreshed = entries.filter((entry) => SpawnSummarized.is(entry))
-  expect(refreshed.map((entry) => entry.data)).toEqual([
-    { summary: 'Implemented the change.', model: 'acme/large', at: expect.any(Number) },
-  ])
-  expect(await f.task(refreshed[0].byTaskId!)).toMatchObject({
-    kind: 'conversations.summary',
-    input: { spawn: { agent: 'scout' } },
-  })
-  expect(entries.filter((entry) => TitleChanged.is(entry))).toHaveLength(1)
-  expect(await f.title()).toBe('Manual title')
-})
-
 it('settles quietly when the summary model becomes unavailable before a resumed task chose one', async () => {
   const f = await launch({ user: { summaryModel: 'acme/mini' }, interrupt: 'generate' })
   await f.submit()
@@ -508,30 +409,4 @@ it('settles quietly when the summary model becomes unavailable before a resumed 
   expect(state?.assessmentStatus).toBeUndefined()
   expect(state?.status).toBeUndefined()
   expect((await f.entries()).filter((entry) => SummaryDiscarded.is(entry))).toEqual([])
-})
-
-it('notices a malformed user settings.json instead of silently reverting summaryModel to default', async () => {
-  const userHome = await temp('ultimate-summary-bad-settings-')
-  const file = join(userHome, '.ultimate/settings.json')
-  await mkdir(join(userHome, '.ultimate'), { recursive: true })
-  await writeFile(file, '{not json')
-  const notices: string[] = []
-  const host = {
-    userHome,
-    projectSettings: async () => ({}),
-    notice: (message: string) => notices.push(message),
-    modelRuntime: {
-      getAvailableSnapshot: () => [
-        {
-          provider: 'openai-codex',
-          id: 'gpt-6-luna',
-          reasoning: true,
-          cost: { input: 0, output: 0 },
-        },
-      ],
-    },
-  }
-  await summaryModelStatus(host as never)
-  await summaryModelStatus(host as never)
-  expect(notices).toEqual([expect.stringContaining(file)])
 })

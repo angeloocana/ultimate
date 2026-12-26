@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { sweepEarlierProcesses } from '../../background.ts'
 import { BackgroundEndedEntry } from '../../refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { groupAlive, groupTarget, spawnGroup, stopGroup } from '../../../../lib/process-group.ts'
-import { prebuiltWeb, fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 let directory: string
@@ -31,11 +31,8 @@ afterEach(async () => {
 
 /** Boot this test's server in its body: a boot slowed by other files' boots counts against the test, not a hook. */
 async function boot() {
-  const projectRoot = join(directory, 'project')
-  await mkdir(projectRoot, { recursive: true })
   const server = await fauxServer({
-    ultimateRoot: prebuiltWeb().root,
-    projectRoot,
+    ultimateRoot: resolve('.'),
     home: join(directory, 'home'),
     userHome: directory,
   })
@@ -164,14 +161,12 @@ it('stops the new group when the commit that records it fails', async () => {
   ).toBe(true)
 })
 
-it('stops earlier processes despite corrupt pid files and keeps its own', async () => {
+it('stops on open what an earlier process recorded and keeps its own', async () => {
   const server = await boot()
   const id = await create(server)
   const own = await background(server, id, 'exec sleep 300')
   const earlier = join(server.host.home, 'background', '999')
   await mkdir(earlier, { recursive: true })
-  await writeFile(join(earlier, '1234567-corrupt.pid'), '')
-  await writeFile(join(earlier, '1234567-corrupt.cmd'), 'pnpm dev')
   const leftover = spawnGroup('sleep', ['300'], { pidFile: join(earlier, '1234567-x.pid') })
   const leftoverPid = leftover.child.pid!
   try {
@@ -181,55 +176,6 @@ it('stops earlier processes despite corrupt pid files and keeps its own', async 
   } finally {
     await stopGroup(leftoverPid, { leader: leftover })
   }
-})
-
-it('reports no exit when an owner above the conversation concluded meanwhile', async () => {
-  const home = join(directory, 'owned')
-  const go = join(directory, 'go-owned')
-  const ended = new Set<number>()
-  const groups = { started: {} }
-  const tx = {
-    doc: async () => groups,
-    conversation: async (id: number) => (id === 7 ? { owner: { conversationId: 5 } } : {}),
-  }
-  const admitted: unknown[] = []
-  let reported!: () => void
-  const report = new Promise<void>((resolve) => (reported = resolve))
-  const bash = codingTools({
-    home,
-    userHome: directory,
-    harness: () =>
-      ({
-        conversation: async () => ({
-          admit: async (_tx: unknown, input: unknown) => admitted.push(input),
-        }),
-        commit: async (write: (tx: unknown) => Promise<unknown>) => {
-          await write(tx)
-          reported()
-        },
-      }) as never,
-    images: undefined as never,
-    need: (() => ({ concludedIn: async () => ended })) as never,
-    notice: () => {},
-    skills: () => [],
-    emit: (async () => undefined) as never,
-    onOpen: () => {},
-    react: () => {},
-  }).tools!.find((tool) => tool.name === 'bash') as ReturnType<typeof createBashTool>
-  const api = {
-    conversationId: 7,
-    env: new NodeExecutionEnv({ cwd: directory }),
-    commit: async (write: (tx: unknown) => Promise<unknown>) => write(tx),
-  } as unknown as ToolExecutionApi
-  await bash.execute(
-    { command: `until [ -e '${go}' ]; do sleep 0.05; done; exit 3`, background: true } as never,
-    api,
-    context,
-  )
-  ended.add(5)
-  await writeFile(go, '')
-  await report
-  expect(admitted).toEqual([])
 })
 
 it('tells the owner on open that a restart stopped its background group, once', async () => {

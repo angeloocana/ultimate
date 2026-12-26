@@ -182,27 +182,6 @@ it('lists definitions only to agents that can use them', async () => {
   expect(text).toContain('x (default): Test')
 })
 
-it('parses and saves the resident field, refusing non-booleans', async () => {
-  const { path, prepared } = await fixture()
-  expect(parseDefinition(definition('Instructions'), 'test').resident).toBe(true)
-  expect(() =>
-    parseDefinition(
-      definition('Instructions').replace('resident: true', 'resident: "yes"'),
-      'test',
-    ),
-  ).toThrow('resident must be a boolean')
-  const saved = await saveDefinition(
-    { projectRoot: path, userHome: path },
-    prepared.modelRuntime,
-    'user',
-    'saved',
-    { description: 'Saved', resident: true },
-    'Instructions',
-  )
-  expect(saved.resident).toBe(true)
-  expect(parseDefinition(await readFile(saved.path, 'utf8'), saved.path).resident).toBe(true)
-})
-
 it('reads, saves and publishes a standing agent mark and title', async () => {
   const { service, host, prepared, path, file } = await fixture()
   expect(() => parseDefinition(definition('Instructions', 'tint: purple\n'), 'test')).toThrow(
@@ -211,12 +190,6 @@ it('reads, saves and publishes a standing agent mark and title', async () => {
   expect(() => parseDefinition(definition('Instructions', 'title: " "\n'), 'test')).toThrow(
     'title must be a nonempty string',
   )
-  for (const icon of ['notebook-pen', 'Gem'])
-    expect(parseDefinition(definition('Instructions', `icon: ${icon}\n`), 'test').icon).toBe(icon)
-  for (const icon of ['notebook_pen', '1gem', 'Gem-Pen'])
-    expect(() => parseDefinition(definition('Instructions', `icon: ${icon}\n`), 'test')).toThrow(
-      'icon must be a lucide icon name',
-    )
   const saved = await saveDefinition(
     { projectRoot: path, userHome: path },
     prepared.modelRuntime,
@@ -302,7 +275,7 @@ it('keeps one ownerless standing conversation, refreshes its definition and recr
   ])
 })
 
-// #568566: a new chapter opened with an empty Standing document, so resident agents vanished until addressed.
+// #568566: a fresh database opened with an empty Standing document, so resident agents vanished until addressed.
 it('gives every resident definition its conversation when the project opens, once', async () => {
   const { host, reopen } = await fixture()
   expect(await host.harness.snapshot(Standing, ROOT_CONVERSATION_ID, ctx)).toBeUndefined()

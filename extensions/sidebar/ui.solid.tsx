@@ -12,14 +12,8 @@ export { PreviewUp } from './points.web.ts'
 export { UnderUltimate } from './points.web.ts'
 /** Rows nested under one conversation's own row (a standing agent, a root, or a branch in its tree or In flight), above its sub-agents. */
 export { UnderRow } from './points.web.ts'
-/** Small marks at the end of a conversation row's title line (presence shows who else is on it). */
-export { RowEnd } from './points.web.ts'
 /** Conversations hidden from the top-level lists; the sidebar takes the union of the providers' sets. */
 export { Unlisted } from './points.web.ts'
-/** The project switcher shown below the project heading on phones, provided by `projects`. */
-export { ProjectSwitch } from './points.web.ts'
-/** Every open branch, as the sidebar's In flight lists them (not concluded, not landed since its latest input). */
-export { useOpenBranches } from './flights.solid.tsx'
 
 /** Folder `folder`'s colour, shaded apart from its `family` (the other folders shown beside it), as the sidebar draws it. */
 export function ProjectSwatch(props: {

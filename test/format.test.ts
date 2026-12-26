@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatAgo, formatDuration, utf8ByteLength } from '../lib/format.shared.ts'
+import { formatAgo, formatDuration } from '../lib/format.shared.ts'
 
 const minute = 60_000
 const day = 24 * 60 * minute
@@ -42,13 +42,4 @@ it('says durations in their two largest units, dropping a zero second unit', () 
       formatDuration,
     ),
   ).toEqual(['420ms', '3.2s', '45s', '1m 4s', '2h', '1h 30m', '1d 4h'])
-})
-
-it('measures UTF-8 byte lengths across ASCII and multibyte text', () => {
-  expect(['', 'abc', 'café', '🚀'].map(utf8ByteLength)).toEqual([0, 3, 5, 4])
-})
-
-// 1a359bc: formatDuration(NaN) fell through to the unit lookup and threw.
-it('says a NaN duration as text instead of throwing', () => {
-  expect(() => formatDuration(Number.NaN)).not.toThrow()
 })

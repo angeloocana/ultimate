@@ -1,6 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { loadProjectContextFiles, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -9,15 +9,13 @@ import { join, resolve as resolvePath } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import instance, {
-  actions,
   linkHome,
   previewEnv,
   previewWorkspace,
-  readStopped,
   remember,
   seedUserHome,
+  stopped,
 } from '../server.ts'
-import { TailscaleApi } from '../../tailscale/api.ts'
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
 import { prepareHarness } from '../../../server/harness.ts'
 import { saveDefinition } from '../../../lib/agents.ts'
@@ -26,8 +24,6 @@ import { writeJson } from '../../../lib/json-file.ts'
 import { until } from '../../../test/helpers.ts'
 import { at, label } from '../links.web.ts'
 import type { PreviewsService } from '../../conversations/api.ts'
-
-vi.mock('node:fs/promises', { spy: true })
 
 const homes: string[] = []
 afterEach(async () => {
@@ -39,7 +35,6 @@ function hostOver(home: string) {
   const resources = new Map<string, unknown>()
   return {
     home,
-    notice: vi.fn<(message: string) => void>(),
     resource: <T>(key: string, create: () => T) => {
       if (!resources.has(key)) resources.set(key, create())
       return resources.get(key) as T
@@ -175,13 +170,12 @@ it("refreshes a preview's model catalogs into its own copy of the user's cache",
       await refresh.publish({ persist: { models: [], checkedAt: 2 } })
     },
   })
-  // Registering starts its own refresh, which can supersede any refresh started here: wait for its write.
+  await modelRuntime.refresh({ providers: ['catalog'], allowNetwork: false })
   const store = join(copy, '.ultimate/models-store.json')
-  const stored = async () => JSON.parse(await readFile(store, 'utf8')) as object
-  await until(async () => existsSync(store) && 'catalog' in (await stored()))
+  await until(async () => (await readFile(store, 'utf8')).includes('catalog'))
 
   expect(await readFile(join(pi, 'models-store.json'), 'utf8')).toBe(live)
-  expect(await stored()).toEqual({
+  expect(JSON.parse(await readFile(store, 'utf8'))).toEqual({
     kept: { models: [], checkedAt: 1 },
     catalog: { models: [], checkedAt: 2 },
   })
@@ -250,6 +244,33 @@ it('copies linked read-only skills into the preview as owner-writable files', as
   await chmod(join(store, 'locked'), 0o755)
 })
 
+// Regression: previews dropped ~/.ultimate/AGENTS.md (and CLAUDE.md), so agents in previews ran
+// without the user's machine-wide instructions.
+it("copies the user's personal instructions into a preview without leaking writes back", async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-instructions-'))
+  homes.push(root)
+  const [dotfiles, user, copy, project] = ['dotfiles', 'user', 'preview', 'project'].map((name) =>
+    join(root, name),
+  )
+  await mkdir(dotfiles, { recursive: true })
+  await mkdir(join(user, '.ultimate'), { recursive: true })
+  await mkdir(project, { recursive: true })
+  await writeFile(join(dotfiles, 'AGENTS.md'), 'Never print secrets.\n')
+  await symlink(join(dotfiles, 'AGENTS.md'), join(user, '.ultimate/AGENTS.md'))
+  await writeFile(join(user, '.ultimate/CLAUDE.md'), 'Claude instructions.\n')
+
+  await seedUserHome(user, copy)
+
+  const loaded = loadProjectContextFiles({ cwd: project, agentDir: join(copy, '.ultimate') })
+  expect(loaded[0]).toEqual({
+    path: join(copy, '.ultimate/AGENTS.md'),
+    content: 'Never print secrets.\n',
+  })
+  expect(await readFile(join(copy, '.ultimate/CLAUDE.md'), 'utf8')).toBe('Claude instructions.\n')
+  await writeFile(join(copy, '.ultimate/AGENTS.md'), 'Edited in preview.\n')
+  expect(await readFile(join(dotfiles, 'AGENTS.md'), 'utf8')).toBe('Never print secrets.\n')
+})
+
 // Regression: previews wrote through linked ~/.ultimate/extensions/* into the user's dotfiles repository.
 it("gives a preview a private copy of the user's linked extensions", async () => {
   const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-extensions-'))
@@ -289,27 +310,6 @@ it("leaves a linked extension's node_modules and git history out of the preview 
   expect(existsSync(join(copied, '.git'))).toBe(false)
   expect(await readFile(join(checkout, 'shell/node_modules/pkg/index.js'), 'utf8')).toBe('pkg')
   expect(await readFile(join(checkout, 'shell/.git/HEAD'), 'utf8')).toBe('ref: refs/heads/main')
-})
-
-it('removes the staging directory when creating its .ultimate folder fails', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'ultimate-preview-seed-rollback-'))
-  homes.push(root)
-  const [user, copy] = ['user', 'preview'].map((name) => join(root, name))
-  await mkdir(join(user, '.ultimate'), { recursive: true })
-  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  const denied = Object.assign(new Error('EACCES: cannot create .ultimate'), { code: 'EACCES' })
-  vi.mocked(mkdir).mockImplementation(async (path, options) => {
-    if (String(path).startsWith(`${copy}.seed-`) && String(path).endsWith('/.ultimate'))
-      throw denied
-    return actual.mkdir(path, options)
-  })
-  try {
-    await expect(seedUserHome(user, copy)).rejects.toBe(denied)
-  } finally {
-    vi.mocked(mkdir).mockImplementation(actual.mkdir)
-  }
-  expect((await readdir(root)).filter((name) => name.includes('.seed-'))).toEqual([])
-  expect(existsSync(copy)).toBe(false)
 })
 
 // Regression: `home: "~/…"` was resolved against the server's cwd and created a literal `~` in the clone.
@@ -367,7 +367,7 @@ it('keeps a preview tracked and allows retry when stop cannot clean its home', a
     storage.exec('BEGIN EXCLUSIVE')
     await expect(stop()).rejects.toThrow('not cleaned')
     expect(existsSync(item.home)).toBe(true)
-    expect(await readStopped(join(home, 'previews.json'))).toEqual([])
+    expect(stopped(host).size).toBe(0)
     expect((await logs()).output).toEqual([{ type: 'text', text: '"preview output"' }])
   } finally {
     storage.close()
@@ -376,41 +376,22 @@ it('keeps a preview tracked and allows retry when stop cannot clean its home', a
   expect(await stop()).toEqual([item.id])
   expect(existsSync(item.home)).toBe(false)
   expect((await logs()).isError).toBe(true)
-  expect(await readStopped(join(home, 'previews.json'))).toEqual([preview(40000)])
+  expect([...stopped(hostOver(home)).values()]).toEqual([preview(40000)])
 })
 
 it('remembers stopped previews across restarts, one per port, the last 50', async () => {
   const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
   homes.push(home)
-  const host = hostOver(home)
-  for (let i = 0; i < 52; i++) await remember(host, preview(40000 + i))
-  await remember(host, preview(40051, 7))
+  const before = hostOver(home)
+  for (let port = 40000; port < 40052; port++) remember(before, preview(port))
+  remember(before, preview(40051, 7))
 
-  const kept = await readStopped(join(home, 'previews.json'))
+  const after = hostOver(home)
+  const kept = [...stopped(after).values()]
   expect(kept).toHaveLength(50)
   expect(kept[0].url).toBe('http://127.0.0.1:40002')
   expect(kept.filter((item) => item.url.endsWith(':40051'))).toEqual([preview(40051, 7)])
   expect(JSON.parse(await readFile(join(home, 'previews.json'), 'utf8'))).toHaveLength(50)
-})
-
-it('starts with no stopped previews in a fresh home', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
-  homes.push(home)
-  expect(await readStopped(join(home, 'previews.json'))).toEqual([])
-})
-
-it('reports a truncated preview list without replacing it when another preview stops', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'ultimate-previews-'))
-  homes.push(home)
-  const file = join(home, 'previews.json')
-  const truncated = `[${JSON.stringify(preview(40000))},`
-  await writeFile(file, truncated)
-  const host = hostOver(home)
-
-  await remember(host, preview(40001))
-
-  expect(await readFile(file, 'utf8')).toBe(truncated)
-  expect(host.notice).toHaveBeenCalledWith(expect.stringContaining('previews.json'))
 })
 
 it('keeps a link on the preview origin even when its path starts with //', () => {
@@ -434,26 +415,4 @@ it('labels a preview chip with the URL it opens when its text is that link', () 
     ),
   ).toBe('https://rog.tail3a3a66.ts.net:46335/?conversation=3')
   expect(label('the preview', 'http://127.0.0.1:46335/', tailnet)).toBe('the preview')
-})
-
-it('notices a malformed tailscale.json when listing previews and keeps a missing file quiet', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'ultimate-tailscale-notice-'))
-  homes.push(home)
-  const host = {
-    ...hostOver(home),
-    userHome: home,
-    onClose: () => {},
-    want: (api: unknown) =>
-      api === TailscaleApi ? { status: () => ({ url: 'https://mac.tailnet.example' }) } : undefined,
-  }
-  await actions.list(null, { host } as never)
-  expect(host.notice).not.toHaveBeenCalled()
-
-  const file = join(home, '.ultimate/tailscale.json')
-  await mkdir(join(home, '.ultimate'), { recursive: true })
-  await writeFile(file, '{broken')
-  await actions.list(null, { host } as never)
-  await actions.list(null, { host } as never)
-  expect(host.notice).toHaveBeenCalledTimes(1)
-  expect(host.notice).toHaveBeenCalledWith(expect.stringContaining(file))
 })

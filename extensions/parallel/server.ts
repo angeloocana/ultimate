@@ -1,8 +1,7 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { arr, int, obj, opt, str, unknown } from '@earendil-works/pi-schema'
 import { defineExtension, defineTool } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { sliceWhole } from '../../lib/format.shared.ts'
-import { parseJson } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { parallelRequest, ParallelApiError } from './client.ts'
 import type {
@@ -134,8 +133,11 @@ export default function parallel(host: ExtensionHost) {
         prepareArguments(args) {
           const input = args as { url: unknown; objective?: string }
           if (typeof input?.url === 'string' && input.url.trim().startsWith('[')) {
-            const url = parseJson(input.url)
-            if (url !== undefined) return { ...input, url }
+            try {
+              return { ...input, url: JSON.parse(input.url) }
+            } catch {
+              return input
+            }
           }
           return input
         },
@@ -260,7 +262,7 @@ function warningText(items?: ParallelWarning[] | null) {
     ? `Warnings:\n${summary.map((item) => `- ${item.message}`).join('\n')}\n\n`
     : ''
 }
-function normalizeUrls(value: unknown): string[] {
+export function normalizeUrls(value: unknown): string[] {
   const urls = Array.isArray(value) ? value : [value]
   if (
     !urls.length ||
@@ -279,7 +281,7 @@ function normalizeUrls(value: unknown): string[] {
   })
 }
 const nullableString = (item: unknown) => item == null || typeof item === 'string'
-function validateResponse(value: SearchResponse | ExtractResponse, extract: boolean) {
+export function validateResponse(value: SearchResponse | ExtractResponse, extract: boolean) {
   if (
     typeof (extract
       ? (value as ExtractResponse).extract_id

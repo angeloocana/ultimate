@@ -34,27 +34,20 @@ export type QueueEntry = {
   subject?: SubmitTimeSubject
   step?: string
   steps: LanderStep[]
-  checks?: Record<AttemptAndCheckPosition, CheckOutcome>
   landed?: Landed
 }
-type AttemptAndCheckPosition = string
-type FirstFailureCause = string
-export type CheckOutcome =
-  | { first: 'passed' }
-  | { first: 'failed'; cause?: FirstFailureCause; rerun?: { failure?: OutputTail } }
 export type Landed = {
   sha: string
   base: TargetTipBeforeLanding
   commits: string[]
   paths: string[]
-  flaky: string[]
   refs?: StaleReferenceWarning[]
   weight?: Weight
 }
-type Weight = { added: number; removed: number; tokens: number }
-type LanderCheck = {
+export type Weight = { added: number; removed: number; tokens: number }
+export type LanderCheck = {
   command: CheckCommand
-  result: 'passed' | 'failed' | 'flaky'
+  result: 'passed' | 'failed'
   summary?: LastOutputLine
 }
 export type LanderStep = {
@@ -70,11 +63,9 @@ export type LanderOutcome = {
   base?: TargetTipBeforeLanding
   commits?: string[]
   paths?: string[]
-  flaky?: string[]
   refs?: StaleReferenceWarning[]
   weight?: Weight
   pushed?: PushedRemoteBranch
-  setupUndecided?: boolean
   needsRestart?: boolean
   restartsItself?: boolean
   reason?: string
@@ -120,7 +111,6 @@ export type WorkspaceInfo = Workspace & {
   sourceTip: string | null
   currentBranch: string | null
   sourceBranch: string | null
-  gitError?: string
 }
 export type WorkspaceStats = Record<Workspace['state'], number> & {
   total: number
@@ -128,7 +118,6 @@ export type WorkspaceStats = Record<Workspace['state'], number> & {
   ahead: number
   fresh: number
   dirty: number
-  unreadable: number
 }
 type AllocatedBytes = number
 type BtrfsBytesCountingSharedOnce = number

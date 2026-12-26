@@ -1,5 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { Check, ChevronRight, CircleDot, LoaderCircle, TriangleAlert, X } from '@lucide/solid'
+import { Check, ChevronRight, CircleDot, LoaderCircle, X } from '@lucide/solid'
 import { dynamic } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
 import { createMemo, For, Show } from 'solid-js'
@@ -15,7 +15,6 @@ import {
   formatDuration,
   formatTime,
   formatTokens,
-  openPanel,
   plural,
   switchConversation,
   useNow,
@@ -37,13 +36,11 @@ export function headline(outcome: LanderOutcome, target?: string) {
     ? `Landed ${short(outcome.sha!)}${on}`
     : `Nothing new to land${on}`
   if (outcome.pushed) return `${landed} · pushed to ${outcome.pushed}`
-  if (outcome.setupUndecided) return `${landed} · not pushed: project setup undecided`
   return `${landed} · ${outcome.reason ?? 'not pushed'}`
 }
 
 export const badges = (outcome: LanderOutcome) => [
   ...(outcome.needsRestart ? [restartBadge(outcome)] : []),
-  ...(outcome.flaky?.length ? ['flaky'] : []),
   ...(outcome.refs?.length ? ['stale refs'] : []),
 ]
 
@@ -78,26 +75,10 @@ export function OutcomeBody(props: { outcome: LanderOutcome; context: string }) 
           </For>
         </ul>
       </Show>
-      <For each={props.outcome.flaky}>
-        {(command) => <p class="text-warning">flaky: {command}</p>}
-      </For>
       <For each={props.outcome.refs}>{(ref) => <p class="text-warning">{ref}</p>}</For>
       <Show when={props.outcome.needsRestart}>
         <p class={props.outcome.restartsItself ? 'text-muted-foreground' : 'text-warning'}>
           {restartLine(props.outcome.restartsItself)}
-        </p>
-      </Show>
-      <Show when={props.outcome.setupUndecided}>
-        <p class="text-warning">
-          Not pushed: this project's .ultimate/ setup is undecided, so lander.push is not read.{' '}
-          <Button
-            size={null}
-            variant={null}
-            class="inline text-[length:inherit] leading-[inherit] font-normal text-brand outline-none hover:underline focus-visible:underline"
-            onClick={() => openPanel('extensions')}
-          >
-            Decide project setup
-          </Button>
         </p>
       </Show>
       <Show when={props.outcome.hint}>
@@ -152,7 +133,6 @@ export function Elapsed(props: { since: number }) {
 const statuses = {
   running: [LoaderCircle, 'animate-spin'],
   passed: [Check, 'text-success'],
-  flaky: [TriangleAlert, 'text-warning'],
   failed: [X, 'text-error'],
   done: [Check, 'text-success/70'],
   waiting: [CircleDot, 'text-muted-foreground/60'],
@@ -171,13 +151,13 @@ export function StepLine(props: {
       props.active
         ? 'running'
         : (check()?.result ?? (props.failed ? 'failed' : props.done !== false ? 'done' : 'waiting'))
-    ]
+    ] ?? statuses.done
   const Icon = dynamic(() => status()[0])
   const duration = () => ((props.took ?? 0) >= 1000 ? formatDuration(props.took!) : undefined)
   return (
     <div
       class={cn(
-        'flex items-center gap-2 pl-4 font-mono text-[11px] leading-5',
+        'flex items-center gap-2 pl-4 font-mono text-[0.6875rem] leading-5',
         props.active ? 'text-brand' : 'text-muted-foreground',
       )}
     >
@@ -219,7 +199,7 @@ export function Steps(props: {
   const rows = createMemo(() => visibleSteps(props.steps))
   return (
     <LogFold
-      class="font-mono text-[11px]"
+      class="font-mono text-[0.6875rem]"
       contentClass="pt-1"
       label={`Lander steps for ${props.context}`}
       onOpenChange={props.onOpenChange}
@@ -239,7 +219,7 @@ export function Steps(props: {
       </For>
       <Button
         aria-label={`Open full log #${props.lander} for ${props.context}`}
-        class="h-auto rounded-none p-0 pt-1 pl-4 font-mono text-[11px] font-normal text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+        class="h-auto rounded-none p-0 pt-1 pl-4 font-mono text-[0.6875rem] font-normal text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
         onClick={() => switchConversation(props.lander)}
         size={null}
         variant={null}

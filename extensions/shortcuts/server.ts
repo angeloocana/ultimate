@@ -5,7 +5,6 @@ import { readSettings, updateSettings, userSettingsPath } from '../../lib/settin
 import type { ExtensionAction } from '../../server/actions.ts'
 import { ListAction, ResetAction, SetAction } from './refs.ts'
 import type { Shortcuts } from './refs.ts'
-import { keyNamesWithUiSdkAliases as keyNames } from './key-names.ts'
 
 export const reloadOnSettings = true
 
@@ -33,18 +32,10 @@ const modifiers = new Set([
   'command',
 ])
 
-const keysProblem = (keys: string) => {
-  const parts = keys.split('+')
+const validKeys = (keys: string) => {
+  const parts = keys.toLowerCase().split('+')
   const key = parts.pop()!
-  if (
-    !key ||
-    modifiers.has(key.toLowerCase()) ||
-    parts.some((part) => !modifiers.has(part.toLowerCase()))
-  )
-    return 'keys must be modifiers (mod, ctrl, alt, shift, meta) and one key, such as mod+shift+j, or null to turn it off'
-  if (key.length > 1 && !keyNames.has(key.toLowerCase()))
-    return `"${key}" in ${keys} is not a key: use one character or a key name, such as enter, esc, space, up, pagedown, contextmenu or f1–f24`
-  return undefined
+  return Boolean(key) && !modifiers.has(key) && parts.every((part) => modifiers.has(part))
 }
 
 const usable = (value: JsonObject): Shortcuts =>
@@ -52,7 +43,7 @@ const usable = (value: JsonObject): Shortcuts =>
     Object.entries(value).flatMap(([id, keys]): [string, string | null][] =>
       keys === null
         ? [[id, null]]
-        : typeof keys === 'string' && !keysProblem(keys.trim())
+        : typeof keys === 'string' && validKeys(keys.trim())
           ? [[id, keys.trim()]]
           : [],
     ),
@@ -81,11 +72,12 @@ export const actions: Record<string, ExtensionAction> = {
     const input = args as { id?: unknown; keys?: unknown } | null
     const id = commandId(input?.id)
     const keys = input?.keys
-    const trimmed = typeof keys === 'string' ? keys.trim() : ''
-    const problem = keys === null ? undefined : keysProblem(trimmed)
-    if (problem) throw new Error(problem)
+    if (keys !== null && (typeof keys !== 'string' || !validKeys(keys.trim())))
+      throw new Error(
+        'keys must be modifiers (mod, ctrl, alt, shift, meta) and one key, such as mod+shift+j, or null to turn it off',
+      )
     return change(host.userHome, (map) => {
-      map[id] = keys === null ? null : trimmed
+      map[id] = keys === null ? null : keys.trim()
     })
   }),
   reset: implementAction(ResetAction, async (args, { host }) => {

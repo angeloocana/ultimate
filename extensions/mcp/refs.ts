@@ -7,8 +7,7 @@ export type McpServerStatus = {
   /** Which settings file it comes from; a project entry replaces a user one of the same name. */
   source: 'user' | 'project'
   transport: 'stdio' | 'http'
-  /** `signin`: the server answered 401 with an OAuth challenge and no stored tokens work; a person signs in. */
-  state: 'connecting' | 'connected' | 'failed' | 'signin'
+  state: 'connecting' | 'connected' | 'failed'
   /** How many tools it offers, once connected. */
   tools?: number
   error?: string
@@ -22,19 +21,3 @@ export type McpServerStatus = {
 export const StatusAction = actionRef<null, McpServerStatus[]>('mcp', 'status')
 /** `{ name }` → connects that server again now, and returns every server's state once it is connected or failed. */
 export const ReconnectAction = actionRef<{ name: string }, McpServerStatus[]>('mcp', 'reconnect')
-/**
- * `{ name, origin }` (user only) → `{ url }`, the authorization page to open, whose redirect returns to
- * `<origin>/?mcp-oauth=<name>`; or `{}` when stored tokens could be refreshed and the server connected.
- */
-export const SignInAction = actionRef<{ name: string; origin: string }, { url?: string }>(
-  'mcp',
-  'signIn',
-)
-/**
- * `{ name, authorizationResponse }` (user only): the redirect URL the browser landed on, carrying the code (the name
- * keeps it out of the trace); exchanges its code, then connects.
- */
-export const CompleteSignInAction = actionRef<
-  { name: string; authorizationResponse: string },
-  McpServerStatus[]
->('mcp', 'completeSignIn')

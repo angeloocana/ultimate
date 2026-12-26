@@ -1,17 +1,20 @@
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcessByStdio, SpawnOptions } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { constants as osConstants } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { pace } from './timers.shared.ts'
 import { enterWork } from './cgroup.ts'
-import { inProcess, ignoring, isAborted, isMissing, isPermissionDenied } from './errors.shared.ts'
-import { groupAlive, signalGroup } from './process-group-signals.ts'
-import { writeTextAtomicallySync } from './json-file.ts'
-
-export { groupAlive, groupTarget } from './process-group-signals.ts'
+import {
+  inProcess,
+  ignoring,
+  isAborted,
+  isMissing,
+  isNoProcess,
+  isPermissionDenied,
+} from './errors.shared.ts'
 
 export const handshake = 'read -r _ || exit 1; exec "$0" "$@"'
 
@@ -21,6 +24,12 @@ export type Group = {
   ended: Promise<boolean>
   closed: Promise<void>
   outOfMemory: () => boolean
+}
+
+export function groupTarget(pid: number) {
+  const wouldSignalInitOrEveryUserProcess = !Number.isSafeInteger(pid) || pid <= 1
+  if (wouldSignalInitOrEveryUserProcess) throw new Error(`Not a process group: ${pid}`)
+  return -pid
 }
 
 export function identify(pid: number): string | undefined {
@@ -45,12 +54,60 @@ export function identify(pid: number): string | undefined {
   return `${bootId}:${startTicksSinceBoot}`
 }
 
+function darwinEnded(pid: number, originalPermissionFailure: unknown) {
+  if (process.platform !== 'darwin' || !isPermissionDenied(originalPermissionFailure)) return false
+  try {
+    const output = execFileSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' })
+    let found = false
+    for (const line of output.trim().split('\n')) {
+      const row = /^(\d+)\s+([?IRSTUZ][+<>AELNSsVWX]*)$/.exec(line.trim())
+      if (!row) return false
+      if (Number(row[1]) !== pid) continue
+      found = true
+      const zombieOrExiting = row[2].startsWith('Z') || row[2].includes('E')
+      if (!zombieOrExiting) return false
+    }
+    if (found) return true
+    try {
+      process.kill(groupTarget(pid), 0)
+    } catch (error) {
+      if (isNoProcess(error)) return true
+      throw error
+    }
+  } catch (cause) {
+    Object.assign(originalPermissionFailure as Error, { cause })
+  }
+  return false
+}
+
+export function groupAlive(pid?: number) {
+  if (!pid) return false
+  const target = groupTarget(pid)
+  try {
+    process.kill(target, 0)
+    return true
+  } catch (error) {
+    if (isNoProcess(error) || darwinEnded(pid, error)) return false
+    throw error
+  }
+}
+
 function permissionDeniedCountsAsAlive(pid: number) {
   try {
     return groupAlive(pid)
   } catch (error) {
     if (isPermissionDenied(error)) return true
     throw error
+  }
+}
+
+function send(pid: number, name: NodeJS.Signals) {
+  const target = groupTarget(pid)
+  try {
+    process.kill(target, name)
+  } catch (error) {
+    const unexpectedSignalFailure = !isNoProcess(error) && !darwinEnded(pid, error)
+    if (unexpectedSignalFailure) throw error
   }
 }
 
@@ -69,9 +126,9 @@ async function pollGoneKeepingOwnershipFresh(pid: number, ms: number) {
 }
 
 async function drainFreshlyVerifiedGroup(pid: number, graceMs: number) {
-  signalGroup(pid, 'SIGTERM')
+  send(pid, 'SIGTERM')
   if (await pollGoneKeepingOwnershipFresh(pid, graceMs)) return true
-  signalGroup(pid, 'SIGKILL')
+  send(pid, 'SIGKILL')
   return pollGoneKeepingOwnershipFresh(pid, 3000)
 }
 
@@ -108,8 +165,8 @@ export function spawnGroup(
   if (child.pid === undefined) return { child, ended, closed, outOfMemory }
   try {
     if (pidFile) {
-      writeTextAtomicallySync(`${pidFile}.start`, `${identify(child.pid)}\n`)
-      writeTextAtomicallySync(pidFile, `${child.pid}\n`)
+      writeFileSync(`${pidFile}.start`, `${identify(child.pid)}\n`)
+      writeFileSync(pidFile, `${child.pid}\n`)
     }
   } catch (error) {
     child.stdin.end()
@@ -145,9 +202,9 @@ export async function stopGroup(
   const leaderNotReaped = () => leader!.child.exitCode === null && leader!.child.signalCode === null
   if (leader) {
     if (leaderNotReaped()) {
-      signalGroup(pid, 'SIGTERM')
+      send(pid, 'SIGTERM')
       if ((await within(leader.ended, grace)) === undefined && leaderNotReaped())
-        signalGroup(pid, 'SIGKILL')
+        send(pid, 'SIGKILL')
     }
     if (
       !(await within(leader.ended, grace + 3500)) &&
@@ -248,10 +305,7 @@ export async function sweepPidFiles(
   }
   for (const name of names.filter((file) => file.endsWith('.pid') && !keep(file))) {
     const pidFile = join(directory, name)
-    const pid = await readPidFile(pidFile).catch((error: unknown) => {
-      console.warn(`Skipping unreadable pid file ${pidFile}:`, error)
-      return undefined
-    })
+    const pid = await readPidFile(pidFile)
     if (pid) await stopGroup(pid, { pidFile })
   }
 }

@@ -4,35 +4,34 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 // had been answered: closing its notification called a method the registration lacks. This page deletes those APIs
 // before its scripts run, as that WebView lacks them, and must show no error.
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
+import { browserBinary } from '../../../browser/server.ts'
 import { Started } from '../../../messages/addresses.ts'
 import { Messages } from '../../../messages/api.ts'
 import { context } from '../../../../server/harness.ts'
-import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
-import { prebuiltWeb, fauxServer, post, temp, until } from '../../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  await Promise.all(cleanup.splice(0).map((close) => close()))
+  for (const close of cleanup.splice(0).toReversed()) await close()
 })
 
 it('runs through an answered question without an error where the Notifications and Push APIs are missing', async () => {
   const home = await temp('ultimate-push-webview-')
-  const userHome = join(home, 'user')
-  const projectRoot = join(home, 'project')
-  await mkdir(projectRoot, { recursive: true })
-  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  cleanup.push(() => removeTemp(home))
+  await mkdir(join(home, '.ultimate'), { recursive: true })
   await writeFile(
-    join(userHome, '.ultimate/settings.json'),
+    join(home, '.ultimate/settings.json'),
     JSON.stringify({ extensions: { enable: ['push'] } }),
   )
   const server = await fauxServer({
-    ultimateRoot: prebuiltWeb().root,
-    projectRoot,
-    userHome,
+    ultimateRoot: resolve('.'),
+    projectRoot: resolve('.'),
+    userHome: home,
     home: join(home, 'state'),
     port: 0,
   })
@@ -64,12 +63,17 @@ it('runs through an answered question without an error where the Notifications a
   ).wait(context)
   const log = await server.harness.snapshot(Messages, ROOT_CONVERSATION_ID, context)
   const asked = log!.messages.find((message) => message.to === 'user')!
-  await post(server, '/api/extensions/questions/actions/answer', {
+  await post(server, '/api/extensions/messages/actions/answer', {
     args: { messageId: asked.id, text: 'yes' },
   })
 
-  const { browser, close } = await launchTestBrowser()
-  cleanup.push(close)
+  const browser = await chromium.launch({
+    executablePath: await browserBinary(),
+    headless: true,
+    // Keep the profile in the test's TMPDIR, but let Chromium put its singleton socket in the short system temp path.
+    env: { ...process.env, TMPDIR: undefined },
+  })
+  cleanup.push(() => browser.close())
   const page = await browser.newPage()
   await page.addInitScript(() => {
     const scope = window as unknown as Record<string, unknown>
@@ -82,8 +86,6 @@ it('runs through an answered question without an error where the Notifications a
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(server.url)
-  // The service worker's registration is what the closing step waits for.
-  await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())))
   await page.locator('button[aria-label="Notifications"]').waitFor()
   expect(await page.getByText('extension push failed').count()).toBe(0)
   expect(errors).toEqual([])

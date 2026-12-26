@@ -9,11 +9,12 @@ import {
   hook,
   ProviderDoc,
 } from '@earendil-works/pi-durable'
+import type { JsonObject } from '@earendil-works/pi-durable'
 import { agentDefinitions, previewModel } from '../../lib/agents.ts'
 import { Profile } from '../subagents/api.ts'
-import { readUserSettingsWithNotice, updateSettings, userSettingsPath } from '../../lib/settings.ts'
+import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { SetAction, StatusAction } from './refs.ts'
 
 type Overlay = Parameters<ExtensionHost['modelRuntime']['registerProvider']>[1]
@@ -21,15 +22,16 @@ type Stream = NonNullable<Overlay['streamSimple']>
 type FastHost = Pick<ExtensionHost, 'userHome' | 'projectSettings' | 'notice'>
 
 const reported = new Set<string>()
-const reportedSettings = new Map<string, string>()
 
-const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
+export const FAST_PROVIDERS = ['openai-codex', 'openai'] as const
 
 const fastProvider = (model: string) =>
   FAST_PROVIDERS.some((provider) => model.startsWith(`${provider}/`))
 
-async function fastSetting(host: FastHost) {
-  const user = await readUserSettingsWithNotice(host, reportedSettings)
+const userFile = (host: Pick<ExtensionHost, 'userHome'>) => userSettingsPath(host.userHome)
+
+async function fastSetting(host: Pick<FastHost, 'userHome' | 'projectSettings'>) {
+  const user: JsonObject = await readSettings(userFile(host))
   const project = await host.projectSettings()
   return Object.hasOwn(project, 'fastModels')
     ? { value: project.fastModels, project: true }
@@ -68,12 +70,12 @@ export const actions = {
     return status(host)
   }),
   set: implementAction(SetAction, async (args, { host }) => {
-    const { model, on } = unwrap(args)
+    const { model, on } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (typeof model !== 'string' || !fastProvider(model) || typeof on !== 'boolean')
       throw new Error('Expected { model: "openai-codex/<id>" or "openai/<id>", on: boolean }')
     if ((await fastSetting(host)).project)
       throw new Error('Fast models are set by project settings; edit that file to change them')
-    await updateSettings(userSettingsPath(host.userHome), (settings) => {
+    await updateSettings(userFile(host), (settings) => {
       const listed = new Set(
         Array.isArray(settings.fastModels)
           ? settings.fastModels.filter((entry) => typeof entry === 'string')
@@ -99,7 +101,7 @@ export function fastStream(
         options?.sessionId !== undefined && definitionFastSessions.has(options.sessionId)
       if (!definitionRequestsPriority && !(await listed()).has(`${model.provider}/${model.id}`))
         return api.streamSimple(model, context, options)
-      // Pi upstream: @earendil-works/pi-ai@1.9.0 src/api/simple-options.ts — simple stream options drop serviceTier, so it goes into the payload. Drop when buildBaseOptions forwards serviceTier and Pi Durable stream settings accept it.
+      // Pi upstream: @earendil-works/pi-ai@1.10.0 src/api/simple-options.ts — simple stream options drop serviceTier, so it goes into the payload. Drop when buildBaseOptions forwards serviceTier and Pi Durable stream settings accept it.
       return api.streamSimple(model, context, {
         ...options,
         onPayload: async (payload, payloadModel) => {

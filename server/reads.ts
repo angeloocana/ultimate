@@ -1,6 +1,6 @@
-import type { JsonValue } from '@earendil-works/chord/json'
-import { errorMessage, inProcess } from '../lib/errors.shared.ts'
 import { sliceWhole } from '../lib/format.shared.ts'
+import type { JsonValue } from '@earendil-works/chord/json'
+import { inProcess } from '../lib/errors.shared.ts'
 import { retryAfter } from '../lib/timers.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 import type { ReadEvent, ReadPayload, ReadSpec } from '../shared/protocol.ts'
@@ -20,11 +20,11 @@ interface Entry {
 
 let nextRev = 0
 
-const readKey = ({ extension, action, args, conversation }: ReadSpec) =>
+export const readKey = ({ extension, action, args, conversation }: ReadSpec) =>
   JSON.stringify([extension, action, args ?? null, conversation ?? null])
 
 const failure = (error: unknown, status?: number) => ({
-  error: sliceWhole(errorMessage(error), 500),
+  error: sliceWhole(error instanceof Error ? error.message : String(error), 500),
   status: status ?? (error as { status?: number } | undefined)?.status ?? 500,
 })
 

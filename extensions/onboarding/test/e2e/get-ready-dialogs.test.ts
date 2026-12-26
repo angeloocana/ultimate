@@ -1,19 +1,21 @@
 import { join } from 'node:path'
 import { fauxProvider } from '@earendil-works/pi-ai/providers/faux'
+import { chromium } from 'playwright-core'
 import { afterEach, expect, it } from 'vitest'
+import { browserBinary } from '../../../browser/server.ts'
 import type { ModelsResponse } from '../../../../shared/protocol.ts'
-import { launchTestBrowser } from '../../../../test/e2e/browser.ts'
-import { prebuiltServer, post, temp } from '../../../../test/helpers.ts'
+import { prebuiltServer, post, removeTemp, temp } from '../../../../test/helpers.ts'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
-  await Promise.all(cleanup.splice(0).map((close) => close()))
+  for (const close of cleanup.splice(0).toReversed()) await close()
 })
 
 it('lets Get ready hand focus and pointer input to login and the model picker and get focus back', async () => {
   const home = await temp('ultimate-get-ready-dialogs-')
+  cleanup.push(() => removeTemp(home))
   const server = await prebuiltServer({
-    userHome: join(home, 'user'),
+    userHome: home,
     home: join(home, 'state'),
     port: 0,
     faux: fauxProvider({ models: [{ id: 'faux-1' }, { id: 'faux-2' }] }),
@@ -23,8 +25,12 @@ it('lets Get ready hand focus and pointer input to login and the model picker an
   await post(server, `/api/conversations/${id}/configure`, {
     model: { provider: 'faux', modelId: 'faux-1' },
   })
-  const { browser, close } = await launchTestBrowser()
-  cleanup.push(close)
+  const browser = await chromium.launch({
+    executablePath: await browserBinary(),
+    headless: true,
+    env: { ...process.env, TMPDIR: undefined },
+  })
+  cleanup.push(() => browser.close())
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   await page.route('**/api/models', async (route) => {
     const response = await route.fetch()

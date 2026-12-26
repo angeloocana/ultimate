@@ -3,7 +3,6 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import type { ChannelListener } from 'node:diagnostics_channel'
 import { inProcess } from '../../lib/errors.shared.ts'
 import { within } from '../../lib/timers.shared.ts'
-import { isObject, parseJson } from '../../lib/object.shared.ts'
 import type { OpenAiVoice } from './refs.ts'
 
 const MODEL = 'gpt-realtime-2.1-mini'
@@ -143,18 +142,12 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
     )
     socket.addEventListener('close', () => forget(new Error('The OpenAI voice disconnected')))
     socket.addEventListener('message', (message) => {
-      const parsed = parseJson(String(message.data))
-      if (!isObject(parsed) || typeof parsed.type !== 'string') {
-        console.warn('Read aloud: skipped an unreadable OpenAI voice message', message.data)
-        return
-      }
-      const event = parsed as RealtimeEvent
+      const event = JSON.parse(String(message.data)) as RealtimeEvent
       if (event.type === 'response.created' && event.response) {
         const tag = event.response.metadata?.tag
         const pending = tag === undefined ? undefined : waiting.get(tag)
         if (!pending || tag === undefined) {
-          if (socket.readyState === WebSocket.OPEN)
-            socket.send(JSON.stringify({ type: 'response.cancel', response_id: event.response.id }))
+          socket.send(JSON.stringify({ type: 'response.cancel', response_id: event.response.id }))
           return
         }
         waiting.delete(tag)
@@ -199,41 +192,37 @@ export function createRealtimeVoice(open: (url: string, key: string) => WebSocke
       const { ready, waiting, running } = connection(key)
       const ws = await waitFor(ready, signal)
       signal.throwIfAborted()
-      if (ws.readyState !== WebSocket.OPEN) throw new Error('The OpenAI voice disconnected')
       const tag = String(++next)
-      let aborted = () => {}
-      return new Promise<Buffer>((resolve, reject) => {
+      const pcm = new Promise<Buffer>((resolve, reject) => {
         const pending: Pending = { chunks: [], resolve, reject }
         waiting.set(tag, pending)
-        aborted = () => {
-          waiting.delete(tag)
-          const id = [...running].find(([, item]) => item === pending)?.[0]
-          if (id) {
-            running.delete(id)
-            if (ws.readyState === WebSocket.OPEN)
+        signal.addEventListener(
+          'abort',
+          () => {
+            waiting.delete(tag)
+            const id = [...running].find(([, item]) => item === pending)?.[0]
+            if (id) {
+              running.delete(id)
               ws.send(JSON.stringify({ type: 'response.cancel', response_id: id }))
-          }
-          reject(signal.reason as Error)
-        }
-        signal.addEventListener('abort', aborted, { once: true })
-        try {
-          ws.send(
-            JSON.stringify({
-              type: 'response.create',
-              event_id: tag,
-              response: {
-                conversation: 'none',
-                metadata: { tag },
-                audio: { output: { voice } },
-                input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }],
-              },
-            }),
-          )
-        } catch (error) {
-          waiting.delete(tag)
-          reject(error)
-        }
-      }).finally(() => signal.removeEventListener('abort', aborted))
+            }
+            reject(signal.reason as Error)
+          },
+          { once: true },
+        )
+      })
+      ws.send(
+        JSON.stringify({
+          type: 'response.create',
+          event_id: tag,
+          response: {
+            conversation: 'none',
+            metadata: { tag },
+            audio: { output: { voice } },
+            input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }],
+          },
+        }),
+      )
+      return pcm
     },
     close() {
       current?.socket.close()

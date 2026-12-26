@@ -1,6 +1,6 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ArrowDown, ArrowUp } from '@lucide/solid'
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   cn,
@@ -123,8 +123,7 @@ function Pointers(props: { conversation: ConversationId; questions: Question[] }
     },
   )
 
-  onSettled(() => {
-    const root = scroll()
+  createEffect(scroll, (root) => {
     if (!root) return undefined
     const measure = () =>
       setFrame({
@@ -193,7 +192,7 @@ function Mark(props: {
     <Button
       aria-label={label()}
       class={cn(
-        'pointer-events-auto absolute h-7 animate-fade-in rounded-full bg-background font-mono text-[11px] font-normal shadow-sm',
+        'pointer-events-auto absolute h-7 animate-fade-in rounded-full bg-background font-mono text-[0.6875rem] font-normal shadow-sm',
         props.wide ? 'right-full mr-3' : 'left-1/2 -translate-x-1/2',
       )}
       onClick={props.onClick}

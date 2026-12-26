@@ -1,6 +1,4 @@
 import { sliceWhole } from '../../lib/format.shared.ts'
-import { isObject } from '../../lib/object.shared.ts'
-
 const API_BASE_URL = 'https://api.parallel.ai/v1'
 const REQUEST_TIMEOUT_MS = 120_000
 
@@ -10,7 +8,7 @@ export interface ParallelWarning {
   detail?: Record<string, unknown> | null
 }
 
-interface ParallelUsageItem {
+export interface ParallelUsageItem {
   name: string
   count: number
 }
@@ -30,11 +28,11 @@ export interface SearchResponse {
   usage?: ParallelUsageItem[] | null
 }
 
-interface ExtractResultItem extends ParallelResultItem {
+export interface ExtractResultItem extends ParallelResultItem {
   full_content?: string | null
 }
 
-interface ExtractError {
+export interface ExtractError {
   url: string
   error_type: string
   http_status_code?: number | null
@@ -130,7 +128,7 @@ function redact(value: unknown, apiKey: string): unknown {
   return value
 }
 function createApiError(status: number, payload: unknown): ParallelApiError {
-  const error = isObject(payload) && isObject(payload.error) ? payload.error : undefined
+  const error = getRecord(getRecord(payload)?.error)
   const referenceId = typeof error?.ref_id === 'string' ? sliceWhole(error.ref_id, 200) : undefined
   const apiMessage = typeof error?.message === 'string' ? sliceWhole(error.message, 500) : undefined
 
@@ -153,4 +151,10 @@ function createApiError(status: number, payload: unknown): ParallelApiError {
   const message = apiMessage || `Parallel API request failed with HTTP ${status}.`
   const suffix = referenceId ? ` (reference: ${referenceId})` : ''
   return new ParallelApiError(`${message}${suffix}`, status, referenceId)
+}
+
+function getRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
 }

@@ -11,8 +11,8 @@ import { acquireLock, readOwner } from '../lib/lock.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import type { BackupFile } from '../extensions/cloud/backup.ts'
 
-const MOVES =
-  /^((state|trace|state\.stale-.+)\.sqlite(-wal|-shm)?|chapters|chapters\.json|pending-chapter\.json|conversations\.json|previews\.json|supervisor\.log)$/
+export const MOVES =
+  /^((state|trace|state\.stale-.+)\.sqlite(-wal|-shm)?|conversations\.json|previews\.json|supervisor\.log)$/
 export const JOURNAL = 'reset.json'
 
 type ReplayableInstallation = { database: string; record: BackupFile }
@@ -27,7 +27,7 @@ export const readJournal = (home: string) =>
 
 const SUPERVISOR_AND_STORAGE_LOCKS = ['ultimate.lock', 'storage.lock']
 
-interface Plan {
+export interface Plan {
   home: string
   backup: string
   moves: string[]
@@ -110,9 +110,9 @@ export async function moveInto(home: string, backup: string, names: string[]) {
   }
 }
 
-export const journalBeforeMoves = (home: string, journal: Journal) =>
+const journalBeforeMoves = (home: string, journal: Journal) =>
   writeJson(join(home, JOURNAL), journal)
-export const removeJournalLast = (home: string) => rm(join(home, JOURNAL))
+const removeJournalLast = (home: string) => rm(join(home, JOURNAL))
 
 export async function apply(p: Plan) {
   const lock = await lockHome(p.home)

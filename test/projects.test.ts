@@ -1,17 +1,11 @@
 import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
-import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
-import { afterEach, beforeAll, expect, it } from 'vitest'
-import { attach, fauxServer, notices, post, prepareFauxServer, temp, until } from './helpers.ts'
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { attach, fauxServer, post, prepareFauxServer, temp, until } from './helpers.ts'
 import { projects, conversationIndex } from '../server/project.ts'
-import { linkServerSource } from './server-source.ts'
 import { projectHome } from '../lib/project-paths.ts'
 import { context } from '../server/harness.ts'
-
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await linkServerSource(await temp(), ['conversations'])
-})
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
 afterEach(async () => {
@@ -36,7 +30,7 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
   }
   const launch = async (projectRoot: string) => {
     const server = await fauxServer({
-      ultimateRoot,
+      ultimateRoot: resolve('.'),
       projectRoot,
       userHome,
       home: projectHome(projectRoot, userHome),
@@ -45,7 +39,6 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     return server
   }
   const a = await launch(aRoot)
-  expect(a.vite.config.cacheDir).toBe(join(a.host.home, 'vite'))
   expect(JSON.parse(await readFile(join(a.host.home, 'project.json'), 'utf8'))).toEqual({
     root: aRoot,
     name: 'a',
@@ -75,14 +68,13 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
     join(a.host.home, 'ultimate.lock'),
     JSON.stringify({ pid: process.pid, port: a.port, project: aRoot }),
   )
+  const b = await launch(bRoot)
   // Capture the actual ExtensionHost via an extension action, not a parallel test API.
   await mkdir(join(bRoot, '.ultimate/extensions/inventory'), { recursive: true })
   await writeFile(
     join(bRoot, '.ultimate/extensions/inventory/server.ts'),
     `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
   )
-  const b = await launch(bRoot)
-  expect(b.vite.config.cacheDir).toBe(join(b.host.home, 'vite'))
   await until(() =>
     b.extensions
       .info()
@@ -105,6 +97,26 @@ it('keeps stores local while exposing projects, conversations and live URLs thro
   expect(connection.system().project.name).toBe('My App')
   await connection.close()
   expect(b.api.conversations().some((item) => item.title === 'A titled conversation')).toBe(false)
+})
+
+it('lists the projects named in user settings projects.order first, the rest by folder', async () => {
+  const userHome = await temp('ultimate-project-order-')
+  const home = (name: string) => join(userHome, '.ultimate/projects', name)
+  for (const name of ['alpha', 'beta', 'gamma', 'delta'])
+    await mkdir(home(name), { recursive: true })
+  await writeFile(
+    join(home('delta'), 'project.json'),
+    JSON.stringify({ root: '/delta', name: 'Delta App', openedAt: 1 }),
+  )
+  const names = async () => (await projects(userHome, home('alpha'))).map((item) => item.name)
+  expect(await names()).toEqual(['alpha', 'beta', 'Delta App', 'gamma'])
+  await writeFile(
+    join(userHome, '.ultimate/settings.json'),
+    JSON.stringify({ projects: { order: ['gamma', 'missing', 'Delta App'] } }),
+  )
+  expect(await names()).toEqual(['gamma', 'Delta App', 'alpha', 'beta'])
+  await writeFile(join(userHome, '.ultimate/settings.json'), '{invalid JSON')
+  expect(await names()).toEqual(['alpha', 'beta', 'Delta App', 'gamma'])
 })
 
 it('lists unknown homes and ignores dead locks; skips unchanged index writes and excludes children', async () => {
@@ -139,28 +151,15 @@ it('lists unknown homes and ignores dead locks; skips unchanged index writes and
   expect((await stat(path)).mtimeMs).toBe(before)
 })
 
-it('writes the conversation index again after one write failed', async () => {
-  const home = await temp('ultimate-project-index-retry-')
-  const path = join(home, 'conversations.json')
-  await mkdir(path)
-  const index = conversationIndex(home)
-  index.update([{ id: 1 as ConversationId, cwd: '/a', busy: false }])
-  await expect(index.flush()).rejects.toThrow('conversations.json')
-  await rm(path, { recursive: true })
-  index.update([{ id: 2 as ConversationId, cwd: '/b', busy: false }])
-  await index.flush()
-  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual([{ id: 2, cwd: '/b' }])
-})
-
 it('leaves the project registration of a running owner alone when a second process is refused its home', async () => {
   const userHome = await temp('ultimate-project-owner-')
   const home = join(userHome, 'shared-home')
   const aRoot = join(userHome, 'a')
   const bRoot = join(userHome, 'b')
   for (const root of [aRoot, bRoot]) await mkdir(root, { recursive: true })
-  servers.push(await fauxServer({ ultimateRoot, projectRoot: aRoot, userHome, home }))
+  servers.push(await fauxServer({ ultimateRoot: resolve('.'), projectRoot: aRoot, userHome, home }))
   const intruder = await prepareFauxServer({
-    ultimateRoot,
+    ultimateRoot: resolve('.'),
     projectRoot: bRoot,
     userHome,
     home,
@@ -174,47 +173,4 @@ it('leaves the project registration of a running owner alone when a second proce
   expect(JSON.parse(await readFile(join(home, 'project.json'), 'utf8'))).toMatchObject({
     root: aRoot,
   })
-})
-
-it('reports malformed project.json and conversations.json through notices while leaving missing files quiet', async () => {
-  const userHome = await temp('ultimate-project-corrupt-notice-')
-  const root = join(userHome, 'app')
-  const home = projectHome(root, userHome)
-  await mkdir(join(root, '.ultimate/extensions/inventory'), { recursive: true })
-  await writeFile(
-    join(root, '.ultimate/extensions/inventory/server.ts'),
-    `export const actions = { list: async (_args, { host }) => host.projects() }; export default { name: 'inventory' }`,
-  )
-  const missing = join(userHome, '.ultimate/projects/empty')
-  const corrupt = join(userHome, '.ultimate/projects/corrupt')
-  await mkdir(missing, { recursive: true })
-  await mkdir(corrupt, { recursive: true })
-  const badProject = join(corrupt, 'project.json')
-  const badConversations = join(corrupt, 'conversations.json')
-  await writeFile(badProject, '{not json')
-  await writeFile(badConversations, '[]!')
-
-  const server = await fauxServer({ ultimateRoot, projectRoot: root, userHome, home })
-  servers.push(server)
-  await until(() =>
-    server.extensions
-      .info()
-      .some((item) => item.name === 'inventory' && item.server?.loadedAt !== undefined),
-  )
-  const refresh = () => post(server, '/api/extensions/inventory/actions/list', { args: {} })
-  const projectNotices = async () =>
-    (await notices(server))
-      .map(({ message }) => message)
-      .filter((message) => message.includes(corrupt) || message.includes(missing))
-
-  expect((await refresh()).status).toBe(200)
-  await until(async () => (await projectNotices()).length >= 2)
-  expect(await projectNotices()).toEqual(
-    expect.arrayContaining([
-      expect.stringContaining(badConversations),
-      expect.stringContaining(badProject),
-    ]),
-  )
-  expect((await refresh()).status).toBe(200)
-  expect(await projectNotices()).toHaveLength(2)
 })

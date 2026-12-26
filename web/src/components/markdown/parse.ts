@@ -126,20 +126,6 @@ export function parse(markdown: string): { nodes: ElementContent[]; openFences: 
   return { nodes: tree.children.filter((node) => node.type !== 'doctype'), openFences }
 }
 
-function textOf(node: ElementContent): string {
-  if (node.type === 'text') return node.value
-  if (node.type !== 'element') return ''
-  if (node.tagName === 'img') return node.properties.alt ?? ''
-  if (node.tagName === 'br') return ' '
-  return node.children.map(textOf).join('')
-}
-
-export function markdownText(markdown: string, lead = false): string {
-  const mdast = markdownTree.parse(markdown)
-  const blocks = toHast.runSync(mdast, markdown).children.filter((node) => node.type === 'element')
-  return (lead ? blocks.slice(0, 1) : blocks).map(textOf).join(' ').replace(/\s+/g, ' ').trim()
-}
-
 export const closeUnfinished = (markdown: string) => remend(markdown)
 
 const voidTags = new Set([

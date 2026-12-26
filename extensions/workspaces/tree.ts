@@ -1,9 +1,9 @@
+import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
-import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { git, slowGitTimeoutMs } from '../../lib/git.ts'
 import { isMissing, overshadowed } from '../../lib/errors.shared.ts'
 
@@ -68,10 +68,24 @@ async function command(
 
 export const hasAddCommand = (settings: JsonObject) => layout(settings).add !== undefined
 
-async function listed(source: string, path: string) {
-  return (await git(source, 'worktree', 'list', '--porcelain'))
+export type ListedWorktree = { path: string; branch?: string }
+
+export async function listWorktrees(cwd: string): Promise<ListedWorktree[]> {
+  return (await git(cwd, 'worktree', 'list', '--porcelain'))
     .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${path}`))
+    .filter(Boolean)
+    .map((entry) => {
+      const lines = entry.split('\n')
+      const path = lines.find((line) => line.startsWith('worktree '))!.slice('worktree '.length)
+      const branch = lines
+        .find((line) => line.startsWith('branch refs/heads/'))
+        ?.slice('branch refs/heads/'.length)
+      return branch === undefined ? { path } : { path, branch }
+    })
+}
+
+async function listed(source: string, path: string) {
+  return (await listWorktrees(source)).some((tree) => tree.path === path)
 }
 
 export async function addCheckout(

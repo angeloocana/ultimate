@@ -18,21 +18,21 @@ const row = (...cells: string[]) =>
 console.log(row('area', 'files', 'tokens', 'share'))
 for (const area of areas) {
   const own = files.filter((file) => file.area === area)
-  if (own.length) {
-    const tokens = sum(own)
-    const share = total ? Math.round((tokens / total) * 100) : 0
-    console.log(row(area, String(own.length), formatTokens(tokens), `${share}%`))
-  }
+  if (own.length)
+    console.log(
+      row(
+        area,
+        String(own.length),
+        formatTokens(sum(own)),
+        `${Math.round((sum(own) / total) * 100)}%`,
+      ),
+    )
 }
 console.log(row('total', String(files.length), formatTokens(total), ''))
 
 console.log('\nheaviest files')
-for (const file of files.toSorted((a, b) => b.bytes - a.bytes).slice(0, 10)) {
-  const path = file.path.replace(/[\\\p{Cc}\u2028\u2029]/gu, (char) =>
-    char === '\\' ? '\\\\' : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  )
-  console.log(`${formatTokens(tokensOf(file.bytes)).padStart(6)}  ${path}`)
-}
+for (const file of files.toSorted((a, b) => b.bytes - a.bytes).slice(0, 10))
+  console.log(`${formatTokens(tokensOf(file.bytes)).padStart(6)}  ${file.path}`)
 
 console.log('\nweekly trend')
 const weeks: string[] = []

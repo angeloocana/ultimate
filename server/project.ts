@@ -1,20 +1,12 @@
 import { basename, join } from 'node:path'
-import { readdir } from 'node:fs/promises'
+import { readFile, readdir, writeFile, rename } from 'node:fs/promises'
 import type { ConversationSummary } from '../shared/protocol.ts'
 import { alive, readOwner } from '../lib/lock.ts'
-import { readJson, writeTextAtomically } from '../lib/json-file.ts'
 import { debounce } from '../lib/timers.shared.ts'
-import { isObject } from '../lib/object.shared.ts'
-import {
-  errorMessage,
-  ignoring,
-  isMissing,
-  rebuiltOnOpen,
-  meansNone,
-  settled,
-} from '../lib/errors.shared.ts'
+import { ignoring, isMissing, rebuiltOnOpen, meansNone, settled } from '../lib/errors.shared.ts'
+import { readSettings, userSettingsPath } from '../lib/settings.ts'
 
-type ProjectConversation = Pick<
+export type ProjectConversation = Pick<
   ConversationSummary,
   'id' | 'title' | 'label' | 'cwd' | 'inputAt' | 'answerAt'
 >
@@ -29,33 +21,21 @@ export interface ProjectInfo {
 }
 
 export async function writeProject(home: string, root: string, name: string) {
-  await writeTextAtomically(
-    join(home, 'project.json'),
-    JSON.stringify({ root, name, openedAt: Date.now() }) + '\n',
-  )
+  await atomicJson(join(home, 'project.json'), JSON.stringify({ root, name, openedAt: Date.now() }))
 }
-async function readProjectFile<T>(
-  path: string,
-  valid: (value: unknown) => value is T,
-  expected: string,
-  report: (message: string) => void,
-): Promise<T | undefined> {
+export async function atomicJson(path: string, value: string) {
+  const temporary = `${path}.${process.pid}.tmp`
+  await writeFile(temporary, value + '\n')
+  await rename(temporary, path)
+}
+async function readJson<T>(path: string): Promise<T | undefined> {
   try {
-    const value = await readJson<unknown>(path, undefined)
-    if (value === undefined) return undefined
-    if (!valid(value)) throw new Error(`expected ${expected}`)
-    return value
-  } catch (error) {
-    report(`${path}: ${errorMessage(error)}`)
+    return JSON.parse(await readFile(path, 'utf8')) as T
+  } catch {
     return undefined
   }
 }
-
-export async function projects(
-  userHome: string,
-  currentHome: string,
-  report: (message: string) => void = () => {},
-): Promise<ProjectInfo[]> {
+export async function projects(userHome: string, currentHome: string): Promise<ProjectInfo[]> {
   const directory = join(userHome, '.ultimate/projects')
   const entries =
     (await readdir(directory, { withFileTypes: true }).catch(ignoring(isMissing))) ?? []
@@ -63,21 +43,12 @@ export async function projects(
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(directory, entry.name))
   if (!homes.includes(currentHome)) homes.push(currentHome)
-  return Promise.all(
+  const listed = await Promise.all(
     homes.toSorted().map(async (home) => {
-      const project = await readProjectFile(
+      const project = await readJson<{ root: string; name: string; openedAt: number }>(
         join(home, 'project.json'),
-        (value): value is { root?: string; name?: string; openedAt?: number } => isObject(value),
-        'a JSON object',
-        report,
       )
       const lock = await readOwner(join(home, 'ultimate.lock')).catch(meansNone)
-      const conversations = await readProjectFile(
-        join(home, 'conversations.json'),
-        (value): value is ProjectConversation[] => Array.isArray(value),
-        'a JSON array',
-        report,
-      )
       return {
         ...project,
         name: project?.name ?? basename(home),
@@ -86,10 +57,26 @@ export async function projects(
         ...(lock?.port && alive(lock.pid)
           ? { running: { pid: lock.pid, url: `http://127.0.0.1:${lock.port}` } }
           : {}),
-        conversations: conversations ?? [],
+        conversations:
+          (await readJson<ProjectConversation[]>(join(home, 'conversations.json'))) ?? [],
       }
     }),
   )
+  const order = await projectOrder(userHome)
+  const rank = (project: ProjectInfo) => {
+    const index = order.indexOf(project.name)
+    return index === -1 ? order.length : index
+  }
+  return listed.toSorted((a, b) => rank(a) - rank(b))
+}
+
+async function projectOrder(userHome: string) {
+  const reportedInvalidSettingsMeanUnset = () => ({}) as Record<string, unknown>
+  const settings = await readSettings(userSettingsPath(userHome)).catch(
+    reportedInvalidSettingsMeanUnset,
+  )
+  const order = (settings.projects as { order?: unknown } | undefined)?.order
+  return Array.isArray(order) ? order.filter((name) => typeof name === 'string') : []
 }
 
 export function conversationIndex(home: string) {
@@ -108,7 +95,7 @@ export function conversationIndex(home: string) {
     const next = serializedSnapshots.then(async () => {
       if (latest === written) return
       const value = latest
-      await writeTextAtomically(join(home, 'conversations.json'), value + '\n')
+      await atomicJson(join(home, 'conversations.json'), value)
       written = value
     })
     serializedSnapshots = settled(next)

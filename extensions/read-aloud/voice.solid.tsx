@@ -80,15 +80,12 @@ export const speech = createRoot(() => {
     enabled: () => true,
     listening: () => holding(),
     frame: animationFrames,
-    engine: system,
-  })
-  createEffect(
-    () => {
+    engine: () => {
       const using = provider()
       return using === 'openai' ? openai : using === 'gemini' ? gemini : system
     },
-    (engine) => player.switched(engine),
-  )
+  })
+  createEffect(provider, () => player.switched())
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const)
     addEventListener(
       type,

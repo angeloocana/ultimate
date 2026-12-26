@@ -80,11 +80,6 @@ export default defineConfig({
         rules: { 'ultimate/no-silent-catch': 'error' },
       },
       {
-        files: ['server/**', 'lib/**', 'shared/**', 'extensions/**', '.ultimate/extensions/**'],
-        excludeFiles: ['test/**', 'extensions/*/test/**', '.ultimate/extensions/*/test/**'],
-        rules: { 'ultimate/no-chained-container-assign': 'error' },
-      },
-      {
         files: ['server/**', 'lib/**', 'shared/**', 'extensions/**/*.ts'],
         excludeFiles: [
           'test/**',
@@ -98,6 +93,7 @@ export default defineConfig({
       {
         files: [
           'bin/**',
+          'cli/**',
           'extensions/**',
           'lib/**',
           'scripts/**',
@@ -410,8 +406,8 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['test/sweep-temp.ts', 'test/whole-suite-lock.ts'],
     setupFiles: ['test/setup.ts', 'test/no-group-signals.ts'],
-    // Core and integration tests in test/, each extension's own in extensions/<name>/test/ (a project's in
-    // .ultimate/extensions/<name>/test/): `pnpm test extensions/<name>/` runs one extension's.
+    // Core and integration tests in test/, each extension's own in extensions/<name>/test/: `pnpm test extensions/<name>/`
+    // runs one extension's.
     include: [
       'test/**/*.test.ts',
       'extensions/*/test/**/*.test.ts',

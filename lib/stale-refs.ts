@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { git } from './git.ts'
-import { markdownLines } from './markdown.shared.ts'
 
 export const ignoreFile = '.ultimate/refs-ignore'
 
@@ -10,7 +9,7 @@ export type StaleRef = { file: string; line: number; ref: string; resolved: stri
 const scope =
   /^(AGENTS\.md|\.ultimate\/README\.md|(\.ultimate\/)?(agents|skills)\/.+\.md|(\.ultimate\/)?extensions\/[^/]+\/(README\.md|(agents|skills)\/.+\.md))$/
 
-const link = /\[[^\]]*\]\((?:<([^>\n]*)>|([^)\s<]+))[^)]*\)/g
+const link = /\[[^\]]*\]\(([^)\s]+)[^)]*\)/g
 const code = /`([^`\s]+)`/g
 const notAPath = /[<>{}*$|[\]()=,;'"]|:\/\/|^[@~/-]/
 
@@ -28,6 +27,7 @@ export const projectFiles = async (root: string) => {
     ...(await list(
       'ls-files',
       '-z',
+      '--sparse',
       '--cached',
       '--others',
       '--exclude-standard',
@@ -35,11 +35,13 @@ export const projectFiles = async (root: string) => {
       ...scopeRoots,
     )),
     ...(await list('ls-tree', '-z', '--name-only', 'HEAD')),
-    ...(await list('ls-files', '-z', '--others', '--exclude-standard', '--directory')).map(
-      (path) => path.split('/')[0],
-    ),
+    ...(
+      await list('ls-files', '-z', '--sparse', '--others', '--exclude-standard', '--directory')
+    ).map((path) => path.split('/')[0]),
   ]
-  return [...new Set(files)].filter((file) => file && existsSync(join(root, file)))
+  return [...new Set(files)].filter(
+    (file) => file && !file.endsWith('/') && existsSync(join(root, file)),
+  )
 }
 
 export function staleRefs(root: string, files: string[]): StaleRef[] {
@@ -59,12 +61,12 @@ export function staleRefs(root: string, files: string[]): StaleRef[] {
     const resolutions = (ref: string) => [
       ...new Set([normalize(join(dirname(file), ref)), normalize(ref)]),
     ]
-    for (const { index, line: text, kind } of markdownLines(
-      readFileSync(join(root, file), 'utf8'),
-    )) {
-      if (kind !== 'prose') continue
+    let fenced = false
+    for (const [index, text] of readFileSync(join(root, file), 'utf8').split('\n').entries()) {
+      if (/^\s*(```|~~~)/.test(text)) fenced = !fenced
+      if (fenced) continue
       const links = [...text.replace(code, '').matchAll(link)]
-        .map((match) => strip(match[1] ?? match[2]))
+        .map((match) => strip(match[1]))
         .filter((ref) => ref && !/^[a-z][\w+.-]*:|^[/~]/i.test(ref))
       const paths = [...text.matchAll(code)]
         .map((match) => strip(match[1]))

@@ -1,6 +1,4 @@
-import { isPositiveSafeInteger, parseConversationId } from '../../../lib/ids.shared.ts'
-import { isObject, parseJson, sameJson } from '../../../lib/object.shared.ts'
-import { dropStored, readStored, writeStored } from '../../../lib/storage.web.ts'
+import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 
 import type { EventRecord } from '../../../shared/events.ts'
@@ -34,40 +32,6 @@ interface Sent {
 
 const SENT_KEY = 'ultimate.sent'
 
-function isSent(value: unknown): value is Sent {
-  return (
-    isObject(value) &&
-    typeof value.at === 'number' &&
-    typeof value.entry === 'number' &&
-    typeof value.event === 'number' &&
-    typeof value.ran === 'boolean'
-  )
-}
-
-function readSavedSent(): { sent: [ConversationId, Sent][]; last?: ConversationId } {
-  const stored = readStored('sessionStorage', SENT_KEY)
-  if (stored === undefined) return { sent: [] }
-  const value = parseJson(stored)
-  if (
-    isObject(value) &&
-    Array.isArray(value.sent) &&
-    value.sent.every(
-      (entry): entry is [number, Sent] =>
-        Array.isArray(entry) &&
-        entry.length === 2 &&
-        isPositiveSafeInteger(entry[0]) &&
-        isSent(entry[1]),
-    ) &&
-    (value.last === undefined || isPositiveSafeInteger(value.last))
-  )
-    return {
-      sent: value.sent.map(([id, record]) => [parseConversationId(id), record]),
-      ...(value.last === undefined ? {} : { last: parseConversationId(value.last) }),
-    }
-  dropStored('sessionStorage', SENT_KEY)
-  return { sent: [] }
-}
-
 export function createTestHook(
   store: Store,
   api: Api,
@@ -75,13 +39,15 @@ export function createTestHook(
   uiState: Pick<UiState, 'flush'>,
   controls: ReturnType<typeof createControlWaiter>,
 ) {
-  const saved = readSavedSent()
+  const saved = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? '{"sent":[]}') as {
+    sent: [ConversationId, Sent][]
+    last?: ConversationId
+  }
   const sent = new Map<ConversationId, Sent>(saved.sent)
   let lastSent = saved.last === undefined ? undefined : sent.get(saved.last)
   const save = (last = saved.last) => {
     saved.last = last
-    if (!writeStored('sessionStorage', SENT_KEY, JSON.stringify({ sent: [...sent], last })))
-      dropStored('sessionStorage', SENT_KEY)
+    sessionStorage.setItem(SENT_KEY, JSON.stringify({ sent: [...sent], last }))
   }
 
   store.watchDocOf(ROOT, EVENT_FEED)
@@ -136,12 +102,30 @@ export function createTestHook(
       () => 'the page never received its first snapshot',
     )
 
+  const same = (a: unknown, b: unknown): boolean => {
+    if (Array.isArray(a) || Array.isArray(b))
+      return (
+        Array.isArray(a) &&
+        Array.isArray(b) &&
+        a.length === b.length &&
+        a.every((item, index) => same(item, b[index]))
+      )
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const keys = Object.keys(a)
+      return (
+        keys.length === Object.keys(b).length &&
+        keys.every((key) => same((a as never)[key], (b as never)[key]))
+      )
+    }
+    return Object.is(a, b)
+  }
+
   function untilUi(name: string, is: Record<string, unknown>, timeoutMs: number) {
     let last: UiComponent | undefined
     return controls.until(
       async () => {
         last = await agent.named(name)
-        return last && Object.entries(is).every(([key, value]) => sameJson(last![key], value))
+        return last && Object.entries(is).every(([key, value]) => same(last![key], value))
           ? last
           : undefined
       },

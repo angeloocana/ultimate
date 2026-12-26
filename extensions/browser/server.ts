@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { access, mkdir, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -8,7 +9,6 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { fitImage } from '@earendil-works/pi-durable/images/fit'
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
-import { sliceWhole } from '../../lib/format.shared.ts'
 import { groupTarget, identify } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { fetchAssets, sourceFrames } from '../../lib/source-frames.shared.ts'
@@ -64,7 +64,7 @@ export async function browserBinary() {
   )
 }
 
-function screenshotFile(home: string, cwd: string, path?: string) {
+export function screenshotFile(home: string, cwd: string, path?: string) {
   if (path === undefined) return join(home, 'screenshots', `${Date.now()}-${randomUUID()}.png`)
   if (!path.endsWith('.png'))
     throw new Error(
@@ -72,6 +72,9 @@ function screenshotFile(home: string, cwd: string, path?: string) {
     )
   return resolve(cwd, path)
 }
+
+const droppedBrowserHint =
+  "The browser dropped its connection. If this repeats, a managed Mac's Chrome policy may disallow remote debugging (see extensions/browser/README.md): have the user run `npx playwright install chromium`, which Ultimate picks before Google Chrome; retrying does not fix it."
 
 const stepTimeoutMs = 30_000
 const untilTimeoutMs = 10_000
@@ -88,11 +91,10 @@ function within<T>(ms: number, work: Promise<T>, error = timeout(ms)) {
 
 async function browserProcess(browser: Browser) {
   const cdp = await browser.newBrowserCDPSession()
-  const { processInfo } = (await cdp
-    .send('SystemInfo.getProcessInfo')
-    .finally(() => cdp.detach())) as {
+  const { processInfo } = (await cdp.send('SystemInfo.getProcessInfo')) as {
     processInfo: { type: string; id: number }[]
   }
+  await cdp.detach()
   const pid = processInfo.find((info) => info.type === 'browser')?.id
   const start = pid === undefined ? undefined : identify(pid)
   return pid === undefined || start === undefined ? undefined : { pid, start }
@@ -539,12 +541,6 @@ export default function browserExtension(host: ExtensionHost) {
     try {
       const png = screenshotFile(host.home, api.env?.cwd ?? host.projectRoot, args.path)
       context.abortSignal?.throwIfAborted()
-      const hostUrl = host.system().process.url
-      const url = URL.parse(args.url ?? '', hostUrl)
-      if (!url)
-        throw new Error(
-          `Invalid URL ${JSON.stringify(args.url)}. Use an absolute URL or a path relative to this UI (for example, "/").`,
-        )
       if (!state.launched) {
         const launched: Promise<Browser> = browserBinary()
           .then(async (executablePath) => {
@@ -586,20 +582,13 @@ export default function browserExtension(host: ExtensionHost) {
       }
       const browser = await within(coldLaunchAndPageSetupMs, state.launched)
       context.abortSignal?.throwIfAborted()
-      const opening = browser.newContext({
-        viewport: { width: args.width ?? 1440, height: args.height ?? 900 },
-        colorScheme: args.theme,
-      })
-      try {
-        isolated = await within(coldLaunchAndPageSetupMs, opening)
-      } catch (error) {
-        inProcess(
-          'a late context belongs to the browser this process launched',
-          opening.then(closeContextOrRelaunchBrowser, meansNone),
-        )
-        throw error
-      }
-      context.abortSignal?.throwIfAborted()
+      isolated = await within(
+        coldLaunchAndPageSetupMs,
+        browser.newContext({
+          viewport: { width: args.width ?? 1440, height: args.height ?? 900 },
+          colorScheme: args.theme,
+        }),
+      )
       context.abortSignal?.addEventListener('abort', abort, { once: true })
       page = await within(coldLaunchAndPageSetupMs, isolated.newPage())
       deadline = Date.now() + totalMs
@@ -610,12 +599,13 @@ export default function browserExtension(host: ExtensionHost) {
         if (message.type() === 'error') outcomes.push(`Console error: ${message.text()}`)
       })
       page.on('pageerror', (error) => outcomes.push(`Page error: ${error.message}`))
+      const url = new URL(args.url ?? '', host.system().process.url).href
       await guard(
         page.addInitScript(() => {
           if (origin !== 'null') sessionStorage.setItem('ultimate.driven', '1')
         }),
       )
-      if (url.origin === new URL(hostUrl).origin) {
+      if (new URL(url).origin === new URL(host.system().process.url).origin) {
         await guard(
           page.addInitScript((theme: string | undefined) => {
             sessionStorage.setItem('ultimate.detached', '1')
@@ -623,20 +613,22 @@ export default function browserExtension(host: ExtensionHost) {
           }, args.theme),
         )
       }
-      api.output(`Loading ${url.href}\n`)
-      await guard(page.goto(url.href, { waitUntil: 'domcontentloaded' }))
+      api.output(`Loading ${url}\n`)
+      await guard(page.goto(url, { waitUntil: 'domcontentloaded' }))
       const result = await action(page, outcomes, png, guard)
       outcomes.push(...(await sendUnsavedUiState(page)))
       const title = await guard(page.title())
-      const origin = new URL(page.url()).origin
-      if (origin.startsWith('https://') || origin.startsWith('http://')) {
-        const read = fetchAssets(origin)
-        const maps = new Map()
-        const resolved = await guard(
-          Promise.all(outcomes.map((outcome) => sourceFrames(outcome, read, maps))),
-        )
-        outcomes.splice(0, outcomes.length, ...resolved)
-      }
+      const maps = new Map()
+      const readFromRedirectedOrigin = fetchAssets(new URL(page.url()).origin)
+      outcomes.splice(
+        0,
+        outcomes.length,
+        ...(await guard(
+          Promise.all(
+            outcomes.map((outcome) => sourceFrames(outcome, readFromRedirectedOrigin, maps)),
+          ),
+        )),
+      )
       context.abortSignal?.throwIfAborted()
       return {
         structuredOutput: {
@@ -664,10 +656,22 @@ export default function browserExtension(host: ExtensionHost) {
       }
     } catch (error) {
       const notSent = page && !context.abortSignal?.aborted ? await sendUnsavedUiState(page) : []
+      const dropped =
+        !context.abortSignal?.aborted &&
+        isolated?.browser()?.isConnected() === false &&
+        String(error).includes('Target page, context or browser has been closed')
       return {
         isError: true,
         output: [
-          { type: 'text' as const, text: [String(error), ...outcomes, ...notSent].join('\n') },
+          {
+            type: 'text' as const,
+            text: [
+              String(error),
+              ...(dropped ? [droppedBrowserHint] : []),
+              ...outcomes,
+              ...notSent,
+            ].join('\n'),
+          },
         ],
       }
     } finally {

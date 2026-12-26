@@ -54,16 +54,18 @@ async function assertProject(
   }
   expect((await fetch(`${preview.url}/api/models`)).status).toBe(200)
 }
-const checkout = resolve('.')
-let previewTemplate: Promise<string> | undefined
-async function prepareTemplate() {
-  const root = await temp('ultimate-preview-template-')
+async function fixture({ foreign = false } = {}) {
+  const root = await temp('ultimate-preview-')
+  // Child hosts must sweep only this fixture, never the machine's real temporary directory.
+  vi.stubEnv('TMPDIR', root)
+  const checkout = resolve('.')
   const source = join(root, 'source')
   await git(root, 'clone', '--no-hardlinks', checkout, source)
   await git(source, 'switch', '-c', 'preview-source')
   // The preview runs the clone's committed code: give it this checkout's preview and landing code.
   for (const path of ['extensions/instance', 'extensions/workspaces', 'lib'])
     await cp(join(checkout, path), join(source, path), { recursive: true })
+  await symlink(join(checkout, 'node_modules'), join(source, 'node_modules'))
   await writeFile(
     join(source, '.ultimate/settings.json'),
     JSON.stringify({
@@ -84,17 +86,6 @@ async function prepareTemplate() {
     'lib',
   )
   await git(source, 'commit', '-m', 'Configure preview setup')
-  return source
-}
-
-async function fixture({ foreign = false } = {}) {
-  const template = await (previewTemplate ??= prepareTemplate())
-  const root = await temp('ultimate-preview-')
-  // Child hosts must sweep only this fixture, never the machine's real temporary directory.
-  vi.stubEnv('TMPDIR', root)
-  const source = join(root, 'source')
-  await git(root, 'clone', template, source)
-  await symlink(join(checkout, 'node_modules'), join(source, 'node_modules'))
   const project = foreign ? join(root, 'app') : source
   if (foreign) {
     await git(root, 'init', '-b', 'main', project)
@@ -126,6 +117,7 @@ async function fixture({ foreign = false } = {}) {
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
     metadata: Metadata,
     emit,
+    react: () => {},
     ...apis(services),
     extensions: () => [{ name: 'workspaces', enabled: true }],
     resource<T>(key: string, create: () => T): T {
@@ -141,7 +133,6 @@ async function fixture({ foreign = false } = {}) {
   services.set('conversations', {
     concluded: async () => new Set(),
     summaryModel: async () => undefined,
-    requestSummary: async () => {},
     setAutomaticSummaries,
     setStanding,
   } satisfies Partial<ConversationsService>)
@@ -322,8 +313,20 @@ it('selects shared, isolated main and owned child checkouts with the main projec
     await f.close()
   }
 }, 120000)
-it('previews a workspace of another project on the model given to start, over the instance.model setting', async () => {
+it('previews a workspace of another project on the host Ultimate', async () => {
   const f = await fixture({ foreign: true })
+  try {
+    const main = await f.main()
+    const preview = JSON.parse(await f.call('instance', { action: 'start' }, main.id)) as Preview
+    expect(await readFile(join(main.workspace.path, 'README.md'), 'utf8')).toContain('not Ultimate')
+    await assertProject(preview, main.workspace.path, true, f.source)
+    await f.run({ action: 'stop', id: preview.id })
+  } finally {
+    await f.close()
+  }
+}, 120000)
+it('starts a preview on the model given to start, over the instance.model setting', async () => {
+  const f = await fixture()
   try {
     await writeFile(
       join(f.root, '.ultimate/settings.json'),
@@ -334,8 +337,6 @@ it('previews a workspace of another project on the model given to start, over th
     )
     const main = await f.main()
     const preview = JSON.parse(await f.run({ action: 'start', model: null }, main.id)) as Preview
-    expect(await readFile(join(main.workspace.path, 'README.md'), 'utf8')).toContain('not Ultimate')
-    await assertProject(preview, main.workspace.path, true, f.source)
     // The preview's own environment: no ULTIMATE_MODEL, so its agents run their configured models. macOS has no
     // /proc; its ps prints a process's environment after the command with -E.
     const environ =

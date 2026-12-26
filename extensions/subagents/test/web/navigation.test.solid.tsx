@@ -27,10 +27,11 @@ const agent = createAgent()
 
 it('opens the second of two calls to one child at its answer, then returns to that call', async () => {
   const revealed: unknown[] = []
-  const ShownTranscript = (props: { conversation: number }) => {
+  const ShownTranscript = () => {
+    const conversation = shown.get()
     useEvent('ultimate:reveal-entry', (value) => {
       const target = value as { conversationId: number }
-      if (target.conversationId === props.conversation) revealed.push(value)
+      if (target.conversationId === conversation) revealed.push(value)
     })
     return null
   }
@@ -46,9 +47,7 @@ it('opens the second of two calls to one child at its answer, then returns to th
   })
   renderSolid(() => (
     <>
-      <For each={[shown.get()]}>
-        {(conversation) => <ShownTranscript conversation={conversation} />}
-      </For>
+      <For each={[shown.get()]}>{() => <ShownTranscript />}</For>
       <AgentMessages />
       <div data-entry-id="41">
         <SubagentCall call={call('call-start1', 41, 17)} core={null} />

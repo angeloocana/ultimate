@@ -11,7 +11,7 @@ type Target =
   | { kind: 'frame'; href: string; open: (event: Pick<MouseEvent, 'preventDefault'>) => void }
   | { kind: 'off'; reason: string; href?: undefined; open?: undefined }
 
-function previewTarget(
+export function previewTarget(
   href: string,
   previews: readonly Preview[] | undefined,
   systemUrl: string | undefined,
@@ -50,7 +50,7 @@ export function usePreviewTarget(href: () => string, isPreviewOwnUrl = false) {
 }
 
 const chipClass =
-  'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-muted/60 px-1.5 align-baseline font-mono text-[11.5px] leading-5 wrap-anywhere'
+  'inline-flex max-w-full items-center gap-1.5 rounded-sm bg-muted/60 px-1.5 align-baseline font-mono text-[0.7188rem] leading-5 wrap-anywhere'
 
 export const PreviewLink: LinkRenderer = (props) => {
   const target = usePreviewTarget(() => props.href)

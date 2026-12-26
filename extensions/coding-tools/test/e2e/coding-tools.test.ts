@@ -1,19 +1,16 @@
-import { access, mkdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { expect, it, vi } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { sweepEarlierProcesses } from '../../background.ts'
-import { prebuiltWeb, fauxServer, temp, removeTemp, until } from '../../../../test/helpers.ts'
+import { fauxServer, temp, removeTemp, until } from '../../../../test/helpers.ts'
 
 it("runs foreground and background commands without the host's NODE_ENV", async () => {
   vi.stubEnv('NODE_ENV', 'development')
   const directory = await temp('ultimate-bash-node-env-')
-  const projectRoot = join(directory, 'project')
-  await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot: prebuiltWeb().root,
-    projectRoot,
+    ultimateRoot: resolve('.'),
     home: join(directory, 'home'),
     userHome: directory,
   })
@@ -46,11 +43,8 @@ it("runs foreground and background commands without the host's NODE_ENV", async 
 it('stops default bash at the tripwire, kills its process, and preserves explicit timeout errors', async () => {
   vi.stubEnv('ULTIMATE_BASH_TIMEOUT', '0.1')
   const directory = await temp('ultimate-bash-tripwire-')
-  const projectRoot = join(directory, 'project')
-  await mkdir(projectRoot)
   const server = await fauxServer({
-    ultimateRoot: prebuiltWeb().root,
-    projectRoot,
+    ultimateRoot: resolve('.'),
     home: join(directory, 'home'),
     userHome: directory,
   })
@@ -84,6 +78,8 @@ it('stops default bash at the tripwire, kills its process, and preserves explici
           : 'Tripwire: bash ran past the 0.1 s default limit',
       )
       expect(JSON.stringify(result).includes('Tripwire:')).toBe(!explicit)
+      // Agents raised timeout and ran into it again instead of backgrounding a test suite or a server.
+      expect(JSON.stringify(result)).toContain('`background: true`')
       const pid = Number(await readFile(pidFile, 'utf8'))
       expect(() => process.kill(pid, 0)).toThrow('ESRCH')
     }

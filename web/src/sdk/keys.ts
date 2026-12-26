@@ -55,12 +55,10 @@ export function formatKeys(keys: string): string[] {
   const parts = keys
     .trim()
     .toLowerCase()
-    .split(/\+(?!$)/)
+    .split('+')
     .map((part) => (part === 'esc' ? 'escape' : part))
   return [
     ...order.filter((modifier) => parts.includes(modifier)),
     ...parts.filter((part) => !order.includes(part)),
-  ].map((part) =>
-    Object.hasOwn(symbols, part) ? symbols[part] : part.length === 1 ? part.toUpperCase() : part,
-  )
+  ].map((part) => symbols[part] ?? (part.length === 1 ? part.toUpperCase() : part))
 }

@@ -2,7 +2,7 @@ import type { JSX } from '@solidjs/web'
 import { cn } from 'cn'
 import { omit } from 'solid-js'
 
-type MessageProps = JSX.IntrinsicElements['div'] & { from: 'user' | 'assistant' }
+export type MessageProps = JSX.IntrinsicElements['div'] & { from: 'user' | 'assistant' }
 
 export function Message(props: MessageProps) {
   const rest = omit(props, 'class', 'from')
@@ -25,7 +25,7 @@ export function MessageContent(props: JSX.IntrinsicElements['div']) {
     <div
       {...rest}
       class={cn(
-        'flex min-w-0 max-w-full flex-col gap-2 text-[14px] leading-relaxed',
+        'flex min-w-0 max-w-full flex-col gap-2 text-[0.875rem] leading-relaxed',
         'group-[.is-user]:rounded-lg group-[.is-user]:border group-[.is-user]:border-border/70 group-[.is-user]:bg-secondary/60 group-[.is-user]:px-3.5 group-[.is-user]:py-2.5',
         props.class,
       )}

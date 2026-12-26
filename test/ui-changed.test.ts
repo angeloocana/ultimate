@@ -1,28 +1,12 @@
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import { createModels } from '@earendil-works/pi-ai/models'
-import {
-  createRegistry,
-  defineDoc,
-  Harness,
-  ROOT_CONVERSATION_ID,
-} from '@earendil-works/pi-durable'
-import type { EntryId } from '@earendil-works/pi-durable'
-import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node'
-import { afterEach, beforeAll, expect, it } from 'vitest'
-import { activeChapter } from '../lib/chapters.ts'
-import { context, prepareHarness } from '../server/harness.ts'
+import { resolve } from 'node:path'
+import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { afterEach, expect, it } from 'vitest'
+import { context } from '../server/harness.ts'
 import { EventFeed } from '../server/events.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import { UiState } from '../shared/ui-state.ts'
 import { SOURCE_HEADER } from '../shared/protocol.ts'
 import { fauxServer, removeTemp, temp } from './helpers.ts'
-import { linkServerSource } from './server-source.ts'
-
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await linkServerSource(await temp(), ['keep-warm'])
-})
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -35,13 +19,11 @@ async function serve(home?: string) {
     cleanup.push(() => removeTemp(made))
     home = made
   }
-  const projectRoot = join(home, 'project')
-  await mkdir(projectRoot, { recursive: true })
   const server = await fauxServer({
-    ultimateRoot,
-    projectRoot,
-    userHome: join(home, 'user'),
-    home: join(home, 'state'),
+    ultimateRoot: resolve('.'),
+    projectRoot: home,
+    userHome: home,
+    home: `${home}/state`,
     port: 0,
   })
   let open = true
@@ -76,48 +58,6 @@ const sets = (set: Record<string, unknown>) =>
   Object.entries(set).map(([key, value]) => ({ key, value }))
 const deletes = (...keys: string[]) => keys.map((key) => ({ key }))
 
-it('does not copy pre-upgrade UI state when forking at an old entry', async () => {
-  const folder = await temp()
-  const home = join(folder, 'state')
-  const legacyUi = defineDoc({
-    ...UiState.definition,
-    history: 'rewindable',
-    fork: 'asOf',
-  })
-  await mkdir(home)
-  const { database } = await activeChapter(home)
-  const legacy = await Harness.open(
-    await openNodeSqliteStorage(database),
-    { models: createModels(), registry: createRegistry() },
-    context,
-  )
-  let entry: EntryId
-  try {
-    const root = await legacy.root(context)
-    await root.commit(async (tx) => {
-      ;(await tx.doc(legacyUi, root.id))['shell.panel'] = 'tasks'
-    }, context)
-    entry = (await root.commit((tx) => tx.appendEntry(root.id, { kind: 'test.seed' }), context)).id
-  } finally {
-    await legacy.close(context)
-  }
-  const prepared = await prepareHarness({
-    ultimateRoot: folder,
-    home,
-    userHome: join(folder, 'user'),
-  })
-  const opened = await prepared.open(false)
-  const { root, harness } = opened
-  try {
-    expect(await harness.snapshot(UiState, root.id, context)).toEqual({ 'shell.panel': 'tasks' })
-    const fork = await root.fork(entry, { ownership: { kind: 'ownerless' } }, context)
-    expect(await harness.snapshot(legacyUi, fork.id, context)).toBeUndefined()
-  } finally {
-    await opened.close()
-    await prepared.closeTelemetry()
-  }
-})
-
 it('records each stored UI-state change in the commit that writes it, with who, from where and the device', async () => {
   const { server, send, post, changes } = await serve()
   const agent = { [SOURCE_HEADER]: 'agent' }
@@ -127,7 +67,6 @@ it('records each stored UI-state change in the commit that writes it, with who, 
       ops: sets({
         'ext.digest.on': true,
         'shell.panel': 'tasks',
-        'viewer:guest@example.com:shell.panel': 'info',
       }),
     },
     agent,
@@ -150,7 +89,6 @@ it('records each stored UI-state change in the commit that writes it, with who, 
   const state = await server.harness.snapshot(UiState, ROOT_CONVERSATION_ID, context)
   expect(state).toMatchObject({
     'shell.panel': 'tasks',
-    'viewer:guest@example.com:shell.panel': 'info',
     'ext.sidebar.seen': { 7: 1 },
     'ui.rev': 5,
   })
@@ -181,27 +119,6 @@ it('keeps drafts out of the event history: only booleans, numbers and null are r
   ])
   const state = await server.harness.snapshot(UiState, ROOT_CONVERSATION_ID, context)
   expect(state).toMatchObject({ 'ext.count': 3 })
-})
-
-it('records keep-warm’s switch as a UI change in its own commit, by the agent only when the page says so', async () => {
-  const { post, changes } = await serve()
-  const set = (on: boolean, headers?: Record<string, string>) =>
-    post('/api/extensions/keep-warm/actions/set', { args: { on } }, headers)
-  await set(false, { [SOURCE_HEADER]: 'agent' })
-  await set(false)
-  await set(true)
-  await set(false, { [SOURCE_HEADER]: 'app' })
-  await set(true)
-  expect(await changes()).toEqual([
-    expect.objectContaining({ key: 'keep-warm.on', value: false, previous: true, source: 'agent' }),
-    expect.objectContaining({
-      key: 'keep-warm.on',
-      value: true,
-      previous: false,
-      source: 'person',
-    }),
-    expect.objectContaining({ key: 'keep-warm.on', value: true, previous: false }),
-  ])
 })
 
 it('applies ops in order and records each with its own writer, the header only the default', async () => {

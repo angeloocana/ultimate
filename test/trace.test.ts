@@ -90,7 +90,6 @@ async function start() {
   const root = await temp('ultimate-trace-')
   await linkDependencies(root)
   await mkdir(join(root, 'web'))
-  await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   // On macOS chokidar shares one FSEvents stream per tree across a process's servers; a server joining it receives
   // the late events of its own fresh files and restarts Vite mid-test. Without usePolling: false chokidar falls back to
   // polling on macOS instead of fs.watch.
@@ -301,6 +300,13 @@ it('records a failed model call by classification only, never the provider messa
     'error stalled',
   )
   expect(classify('error', 'Request timed out.')).toBe('error timeout')
+  // A provider refusal failed every later turn of a conversation, and its rows read a bare `error`.
+  expect(classify('error', 'Cyber safeguards flagged this message as SENTINEL-PROMPT')).toBe(
+    'error flagged',
+  )
+  expect(classify('error', 'The model refused to complete the request')).toBe('error refused')
+  expect(classify('error', 'Provider finish_reason: content_filter')).toBe('error content_filter')
+  expect(classify('error', 'Provider stopped with: sensitive')).toBe('error sensitive')
 
   // A direct completeSimple call (health's pings) is one model row as well.
   faux.setResponses([fauxAssistantMessage('pong')])
@@ -504,22 +510,6 @@ it('drops a poll call mark when the call ends, while closed, after a failed open
   open.close()
 })
 
-it('reports a failure again after a failed trace is closed and reopened', async () => {
-  const file = join(await temp(), 'trace.sqlite')
-  await mkdir(file)
-  const trace = callTrace(file)
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-  try {
-    trace.open()
-    trace.close()
-    trace.open()
-    expect(error).toHaveBeenCalledTimes(2)
-  } finally {
-    error.mockRestore()
-    trace.close()
-  }
-})
-
 it('writes a repeated poll that emits an event, with its chain, so its reactors keep their parents', async () => {
   const home = await temp()
   const prepared = await prepareHarness({
@@ -621,26 +611,6 @@ it('keeps the newest rows within the cap, drops old ones, and records nothing wh
   capped.close()
 })
 
-it('filters a query by call kinds and failures', async () => {
-  const trace = callTrace(join(await temp(), 'trace.sqlite'))
-  trace.open()
-  trace.run(call('poll'), () => 0)
-  trace.run({ ...call('ls'), kind: 'tool' }, () => 0)
-  trace.run({ ...call('go'), kind: 'action' }, () => 0)
-  expect(() =>
-    trace.run({ ...call('bad'), kind: 'tool' }, () => {
-      throw new Error('no')
-    }),
-  ).toThrow('no')
-  const names = (query: Parameters<typeof trace.reader.query>[0]) =>
-    trace.reader.query(query).map((row) => row.name)
-  expect(names({ kinds: ['tool', 'action'] })).toEqual(['ls', 'go', 'bad'])
-  expect(names({ errors: true })).toEqual(['bad'])
-  expect(names({ kinds: ['service'], errors: true })).toEqual([])
-  expect(names({ kinds: [] })).toEqual(['poll', 'ls', 'go', 'bad'])
-  trace.close()
-})
-
 it('queries older trace windows with since and until past newer activity', async () => {
   const file = join(await temp(), 'trace.sqlite')
   const trace = callTrace(file)
@@ -687,7 +657,7 @@ it('summarises values: secret keys redacted, long values cut, unserializable sai
   expect(summary(undefined)).toBe(undefined)
 })
 
-it('does not split an emoji in a trace summary', () => {
+it('drops a partial emoji from a capped trace summary', () => {
   const prefix = 'a'.repeat(298)
   expect(summary(`${prefix}😀😀`)).toBe(`"${prefix}…`)
 })
@@ -739,19 +709,6 @@ it('records a tool that returns an error result as failed, with its text', async
   expect(rows.find((row) => row.name === 'fine')).toMatchObject({ ok: true })
   expect(rows.find((row) => row.name === 'fine')).not.toHaveProperty('error')
   trace.close()
-})
-
-it('does not split an emoji in a recorded tool error', async () => {
-  const prefix = 'a'.repeat(299)
-  const { trace, execute } = await tracedTools({
-    broken: async () => ({ isError: true, output: [{ type: 'text', text: `${prefix}😀😀` }] }),
-  })
-  try {
-    await execute('broken', { conversationId: 1, taskId: 1, callId: 'call' }, model('call'))
-    expect(trace.reader.query()[0].error).toBe(`${prefix}…`)
-  } finally {
-    trace.close()
-  }
 })
 
 it('names a failed shell command by its exit code, from the error diagnostic', async () => {

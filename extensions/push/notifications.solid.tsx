@@ -15,7 +15,7 @@ import {
   useDocOf,
   writingAs,
 } from '@/sdk/solid'
-import { isPositiveSafeInteger, parseConversationId } from '../../lib/ids.shared.ts'
+import { parseConversationId } from '../../lib/ids.shared.ts'
 import { isOpen } from '../../lib/message-state.shared.ts'
 import { every } from '../../lib/timers.shared.ts'
 import { MessagesDoc } from '../messages/refs.ts'
@@ -140,16 +140,15 @@ export function Pusher() {
     launch()
     const opened = (event: MessageEvent<{ type?: string; url?: string }>) => {
       if (event.data?.type !== 'ultimate:open' || !event.data.url) return
-      const url = URL.parse(event.data.url, location.href)
-      if (!url) return
+      const url = new URL(event.data.url, location.href)
       const key = url.searchParams.get('inbox')
       if (key) {
         events.emit('inbox:open', { key })
-        showSurface('inbox')
+        showSurface('board')
         return
       }
       const id = parseConversationId(Number(url.searchParams.get('conversation')))
-      if (!isPositiveSafeInteger(id)) return
+      if (!Number.isSafeInteger(id) || id <= 0) return
       const message = Number(url.searchParams.get('message'))
       if (url.searchParams.has('message') && Number.isSafeInteger(message))
         events.emit('messages:open', { conversation: id, message })
@@ -190,7 +189,7 @@ async function toggle(on: boolean, source: string) {
   }
 }
 
-const row = 'flex h-8 items-center justify-between gap-2 px-2 text-[12px]'
+const row = 'flex h-8 items-center justify-between gap-2 px-2 text-[0.75rem]'
 
 export function Bell() {
   const [test, setTest] = createSignal<string>()
@@ -227,7 +226,7 @@ export function Bell() {
           />
         </label>
         <Show when={message()}>
-          <output class="block px-2 pb-1 text-[11px] leading-4 text-muted-foreground">
+          <output class="block px-2 pb-1 text-[0.6875rem] leading-4 text-muted-foreground">
             {message()}
           </output>
         </Show>
@@ -248,7 +247,7 @@ export function Bell() {
             <Show when={test()}>
               <span
                 class={cn(
-                  'text-[11px] text-muted-foreground',
+                  'text-[0.6875rem] text-muted-foreground',
                   test() !== 'Sent' && test() !== 'Sending…' && 'text-error',
                 )}
               >
@@ -257,7 +256,7 @@ export function Bell() {
             </Show>
           </Button>
         </Show>
-        <div class="border-t border-border/70 px-2 pt-1.5 pb-1 text-[11px] leading-4 text-muted-foreground">
+        <div class="border-t border-border/70 px-2 pt-1.5 pb-1 text-[0.6875rem] leading-4 text-muted-foreground">
           Questions waiting on you, with Approve and Reply; landings; @ultimate's failed runs. None
           while this device shows Ultimate.
         </div>

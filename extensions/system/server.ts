@@ -1,15 +1,23 @@
-import { offsetEntryId, parseEntryId } from '../../lib/ids.shared.ts'
 import { sliceWhole } from '../../lib/format.shared.ts'
+import { parseEntryId, parseTaskId } from '../../lib/ids.shared.ts'
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { parseConversationId } from '../../lib/ids.shared.ts'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { defineEvent, NavigatedEvent } from '../../shared/events.ts'
 import type { EventRecord } from '../../shared/events.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { CallRow, CallTree } from '../../server/trace.ts'
-import { LanesAction, NavigatedAction, PollsAction, StreamAction, TreeAction } from './refs.ts'
+import {
+  LanesAction,
+  NavigatedAction,
+  PollsAction,
+  StartedAction,
+  AbortTaskAction,
+  StreamAction,
+  TreeAction,
+} from './refs.ts'
 import type { Lane, LaneLink, LaneSpawn, SystemCall, SystemFilter, SystemRow } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { MessageSent } from '../messages/api.ts'
@@ -269,31 +277,21 @@ const MAX_LANES_WITH_PARENTS = 40
 const MAX_CALLS_PER_RUN = 200
 
 type Fact = Omit<Lane, 'conversation' | 'runs' | 'spawn'> & {
-  event: EntryId
   at: string
   context?: EventRecord['context']
 }
 
-type SpawnFacts = { facts: Map<number, Fact>; read?: EntryId }
-const spawnFactsByHost = new WeakMap<ExtensionHost, SpawnFacts>()
-
 async function newestSpawnFactsByConversation(host: ExtensionHost) {
-  let state = spawnFactsByHost.get(host)
-  if (!state) spawnFactsByHost.set(host, (state = { facts: new Map() }))
-  const head = (await host.eventLog.recent({ limit: 1 }))[0]?.id
-  if (head === undefined || (state.read !== undefined && head <= state.read)) return state.facts
-  let since = state.read
+  const facts = new Map<number, Fact>()
+  let before: EntryId | undefined
   for (;;) {
     const page = await host.eventLog.recent({
       events: [Started],
-      ...(since === undefined ? {} : { since }),
-      before: offsetEntryId(head, 1),
-      order: 'ascending',
+      ...(before === undefined ? {} : { before }),
       limit: 500,
     })
-    for (const { id, data, at, context } of page) {
-      since = id
-      if (typeof data.id !== 'number' || (state.facts.get(data.id)?.event ?? 0) > id) continue
+    for (const { data, at, context } of page) {
+      if (typeof data.id !== 'number' || facts.has(data.id)) continue
       const kind = data.kind
       const caller = context?.conversationId
       const parent =
@@ -304,8 +302,7 @@ async function newestSpawnFactsByConversation(host: ExtensionHost) {
             : typeof data.parent === 'number'
               ? parseConversationId(data.parent)
               : undefined
-      state.facts.set(data.id, {
-        event: id,
+      facts.set(data.id, {
         at,
         ...(context ? { context } : {}),
         ...(typeof data.agent === 'string' ? { agent: data.agent } : {}),
@@ -314,10 +311,9 @@ async function newestSpawnFactsByConversation(host: ExtensionHost) {
         ...(parent === undefined ? {} : { parent }),
       })
     }
-    if (page.length < 500) break
+    if (page.length < 500) return facts
+    before = page.at(-1)!.id
   }
-  state.read = Math.max(state.read ?? 0, head) as EntryId
-  return state.facts
 }
 
 type Sent = { from: ConversationId; to: ConversationId }
@@ -543,6 +539,9 @@ export async function lanes(
   }
 }
 
+const record = (args: unknown): Record<string, unknown> =>
+  args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {}
+
 export const pollActions = ['stream', 'lanes', 'tree', 'polls']
 
 const LastView = defineDoc<{ key?: string }>({
@@ -555,11 +554,9 @@ const LastView = defineDoc<{ key?: string }>({
   initial: () => ({}),
 })
 
-export const userActions = ['navigated']
-
 export const actions = {
   navigated: implementAction(NavigatedAction, async (args, { host, device }) => {
-    const { surface, conversation } = unwrap(args)
+    const { surface, conversation } = record(args)
     if (typeof surface !== 'string' || !surface || surface.length > 64)
       throw new Error('Expected { surface }')
     if (conversation !== undefined && !Number.isSafeInteger(conversation))
@@ -581,11 +578,25 @@ export const actions = {
       return { recorded: true }
     }, BACKGROUND_CONTEXT)
   }),
-  stream: implementAction(StreamAction, (args, { host }) => stream(host, unwrap(args))),
-  lanes: implementAction(LanesAction, (args, { host }) => lanes(host, unwrap(args))),
+  stream: implementAction(StreamAction, (args, { host }) => stream(host, record(args))),
+  lanes: implementAction(LanesAction, (args, { host }) => lanes(host, record(args))),
   polls: implementAction(PollsAction, (_args, { host }) => ({ polls: host.trace.polls() })),
+  started: implementAction(StartedAction, async (args, { host }) => {
+    const id = record(args).id
+    if (!Number.isSafeInteger(id)) throw new Error('Expected { id }')
+    return host
+      .harness()
+      .commit(async (tx) => (await tx.task(parseTaskId(Number(id))))?.startedAt, BACKGROUND_CONTEXT)
+  }),
+  abortTask: implementAction(AbortTaskAction, (args, { host, signal }) => {
+    const id = record(args).id
+    if (!Number.isSafeInteger(id)) throw new Error('Expected { id }')
+    return host
+      .harness()
+      .abortTask(parseTaskId(Number(id)), withAbortSignal(signal, BACKGROUND_CONTEXT))
+  }),
   tree: implementAction(TreeAction, async (args, { host }) => {
-    const trace = unwrap(args).trace
+    const trace = record(args).trace
     if (typeof trace !== 'string' || !trace) throw new Error('Expected { trace }')
     return { calls: host.trace.tree(trace).map(node), events: await traceEvents(host, trace) }
   }),

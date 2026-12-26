@@ -10,9 +10,9 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { useToolDuration, cn, plural, type SolidToolProps, type ToolCallView } from '@/sdk/solid'
-import { stringOrEmpty } from '../../lib/object.shared.ts'
 
-const target = (call: ToolCallView) => stringOrEmpty(call.args.url) || 'this UI'
+const text = (value: unknown) => (typeof value === 'string' ? value : '')
+const target = (call: ToolCallView) => text(call.args.url) || 'this UI'
 
 function parse(output: string) {
   const lines = output.split('\n').filter(Boolean)
@@ -55,7 +55,7 @@ function Capture(props: { call: ToolCallView; parsed: Parsed }) {
               <ToolImage alt={title() ?? 'Screenshot'} class="shrink-0" image={image()} />
             )}
           </Show>
-          <div class="flex min-w-0 flex-col gap-0.5 text-[11.5px]">
+          <div class="flex min-w-0 flex-col gap-0.5 text-[0.7188rem]">
             <Show when={title() !== undefined}>
               <span class="truncate text-foreground/90" title={title()}>
                 {title() || 'untitled'}
@@ -95,7 +95,7 @@ export function Screenshot(props: SolidToolProps) {
           <>
             <ErrorCount errors={parsed().errors} />
             <span>
-              {stringOrEmpty(props.call.args.selector) ||
+              {text(props.call.args.selector) ||
                 (props.call.args.fullPage === true ? 'full page' : `${width()}×${height()}`)}
             </span>
             <Show when={duration()}>
@@ -110,7 +110,7 @@ export function Screenshot(props: SolidToolProps) {
       <ToolContent>
         <Show when={props.call.status === 'running'}>
           <ToolSection>
-            <Shimmer class="text-[12px]">loading the page…</Shimmer>
+            <Shimmer class="text-[0.75rem]">loading the page…</Shimmer>
           </ToolSection>
         </Show>
         <Show

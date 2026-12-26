@@ -18,8 +18,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function setup() {
-  vi.resetModules()
+it('keeps syncing UI state, selection and theme, writing the theme only when it changes', async () => {
   vi.useFakeTimers()
   const location = { href: 'http://localhost/', reload: vi.fn<() => void>() }
   const writeUrl = (_state: unknown, _title: string, url: URL) => (location.href = url.href)
@@ -48,24 +47,11 @@ function setup() {
     async (path: string, init?: RequestInit) =>
       server.handle(path, init) ?? Response.json({ providers: [], models: [] }),
   )
-  return { local, location, server, session, setAttribute, source, toggle }
-}
-
-it('keeps syncing UI state, selection and theme while a held reload waits', async () => {
-  const { local, location, server, session, setAttribute, source, toggle } = setup()
-  const { holdReload, store, uiState } = await import('../../web/src/sdk/client.ts')
+  const { store, uiState } = await import('../../web/src/sdk/client.ts')
   try {
     store.start()
     source.open()
     source.send('ui', { value: { 'shell.surface': 'agent' } })
-    const release = holdReload()
-    source.send('system', {
-      web: { id: 'new', changed: ['web/src/sdk/client.ts'] },
-      process: { pid: 1, generation: 1 },
-    } as SystemInfo)
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(location.reload).not.toHaveBeenCalled()
-
     source.send('ui', { value: { 'shell.surface': 'system', 'shell.conversation': 7 } })
     await vi.advanceTimersByTimeAsync(10)
     location.href = 'http://localhost/'
@@ -81,10 +67,6 @@ it('keeps syncing UI state, selection and theme while a held reload waits', asyn
     expect(local.getItem('ultimate.theme')).toBe('light')
     expect(toggle).toHaveBeenLastCalledWith('dark', false)
     expect(setAttribute).toHaveBeenLastCalledWith('content', '#f2f3f5')
-    expect(
-      session.setItem.mock.calls.filter(([key]) => key === 'ultimate.web-switch'),
-    ).toHaveLength(1)
-    expect(location.reload).not.toHaveBeenCalled()
 
     // Later updates with the same theme write nothing: a theme-color write per event leaked in Chrome app windows.
     const themeWrites = [setAttribute.mock.calls.length, toggle.mock.calls.length]
@@ -96,63 +78,16 @@ it('keeps syncing UI state, selection and theme while a held reload waits', asyn
     expect(toggle).toHaveBeenLastCalledWith('dark', true)
     expect(setAttribute).toHaveBeenLastCalledWith('content', '#0e0e10')
 
-    release()
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(location.reload).toHaveBeenCalledOnce()
-  } finally {
-    store.stop()
-  }
-})
-
-it.each(['{', '{"at":0,"changed":null}'])(
-  'starts clean with a corrupt bundle-switch record (%s)',
-  async (record) => {
-    const { session } = setup()
-    vi.setSystemTime(1)
-    session.setItem('ultimate.web-switch', record)
-    const { switched } = await import('../../web/src/sdk/client.ts')
-    expect(switched).toBeUndefined()
-    expect(session.getItem('ultimate.web-switch')).toBeNull()
-  },
-)
-
-it.each(['full', 'blocked'])('reloads and updates the theme when storage is %s', async (mode) => {
-  const { local, location, session, setAttribute, source, toggle } = setup()
-  const fail = () => {
-    throw new DOMException(mode, mode === 'full' ? 'QuotaExceededError' : 'SecurityError')
-  }
-  if (mode === 'blocked') {
-    Object.defineProperty(globalThis, 'sessionStorage', { get: fail, configurable: true })
-    Object.defineProperty(globalThis, 'localStorage', { get: fail, configurable: true })
-  } else {
-    session.setItem.mockImplementation(fail)
-    local.setItem.mockImplementation(fail)
-  }
-  const { store } = await import('../../web/src/sdk/client.ts')
-  try {
-    store.start()
-    source.open()
     source.send('system', {
       web: { id: 'new', changed: ['web/src/sdk/client.ts'] },
       process: { pid: 1, generation: 1 },
     } as SystemInfo)
-    store.setUi({ theme: 'light' })
-    expect(toggle).toHaveBeenLastCalledWith('dark', false)
-    expect(setAttribute).toHaveBeenLastCalledWith('content', '#f2f3f5')
     await vi.advanceTimersByTimeAsync(1000)
+    expect(
+      session.setItem.mock.calls.filter(([key]) => key === 'ultimate.web-switch'),
+    ).toHaveLength(1)
     expect(location.reload).toHaveBeenCalledOnce()
   } finally {
     store.stop()
   }
-})
-
-it('opens a driven session when ultimate.sent is corrupt', async () => {
-  const { session } = setup()
-  const win: { addEventListener: () => void; ultimate?: unknown } = { addEventListener: () => {} }
-  vi.stubGlobal('window', win)
-  session.setItem('ultimate.driven', '1')
-  session.setItem('ultimate.sent', '{')
-  await import('../../web/src/sdk/client.ts')
-  expect(win.ultimate).toBeDefined()
-  expect(session.getItem('ultimate.sent')).toBeNull()
 })

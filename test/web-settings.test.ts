@@ -1,12 +1,11 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createWeb, webFacets } from '../server/web.ts'
 import type { WebBuildRequest } from '../server/web-build.ts'
-import * as jsonFile from '../lib/json-file.ts'
-import { fakeWatcher, temp, until } from './helpers.ts'
+import { until } from './helpers.ts'
 
 const build = vi.hoisted(() => vi.fn<typeof import('../lib/exec.ts').exec>())
 vi.mock('../lib/exec.ts', async (original) => ({
@@ -14,10 +13,7 @@ vi.mock('../lib/exec.ts', async (original) => ({
   exec: build,
 }))
 
-afterEach(() => {
-  build.mockReset()
-  vi.useRealTimers()
-})
+afterEach(() => vi.useRealTimers())
 
 test('a settings save rebuilds the web UI only when it changes which extensions are on', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ultimate-web-settings-')))
@@ -41,14 +37,21 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
       retired: {},
     }),
   )
-  const watcher = fakeWatcher()
+  let change: ((file: string) => Promise<void> | void) | undefined
   const rebuildRequested = vi.fn<() => number>(() => 0)
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
     userHome,
     home: join(root, 'state'),
-    watch: watcher.watch,
+    watch: (attach) =>
+      attach({
+        add: () => {},
+        on: (event: string, handler: typeof change) => {
+          if (event === 'change') change = handler
+        },
+        off: () => {},
+      } as never),
     before: async () => {},
     held: () => false,
     pages: rebuildRequested,
@@ -57,7 +60,7 @@ test('a settings save rebuilds the web UI only when it changes which extensions 
   })
   const save = async (settings: object) => {
     await writeFile(settingsFile, JSON.stringify(settings))
-    await watcher.change(settingsFile)
+    await change!(settingsFile)
   }
 
   await save({ fast: true, model: 'other/model' })
@@ -116,13 +119,20 @@ test('rebuilds when the settings a build read go back to the published set befor
     return { stdout: '', stderr: '' }
   })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const watcher = fakeWatcher()
+  let change: ((file: string) => Promise<void> | void) | undefined
   const web = await createWeb({
     ultimateRoot,
     projectRoot,
     userHome,
     home: join(root, 'state'),
-    watch: watcher.watch,
+    watch: (attach) =>
+      attach({
+        add: () => {},
+        on: (event: string, handler: typeof change) => {
+          if (event === 'change') change = handler
+        },
+        off: () => {},
+      } as never),
     before: async () => {},
     held: () => false,
     pages: () => 1,
@@ -131,7 +141,7 @@ test('rebuilds when the settings a build read go back to the published set befor
   })
   const save = async (settings: object) => {
     await writeFile(settingsFile, JSON.stringify(settings))
-    await watcher.change(settingsFile)
+    await change!(settingsFile)
   }
   try {
     await save(other)
@@ -152,128 +162,6 @@ test('rebuilds when the settings a build read go back to the published set befor
     expect(manifest.facets).toEqual(publishedFacets)
   } finally {
     finish?.()
-    await web.close()
-  }
-})
-
-test('keeps the published bundle if the core is held during the manifest write', async () => {
-  const root = await temp('ultimate-web-hold-')
-  const home = join(root, 'state')
-  const manifest = join(home, 'web/manifest.json')
-  let held = false
-  let html = '<head></head>current'
-  build.mockImplementation(async (_command, args = []) => {
-    const request = JSON.parse(args[1]) as WebBuildRequest
-    await mkdir(request.outDir, { recursive: true })
-    await writeFile(join(request.outDir, 'index.html'), html)
-    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
-    return { stdout: '', stderr: '' }
-  })
-  const web = await createWeb({
-    ultimateRoot: root,
-    projectRoot: root,
-    userHome: join(root, 'user'),
-    home,
-    watch: () => () => {},
-    before: async () => {},
-    held: () => held,
-    pages: () => 1,
-    changed: () => {},
-    notice: (message) => expect.fail(message),
-  })
-  const write = jsonFile.writeTextAtomically
-  const publish = vi.spyOn(jsonFile, 'writeTextAtomically')
-  try {
-    await web.rebuild()
-    const current = web.info().id
-    const persisted = await readFile(manifest, 'utf8')
-    expect(current).toBe(JSON.parse(persisted).id)
-
-    publish.mockImplementationOnce(async (...args) => {
-      const writing = write(...args)
-      held = true
-      await writing
-    })
-    html = '<head></head>next'
-    await web.rebuild()
-
-    expect(held).toBe(true)
-    expect(web.info().id).toBe(current)
-    expect(await readFile(manifest, 'utf8')).toBe(persisted)
-  } finally {
-    publish.mockRestore()
-    await web.close()
-  }
-})
-
-test('launches no build child when the core hold starts before exec in buildOnce', async () => {
-  const root = await temp('ultimate-web-hold-before-exec-')
-  const home = join(root, 'state')
-  let held = false
-  build.mockImplementation(async () => {
-    throw new Error('exec should not be called while held')
-  })
-  const web = await createWeb({
-    ultimateRoot: root,
-    projectRoot: root,
-    userHome: join(root, 'user'),
-    home,
-    watch: () => () => {},
-    before: async () => {},
-    held: () => held,
-    pages: () => 1,
-    changed: () => {
-      held = true
-    },
-    notice: (message) => expect.fail(message),
-  })
-  try {
-    await web.rebuild()
-    expect(held).toBe(true)
-    expect(build).not.toHaveBeenCalled()
-    expect(web.info().building).toBeUndefined()
-  } finally {
-    await web.close()
-  }
-})
-
-test('fails the web build when web/public cannot be listed for a reason other than ENOENT', async () => {
-  const root = await temp('ultimate-web-public-')
-  const home = join(root, 'state')
-  await mkdir(join(root, 'web'), { recursive: true })
-  await writeFile(join(root, 'web/public'), 'not a directory')
-  build.mockImplementation(async (_command, args = []) => {
-    const request = JSON.parse(args[1]) as WebBuildRequest
-    await mkdir(request.outDir, { recursive: true })
-    await writeFile(join(request.outDir, 'index.html'), '<head></head>built')
-    await writeFile(request.resultFile, JSON.stringify({ inputs: [] }))
-    return { stdout: '', stderr: '' }
-  })
-  const notices: string[] = []
-  const web = await createWeb({
-    ultimateRoot: root,
-    projectRoot: root,
-    userHome: join(root, 'user'),
-    home,
-    watch: () => () => {},
-    before: async () => {},
-    held: () => false,
-    pages: () => 1,
-    changed: () => {},
-    notice: (message) => notices.push(message),
-  })
-  try {
-    await web.rebuild()
-    expect(web.info().id).toBe('')
-    expect(web.info().error).toMatch(/^The web UI did not build:.*ENOTDIR/)
-    expect(notices).toEqual([expect.stringMatching(/^The web UI did not build:.*ENOTDIR/)])
-    expect(await readdir(join(home, 'web'))).toEqual(['next'])
-
-    await rm(join(root, 'web/public'))
-    await web.rebuild()
-    expect(web.info().id).not.toBe('')
-    expect(web.info().error).toBeUndefined()
-  } finally {
     await web.close()
   }
 })

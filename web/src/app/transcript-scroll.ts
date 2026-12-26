@@ -2,7 +2,6 @@ import type { ConversationId, EntryId, EntryRecord } from '@earendil-works/pi-du
 import { createEffect, createSignal, onSettled } from 'solid-js'
 import type { Accessor } from 'solid-js'
 
-import { hasToolCall } from '../../../lib/entries.shared.ts'
 import { parseEntryId } from '../../../lib/ids.shared.ts'
 import { covered, useEvent, useStore } from '../sdk/hooks.ts'
 import type { createTranscriptFrame } from '../sdk/hooks.ts'
@@ -186,10 +185,14 @@ export function createScrollKeeper(options: {
         (entry) => entry.id === Number(candidates[0].getAttribute('data-entry-id')),
       )
       const callId = orphan && toolCallId(orphan)
-      const assistantReplacingOrphanResult =
-        callId !== undefined
-          ? page.find((entry) => entry.kind === 'pi.assistant' && hasToolCall(entry, callId))
-          : undefined
+      const assistantReplacingOrphanResult = page.find((entry) => {
+        const message = entry.model?.[0]
+        return (
+          entry.kind === 'pi.assistant' &&
+          message?.role === 'assistant' &&
+          message.content.some((block) => block.type === 'toolCall' && block.id === callId)
+        )
+      })
       if (assistantReplacingOrphanResult)
         anchor = {
           entryId: assistantReplacingOrphanResult.id,

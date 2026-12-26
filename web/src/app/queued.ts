@@ -1,8 +1,7 @@
 import type { ConversationId, InboxItem } from '@earendil-works/pi-durable'
-import { isObject } from '../../../lib/object.shared.ts'
 import { HttpError } from '../sdk/api.ts'
 
-type QueuedInput = { text: string; images: { data: string; mimeType: string }[] }
+export type QueuedInput = { text: string; images: { data: string; mimeType: string }[] }
 
 type QueueApi = {
   cancelSubmission: (submissionId: number, id?: ConversationId) => Promise<unknown>
@@ -27,7 +26,7 @@ export function queuedInput(item: InboxItem): QueuedInput | undefined {
   }
 }
 
-const queuedLine = (text: string) => text.replace(/\s*\n\s*/g, ' ↵ ')
+export const queuedLine = (text: string) => text.replace(/\s*\n\s*/g, ' ↵ ')
 
 export function previewParts(
   text: string,
@@ -45,7 +44,9 @@ export const atFirstLine = (value: string, caret: number) => !value.slice(0, car
 
 const loginOf = (item: InboxItem) => {
   const data = item.mode !== 'write' && item.entry?.kind === 'pi.user' ? item.entry.data : undefined
-  return isObject(data) && typeof data.login === 'string' ? data.login : undefined
+  return data && typeof data === 'object' && !Array.isArray(data) && typeof data.login === 'string'
+    ? data.login
+    : undefined
 }
 
 export const isUserPrompt = (item: InboxItem, login?: string) =>

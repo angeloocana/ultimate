@@ -1,7 +1,6 @@
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { ActionContext } from '../server/actions.ts'
 import type { ActionRef } from '../shared/extension-api.ts'
-import { isObject } from './object.shared.ts'
 
 export type ActionInput<Args> = [Args] extends [null]
   ? JsonValue
@@ -9,12 +8,9 @@ export type ActionInput<Args> = [Args] extends [null]
     ? { readonly [K in keyof Args]?: unknown } | string | number | boolean | JsonValue[] | null
     : JsonValue
 
-type TypedAction<Args, Result, Returned, Ctx> = ((args: JsonValue, ctx: Ctx) => Returned) & {
+export type TypedAction<Args, Result, Returned, Ctx> = ((args: JsonValue, ctx: Ctx) => Returned) & {
   readonly ref: ActionRef<Args, Result>
 }
-
-export const unwrap = <T extends object = Record<string, unknown>>(args: unknown) =>
-  (isObject(args) ? args : {}) as Partial<T>
 
 export function implementAction<
   Args,

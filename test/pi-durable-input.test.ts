@@ -617,13 +617,9 @@ it('checks every queued input a batch boundary would place', async () => {
   }
 })
 
-it.each([
-  { withAfterRun: false, once: false },
-  { withAfterRun: true, once: false },
-  { withAfterRun: true, once: true },
-])(
-  'takes an onYield continuation when the follow-up queued while it decided is refused (%o)',
-  async ({ withAfterRun, once }) => {
+it.each([false, true])(
+  'takes an onYield continuation when the follow-up queued while it decided is refused (afterRun hook: %s)',
+  async (withAfterRun) => {
     const home = await temp()
     const gate = Promise.withResolvers<void>()
     let deciding = false
@@ -665,11 +661,7 @@ it.each([
         tasks: [Decide],
         hooks: [
           hook(GenerationTask, {
-            refuseInput: () => {
-              if (!refusing) return undefined
-              refusing = !once
-              return 'refused'
-            },
+            refuseInput: () => (refusing ? 'refused' : undefined),
             onYield: () =>
               yields++ === 0 ? { kind: 'tasks', tasks: [hookTask(Decide, null)] } : undefined,
             ...(withAfterRun ? { afterRun: () => undefined } : {}),

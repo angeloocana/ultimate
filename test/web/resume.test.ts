@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const index = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
-const [theme, paint] = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
+/** The inline script `index.html` runs before any module: it paints the stored view. */
+const paint = /<script>\s*(\/\/ A reload paints[\s\S]*?)<\/script>/.exec(
+  readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8'),
+)![1]
 
 /** A text node: no box of its own, copied whole. */
 class Text {
@@ -81,7 +83,7 @@ class Element {
   }
 }
 
-function page(stored?: string, navigation: PerformanceNavigationTiming['type'] = 'reload') {
+function page(stored?: string) {
   const listeners = new Map<string, () => void>()
   const items = new Map<string, string>(stored ? [['ultimate.resume', stored]] : [])
   const sessionStorage = {
@@ -98,13 +100,11 @@ function page(stored?: string, navigation: PerformanceNavigationTiming['type'] =
     createElement: (tag: string) => new Element(tag.toUpperCase()),
     querySelectorAll: () => [],
   }
-  const performance = { getEntriesByType: () => [{ type: navigation }] }
   return {
     document,
     sessionStorage,
     items,
     body,
-    performance,
     location: { search: '' },
     listeners,
     addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
@@ -183,30 +183,6 @@ describe('resuming a reload', () => {
     expect(Number(scrolled.scrollTop)).toBe(420)
   })
 
-  it('leaves the default paint when browser storage is blocked', () => {
-    const blocked = {
-      getItem(): never {
-        throw new DOMException('Storage is blocked', 'SecurityError')
-      },
-    }
-    runInNewContext(theme, { localStorage: blocked })
-    const reloaded = page()
-    runInNewContext(paint, { ...reloaded, sessionStorage: blocked })
-    expect(reloaded.body.children).toEqual([])
-  })
-
-  it('does not paint a truncated saved view', () => {
-    const broken = page('{"at":')
-    runInNewContext(paint, broken)
-    expect(broken.body.children).toEqual([])
-  })
-
-  it('does not cover an ordinary return to a project with its old view', () => {
-    const returned = page(JSON.stringify({ at: Date.now(), html: '', css: '' }), 'navigate')
-    runInNewContext(paint, returned)
-    expect(returned.body.children).toEqual([])
-  })
-
   it('saves the readable stylesheets and reading place when a stylesheet is inaccessible', async () => {
     const before = page()
     before.document.styleSheets.push(
@@ -260,40 +236,5 @@ describe('resuming a reload', () => {
     const stale = page(JSON.stringify({ at: Date.now() - 60000, html: '', css: '' }))
     runInNewContext(paint, stale)
     expect(stale.body.children).toEqual([])
-  })
-
-  it('starts without a saved place when ultimate.resume-place is corrupt', async () => {
-    const broken = page()
-    broken.items.set('ultimate.resume-place', '{corrupt')
-    vi.stubGlobal('document', broken.document)
-    vi.stubGlobal('sessionStorage', broken.sessionStorage)
-    vi.stubGlobal('addEventListener', broken.addEventListener)
-    const { takeFromLastPage } = await import('../../web/src/sdk/resume.ts')
-    expect(takeFromLastPage('draft')).toBeUndefined()
-    expect(broken.items.has('ultimate.resume-place')).toBe(false)
-  })
-
-  it('does not crash on pagehide while covering when stored cover is corrupt or storage is full', async () => {
-    const corrupt = page('{corrupt')
-    corrupt.body.append(Object.assign(new Element('DIV'), { id: 'resume' }))
-    vi.stubGlobal('document', corrupt.document)
-    vi.stubGlobal('sessionStorage', corrupt.sessionStorage)
-    vi.stubGlobal('addEventListener', corrupt.addEventListener)
-    await import('../../web/src/sdk/resume.ts')
-    expect(() => corrupt.listeners.get('pagehide')!()).not.toThrow()
-    expect(corrupt.items.has('ultimate.resume')).toBe(false)
-
-    vi.resetModules()
-    const full = page(JSON.stringify({ at: Date.now(), html: '<p>hi</p>', css: '' }))
-    full.body.append(Object.assign(new Element('DIV'), { id: 'resume' }))
-    full.sessionStorage.setItem = () => {
-      throw new DOMException('quota', 'QuotaExceededError')
-    }
-    vi.stubGlobal('document', full.document)
-    vi.stubGlobal('sessionStorage', full.sessionStorage)
-    vi.stubGlobal('addEventListener', full.addEventListener)
-    await import('../../web/src/sdk/resume.ts')
-    expect(() => full.listeners.get('pagehide')!()).not.toThrow()
-    expect(full.items.has('ultimate.resume')).toBe(false)
   })
 })

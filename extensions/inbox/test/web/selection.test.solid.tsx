@@ -27,30 +27,24 @@ const entry = (key: string, at: number) => ({ key, at }) as Entry
 const [a, b] = [entry('a', 10), entry('b', 20)]
 
 function load() {
-  let show!: (entries: Entry[], ready: boolean) => void
+  let show!: (entries: Entry[]) => void
   let choose!: (next: Selection) => void
   function Probe() {
     const [entries, setEntries] = createSignal<Entry[]>([])
-    const [ready, setReady] = createSignal(false)
-    show = (next, loaded) => {
-      setEntries(next)
-      setReady(loaded)
-    }
-    const state = useSelection(entries, ready)
-    choose = state.setSelected
-    return <span>{state.item()?.key}</span>
+    show = setEntries
+    choose = useSelection(entries).setSelected
+    return null
   }
-  const container = renderSolid(() => <Probe />)
+  renderSolid(() => <Probe />)
   const settled = async () => {
     flush()
     await uiState.flush()
     flush()
   }
   return {
-    show: async (entries: Entry[], ready = true) => {
-      show(entries, ready)
-      await settled()
-      return container.textContent
+    show: (entries: Entry[]) => {
+      show(entries)
+      return settled()
     },
     choose: (next: Selection) => {
       choose(next)
@@ -63,18 +57,6 @@ beforeEach(() => {
   Object.assign(harness, { writes: [], failures: 0, rejections: 0 })
   uiState.receive({ [SELECTED]: null })
   flush()
-})
-
-it('keeps a selected to-do while its source loads and advances when it is actually done', async () => {
-  const page = load()
-  const todo = entry('todo:7', 15)
-  uiState.receive({ [SELECTED]: { key: todo.key, at: todo.at, open: true } })
-  expect(await page.show([a, b], false)).toBe('')
-  expect(harness.writes).toEqual([])
-  expect(await page.show([a, todo, b])).toBe(todo.key)
-  expect(harness.writes).toEqual([])
-  expect(await page.show([a, b])).toBe(b.key)
-  expect(harness.writes).toEqual([{ key: b.key, at: b.at, open: true }])
 })
 
 it('sends a rejected handoff or repair of a late link’s age once, not in a loop', async () => {

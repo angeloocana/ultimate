@@ -6,7 +6,7 @@ import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { ROOT_CONVERSATION_ID, type ConversationId } from '@earendil-works/pi-durable'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { context } from '../../../../server/harness.ts'
-import { prebuiltWeb, fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
 import { PendingWork } from '../../../coding-tools/api.ts'
 import { TestResultEntry } from '../../refs.ts'
 
@@ -43,7 +43,7 @@ afterEach(async () => {
 
 async function boot() {
   const server = await fauxServer({
-    ultimateRoot: prebuiltWeb().root,
+    ultimateRoot: process.cwd(),
     projectRoot: project,
     home: join(directory, 'home'),
     userHome: directory,

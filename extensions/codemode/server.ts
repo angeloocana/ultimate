@@ -15,7 +15,7 @@ import type {
 import { withAbortSignal } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
-import { obj, opt, str, unknown, bool } from '@earendil-works/pi-schema'
+import { arr, num, obj, opt, str, unknown } from '@earendil-works/pi-schema'
 import {
   CODEMODE_OPTIONS_PREFIX,
   CodemodeSandbox,
@@ -40,7 +40,6 @@ import {
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { agentDefinitions } from '../../lib/agents.ts'
 import { shortTitle } from '../../lib/title.ts'
-import { detachJson } from '../../lib/object.shared.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { apiSource, apiSummaries } from '../../lib/api-files.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -48,26 +47,10 @@ import type { ActionContext } from '../../server/actions.ts'
 import { READS, readProject } from './projects.ts'
 import { REMOTE_BYTES } from '../../lib/remote.ts'
 import type { Read } from './projects.ts'
-import {
-  closedChapter,
-  compactEntry,
-  concludedWithOwners,
-  conversationWindow,
-  id,
-  limit,
-  readChapterOffThread,
-  searchHit,
-} from './chapters.ts'
-import { chapterHolding } from '../../lib/chapters.ts'
-import type {
-  ConversationsOptions,
-  EntriesOptions,
-  HistoryRead,
-  SearchOptions,
-} from './chapters.ts'
+import { compactEntry, concludedWithOwners, id, limit, searchHit } from './history.ts'
+import type { EntriesOptions, SearchOptions } from './history.ts'
 import { BackgroundGroups, PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
-import { MessagesApi } from '../messages/api.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
 import type { SummaryModel } from '../conversations/summary-model.ts'
 import { Summarized } from './refs.ts'
@@ -76,9 +59,7 @@ import { PendingDoc, SummaryDoc } from './api.ts'
 import {
   fixedLine,
   parseSummary,
-  returnedHint,
   SCRIPT_FAILED,
-  shapeOf,
   SUMMARY_SYSTEM,
   summaryCalls,
   summaryInput,
@@ -86,6 +67,7 @@ import {
 import type { Call } from './summary.ts'
 import { MAX_MODEL_CALLS, modelCallLimits } from './models.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
+import type { SQLInputValue } from 'node:sqlite'
 
 const RetiredStore = defineDoc({
   kind: 'codemode.store',
@@ -110,6 +92,8 @@ export { SummaryDoc }
 export const docs = [CodemodeStoreDoc, SummaryDoc, PendingDoc]
 const terminal = { status: 'terminal', outcome: { status: 'completed', result: null } } as const
 
+type ConversationsOptions = { after?: number; limit?: number }
+
 function localReads(host: ExtensionHost, context: Context) {
   const conversations = () =>
     host.harness().commit(async (tx) => {
@@ -122,17 +106,9 @@ function localReads(host: ExtensionHost, context: Context) {
       } while (cursor)
       return items
     }, context)
-  const unknownConversation = async (conversation: ConversationId) => {
-    const chapter = await chapterHolding(host.home, host.chapter.name, conversation)
-    return new Error(
-      chapter
-        ? `Unknown conversation #${conversation}: chapter ${chapter} holds it. Read it with the chapter option, as in entries(${conversation}, { chapter: '${chapter}' }) or search(text, { conversationId: ${conversation}, chapter: '${chapter}' }).`
-        : `Unknown conversation #${conversation}`,
-    )
-  }
   const entries = async (conversation: unknown, options: EntriesOptions = {}) => {
     const found = await host.harness().conversation(id(conversation), context)
-    if (!found) throw await unknownConversation(id(conversation))
+    if (!found) throw new Error(`Unknown conversation #${id(conversation)}`)
     const items: unknown[] = []
     let cursor: Cursor | undefined
     const count = limit(options.limit)
@@ -168,7 +144,7 @@ function localReads(host: ExtensionHost, context: Context) {
       let cursor: Cursor | undefined
       do {
         const found = await host.harness().conversation(conversation.id, context)
-        if (!found) throw await unknownConversation(conversation.id)
+        if (!found) throw new Error(`Unknown conversation #${conversation.id}`)
         const page = await found.entries({}, 100, cursor, context)
         for (const entry of page.items) {
           const hit = searchHit(entry, text, options)
@@ -180,7 +156,11 @@ function localReads(host: ExtensionHost, context: Context) {
     }
     return matches
   }
-  const listed = async (options: ConversationsOptions) => {
+  const listed = async (options?: ConversationsOptions) => {
+    const { after, limit: max } = options ?? {}
+    if (after !== undefined && (!Number.isInteger(after) || after < 0))
+      throw new Error('after must be a nonnegative integer conversation id')
+    const count = max === undefined ? undefined : limit(max)
     const harness = host.harness()
     const graph = await harness.watchTaskGraph(context)
     await graph.stop()
@@ -198,7 +178,10 @@ function localReads(host: ExtensionHost, context: Context) {
       live: graph.value.tasks,
     })
     const done = concludedWithOwners(records, ui['ext.conversations.concluded'])
-    return conversationWindow(records, options).map((record) => {
+    const matching = after === undefined ? records : records.filter((record) => record.id > after)
+    const window =
+      count === undefined ? matching : matching.toSorted((a, b) => b.id - a.id).slice(0, count)
+    return window.map((record) => {
       const summary = summaries.get(record.id)
       return {
         ...record,
@@ -214,35 +197,32 @@ function localReads(host: ExtensionHost, context: Context) {
       }
     })
   }
-  const history =
-    (op: HistoryRead, at: number, live: (args: unknown[]) => unknown) =>
-    async (args: unknown[]) => {
-      const database = await closedChapter(host.home, host.chapter.name, args[at])
-      return database ? readChapterOffThread(database, op, args, context.abortSignal) : live(args)
-    }
   return {
     system: () => host.system(),
-    conversations: history('conversations', 0, ([options]) =>
-      listed(options as ConversationsOptions),
-    ),
-    entries: history('entries', 1, ([conversation, options]) =>
-      entries(conversation, options as EntriesOptions),
-    ),
-    search: history('search', 1, ([text, options]) => search(text, options as SearchOptions)),
+    conversations: ([options]) => listed(options as ConversationsOptions | undefined),
+    entries: ([conversation, options]) => entries(conversation, options as EntriesOptions),
+    search: ([text, options]) => search(text, options as SearchOptions),
     trace: ([query]) => host.trace.query(query ?? {}),
     traceTree: ([traceId]) => {
       if (typeof traceId !== 'string' || !traceId) throw new Error('traceId must be nonempty')
       return host.trace.tree(traceId)
     },
     doc: async ([kind, conversation]) => {
-      const token =
-        host.doc(kind as string) ??
-        [AgentDoc, InboxDoc, LiveDoc, UsageDoc].find((doc) => doc.definition.kind === kind)
-      if (!token) throw new Error(`Unknown conversation document: ${String(kind)}`)
-      const snapshot = await host.harness().snapshot(token, id(conversation), context)
-      return snapshot ?? token.definition.initial()
+      const snapshot = await host
+        .harness()
+        .snapshot(docToken(host, kind), id(conversation), context)
+      return snapshot ?? docToken(host, kind).definition.initial()
     },
+    agents: () => agentDefinitions(host),
   } satisfies Record<Read, (args: unknown[]) => unknown>
+}
+
+function docToken(host: ExtensionHost, kind: unknown) {
+  const token =
+    host.doc(kind as string) ??
+    [AgentDoc, InboxDoc, LiveDoc, UsageDoc].find((doc) => doc.definition.kind === kind)
+  if (!token) throw new Error(`Unknown conversation document: ${String(kind)}`)
+  return token
 }
 
 type Helper = {
@@ -265,13 +245,6 @@ function helpers(host: ExtensionHost): Helper[] {
       const project =
         options && typeof options === 'object' && 'project' in options ? options.project : undefined
       if (project !== undefined) {
-        if (
-          options &&
-          typeof options === 'object' &&
-          'chapter' in options &&
-          options.chapter !== undefined
-        )
-          throw new Error('chapter and project cannot be used together')
         if (typeof project !== 'string' || !project) throw new Error('project must be nonempty')
         const { project: _project, machine, ...rest } = options as Record<string, unknown>
         args[at] = rest
@@ -327,7 +300,7 @@ function helpers(host: ExtensionHost): Helper[] {
     },
     {
       name: 'trace',
-      summary: '(query?) — recorded calls; filter by `kinds` or `errors`',
+      summary: '(query?) — recorded calls',
       execute: read('trace', 0),
     },
     {
@@ -368,8 +341,8 @@ function helpers(host: ExtensionHost): Helper[] {
     },
     {
       name: 'agents',
-      summary: '() — agent definitions and errors',
-      execute: () => agentDefinitions(host),
+      summary: '(options?) — agent definitions and errors',
+      execute: read('agents', 0),
     },
     {
       name: 'doc',
@@ -399,7 +372,7 @@ function helpers(host: ExtensionHost): Helper[] {
 }
 
 const asJson = (value: unknown) =>
-  value === undefined ? undefined : (detachJson(value) as JsonValue)
+  value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as JsonValue)
 
 export const actions = {
   async read(input: JsonValue, { host, signal }: ActionContext) {
@@ -448,13 +421,13 @@ export default function codemode(host: ExtensionHost) {
     spread: true,
     execute: async (args, api, context) => {
       const values = Array.isArray(args) ? args : []
-      const record = (status: string, shape?: string) =>
+      const record = (status: string) =>
         helperCallsByTask
           .get(api.taskId)
-          ?.push({ name: `ultimate.${helper.name}`, args: values, status, shape })
+          ?.push({ name: `ultimate.${helper.name}`, args: values, status })
       try {
         const value = asJson(await helper.execute(values, api.conversationId, context)) ?? null
-        record('ok', shapeOf(value))
+        record('ok')
         return value
       } catch (error) {
         if (!context.abortSignal?.aborted) record('error')
@@ -465,7 +438,7 @@ export default function codemode(host: ExtensionHost) {
   const reference = ultimateHelpers
     .map(({ name, summary }) => `- ultimate.${name}${summary}`)
     .join('\n')
-  // Pi upstream: @earendil-works/pi-durable@1.9.0 src/codemode/codemode.ts — CodemodeToolOptions.globals is @internal. Drop when Pi exports host globals for code mode.
+  // Pi upstream: @earendil-works/pi-durable@1.10.0 src/codemode/codemode.ts — CodemodeToolOptions.globals is @internal. Drop when Pi exports host globals for code mode.
   const pi = createCodemodeExtension({ sandbox, models: true, globals })
   const piSection = pi.sections![0]
   const actionTool = defineTool({
@@ -490,31 +463,55 @@ export default function codemode(host: ExtensionHost) {
       }
     },
   })
-  const tellTool = defineTool({
-    name: 'tell',
+  const sqlTool = defineTool({
+    name: 'sql',
     description:
-      "Send another project's @ultimate a one-way message (only @ultimate reaches it, as a message from you, never the user), as @ultimate only: send it and end your turn. Its answer, if any, arrives later as that project's own tell; reply: true is refused. machine picks one instance when the project runs on several.",
+      "SQL on the live database (state.sqlite) through the harness's own connection: {query, params?} for one statement, or {statements: [{query, params?}, …]} run in one transaction that rolls back when any fails; returns the rows (a list per statement). Transaction control, ATTACH and pragmas other than schema reads (table_info, index_list, …) are refused. The running harness caches documents, conversations and tasks and does not see raw writes to them; change those with tools.setDoc or tools.action.",
     parameters: obj({
-      project: str({ minLength: 1 }),
-      text: str({ minLength: 1 }),
-      reply: opt(bool()),
-      machine: opt(str({ minLength: 1 })),
+      query: opt(str()),
+      params: opt(arr(unknown())),
+      statements: opt(arr(obj({ query: str(), params: opt(arr(unknown())) }))),
     }),
     structuredOutputSchema: unknown(),
     callers: ['tools'],
     replay: 'unsafe',
-    async execute({ project, text, reply, machine }, api, context) {
-      const sent = await host.need(MessagesApi).tell(
-        api.conversationId,
-        {
-          project,
-          text,
-          ...(reply === undefined ? {} : { reply }),
-          ...(machine ? { machine } : {}),
-        },
-        context,
+    async execute({ query, params, statements }) {
+      if ((query === undefined) === (statements === undefined))
+        throw new Error('Pass query or statements, not both')
+      if (statements && params !== undefined)
+        throw new Error('Put params on each statement: {statements: [{query, params}]}')
+      const batch = statements ?? [{ query: query!, params }]
+      const results = await host.sql(
+        batch.map((statement) => [statement.query, (statement.params ?? []) as SQLInputValue[]]),
       )
-      return { output: [{ type: 'text', text: JSON.stringify(sent) }], structuredOutput: sent }
+      const value = asJson(statements ? results : results[0]) ?? null
+      return {
+        output: [{ type: 'text', text: JSON.stringify(value) }],
+        structuredOutput: value,
+      }
+    },
+  })
+  const setDocTool = defineTool({
+    name: 'setDoc',
+    description:
+      'Replace a conversation document of kind (as ultimate.doc reads it) with value in one harness commit; conversationId defaults to this conversation. Returns the new value.',
+    parameters: obj({ kind: str(), value: unknown(), conversationId: opt(num()) }),
+    structuredOutputSchema: unknown(),
+    callers: ['tools'],
+    replay: 'unsafe',
+    async execute({ kind, value, conversationId }, api, context) {
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new Error('value must be an object')
+      const written = await host.harness().commit(async (tx) => {
+        const doc = await tx.doc(docToken(host, kind), id(conversationId ?? api.conversationId))
+        for (const key of Object.keys(doc)) delete doc[key]
+        Object.assign(doc, value)
+        return asJson(doc)
+      }, context)
+      return {
+        output: [{ type: 'text', text: JSON.stringify(written) }],
+        structuredOutput: written ?? null,
+      }
     },
   })
   const copyRetiredStoreOnce = (api: HookApi, context: Context) =>
@@ -582,7 +579,7 @@ export default function codemode(host: ExtensionHost) {
                 save: (received) => runtime.memo('response', received, ctx),
               },
             )
-            if (response?.stopReason === 'stop') summary = parseSummary(response.text)
+            if (response.stopReason === 'stop') summary = parseSummary(response.text)
           }
         } catch (error) {
           if (runtime.signal.aborted) throw error
@@ -642,7 +639,8 @@ export default function codemode(host: ExtensionHost) {
           : tool,
       ),
       actionTool,
-      tellTool,
+      sqlTool,
+      setDocTool,
     ],
     hooks: [
       modelCallLimits(() => host.harness()),
@@ -657,14 +655,8 @@ export default function codemode(host: ExtensionHost) {
             : undefined
         },
         afterTool: async (call, result, api) => {
-          if (!topLevelCodemode(call)) return undefined
-          const hint = result.isError
-            ? returnedHint(helperCallsByTask.get(api.taskId) ?? [])
-            : undefined
-          await summarize(api, call, result)
-          return hint
-            ? { ...result, output: [...(result.output ?? []), { type: 'text', text: hint }] }
-            : undefined
+          if (topLevelCodemode(call)) await summarize(api, call, result)
+          return undefined
         },
       }),
     ],
@@ -706,7 +698,7 @@ export default function codemode(host: ExtensionHost) {
             ' Discover extension contracts with ultimate.apis() and read one with ultimate.api(name); act on them through tools.action({extension, action, args}).' +
             ' A subagent started from a script runs in the background; wait for it at top level.',
           `A script makes at most ${MAX_MODEL_CALLS} models.classify/generateImages calls; its result ends with a usage line. A script resumes after a restart; keep long-run progress with store() so a later call can continue.`,
-          `Read-only introspection globals (each result is journaled):\n${reference}\nFull signatures: \`${join(host.ultimateRoot, 'extensions/codemode/README.md')}\` (Introspection).`,
+          `Globals over the whole harness (each result is journaled):\n${reference}\nTo change any of it: \`tools.action\` calls every action the UI calls, \`tools.setDoc\` replaces a document and \`tools.sql\` runs SQL on the live database.\nFull signatures: \`${join(host.ultimateRoot, 'extensions/codemode/README.md')}\` (Introspection).`,
           sameTools,
           scriptOnly,
         ]

@@ -56,13 +56,7 @@ it('shows the waiting count on the app icon once it has loaded, and clears it at
     vi.unstubAllGlobals()
   })
   harness.sources[0].open()
-  const item = (key: string): InboxItem => ({
-    key,
-    at: 1,
-    tag: 'task',
-    title: key,
-    pane: () => null,
-  })
+  const item = (key: string): InboxItem => ({ key, at: 1, tag: 'task', title: key, pane: null })
   const [items, setItems] = createSignal([item('a:1'), item('a:2')])
   await registry.setLoaders({
     'extensions/provider/web.solid.tsx': async () => ({

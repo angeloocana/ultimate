@@ -8,7 +8,7 @@ import { exec } from '../lib/exec.ts'
 import { git } from '../lib/git.ts'
 import { extensionGraph } from './deps.ts'
 
-type Suite = 'fast' | 'e2e'
+export type Suite = 'fast' | 'e2e'
 
 const suites: Suite[] = ['fast', 'e2e']
 const configs: Record<Suite, string[]> = {
@@ -115,21 +115,7 @@ async function testsNaming(cwd: string, paths: string[]) {
 }
 
 async function browserTests(cwd: string) {
-  return gitList(
-    cwd,
-    'grep',
-    '-l',
-    '-z',
-    '-F',
-    '-e',
-    'playwright-core',
-    '-e',
-    'launchTestBrowser',
-    '--',
-    ':(glob)test/e2e/**/*.test.ts',
-    ':(glob)extensions/*/test/e2e/**/*.test.ts',
-    ':(glob).ultimate/extensions/*/test/e2e/**/*.test.ts',
-  )
+  return gitList(cwd, 'grep', '-l', '-z', '-F', 'playwright-core', '--', 'test/e2e/*.test.ts')
 }
 
 async function testsIn(cwd: string, folder: string) {

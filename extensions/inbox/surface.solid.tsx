@@ -1,30 +1,46 @@
-import { Inbox as InboxIcon } from '@lucide/solid'
+import { Inbox as InboxGlyph } from '@lucide/solid'
 import { createEffect, createMemo, For, Show } from 'solid-js'
-import { Header, Sidebar, useProvided, useNow, useSurface, useViewport } from '@/sdk/solid'
-import { localDay } from '../../lib/calendar-day.shared.ts'
+import {
+  Header,
+  Sidebar,
+  useProvided,
+  useNow,
+  useSurface,
+  useUiState,
+  useViewport,
+} from '@/sdk/solid'
 import { Badge, LinkOverlay, SidebarRow, Zero, showOnAppIcon } from './chrome.solid.tsx'
-import { SURFACE, answeredToday, sortForSurface, toRow } from './items.web.ts'
+import { FILTER, SURFACE, answeredToday, asFilter, filtered, toRow } from './items.web.ts'
+import type { Filter } from './items.web.ts'
+import { AddTodo, Filters } from './filters.solid.tsx'
 import { List } from './list.solid.tsx'
 import { QuestionPane } from './points.web.ts'
 import { Reading } from './reading.solid.tsx'
 import { useSelection } from './selection.solid.tsx'
 import { Waiting } from './ui.solid.tsx'
 
-export function Inbox() {
-  const { entries, messages, failures, ready } = Waiting()
+export function InboxSurface() {
+  const { all, entries: waiting, messages, failures } = Waiting()
+  const [stored] = useUiState<Filter>(FILTER, 'all')
+  const filter = () => asFilter(stored())
+  const entries = createMemo(() => filtered(all(), filter()))
   const viewport = useViewport()
   const phone = () => viewport() !== 'desktop'
   const now = useNow(60_000)
-  const today = createMemo(() => localDay(now()))
-  const ordered = createMemo(() => sortForSurface(entries(), today()))
-  const { item, selected, setSelected } = useSelection(ordered, ready)
-  const rows = createMemo(() => ordered().map((entry) => toRow(entry, today())))
+  const { item, selected, setSelected } = useSelection(entries)
+  const rows = createMemo(() => entries().map(toRow))
   const paneFailures = (<span class="contents" />) as HTMLElement
   const close = () => setSelected((current) => current && { ...current, open: false })
   const takeover = useProvided(
     QuestionPane,
     () => ({ message: item()?.message, phone: phone(), close }),
     paneFailures,
+  )
+  const head = () => (
+    <div class="flex flex-col gap-2 px-3 pt-3 pb-2">
+      <Filters all={all()} />
+      <AddTodo />
+    </div>
   )
   const reading = () => takeover() != null || (!!item() && !!selected()?.open)
   const openItem = createMemo(() => {
@@ -50,9 +66,9 @@ export function Inbox() {
       <main class="flex min-w-0 flex-1 flex-col">
         <Show when={!phone() || !reading()}>
           <Header>
-            <span class="flex shrink-0 items-center gap-2 text-[13px] font-medium">
-              <InboxIcon class="size-4 text-muted-foreground" />
-              Inbox <Badge count={entries().length} />
+            <span class="flex shrink-0 items-center gap-2 text-[0.8125rem] font-medium">
+              <InboxGlyph class="size-4 text-muted-foreground" />
+              Inbox <Badge count={waiting().length} />
             </span>
           </Header>
         </Show>
@@ -61,20 +77,25 @@ export function Inbox() {
           {paneFailures}
         </div>
         <Show
-          when={!ready() || entries().length > 0 || takeover() != null}
-          fallback={<Zero today={answeredToday(messages(), now())} />}
+          when={entries().length > 0 || takeover() != null}
+          fallback={
+            <div class="flex min-h-0 flex-1 flex-col">
+              {head()}
+              <Zero filter={filter()} today={answeredToday(messages(), now())} />
+            </div>
+          }
         >
           <Show
             when={!phone()}
             fallback={
-              <Show when={reading()} fallback={<List phone rows={rows()} />}>
+              <Show when={reading()} fallback={<List head={head()} phone rows={rows()} />}>
                 {pane()}
               </Show>
             }
           >
             <div class="flex min-h-0 flex-1">
               <div class="flex w-[24rem] shrink-0 flex-col border-r border-border/70">
-                <List phone={false} rows={rows()} />
+                <List head={head()} phone={false} rows={rows()} />
               </div>
               {pane()}
             </div>
@@ -111,8 +132,8 @@ export function WaitingBadge() {
 }
 
 export function AppBadge() {
-  const { entries, ready } = Waiting()
-  const count = createMemo(() => (ready() ? entries().length : undefined))
+  const { entries, loaded } = Waiting()
+  const count = createMemo(() => (loaded() ? entries().length : undefined))
   createEffect(count, (shown) => {
     if (shown !== undefined) showOnAppIcon(shown)
   })

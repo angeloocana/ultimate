@@ -43,7 +43,7 @@ export async function startBackground(
     )
     if (group.child.pid === undefined) throw new Error('The background command did not start')
   } catch (error) {
-    await Promise.all([rm(commandFile, { force: true }), rm(log, { force: true })])
+    await rm(commandFile, { force: true })
     throw error
   }
   const pid = group.child.pid
@@ -104,16 +104,10 @@ export async function takeStarted(tx: Tx, conversations: ConversationId[]) {
   return taken
 }
 
-const readPidOrWarn = (pidFile: string) =>
-  readPidFile(pidFile).catch((error: unknown) => {
-    console.warn(`Skipping unreadable pid file ${pidFile}:`, error)
-    return undefined
-  })
-
 export async function stopStarted(home: string, taken: Started[]) {
   for (const { conversation, name } of taken) {
     const pidFile = join(conversationGroups(home, String(conversation)), `${name}.pid`)
-    const pid = await readPidOrWarn(pidFile)
+    const pid = await readPidFile(pidFile)
     if (pid) await stopGroup(pid, { pidFile })
     for (const file of [`${name}.log`, `${name}.cmd`])
       await rm(join(conversationGroups(home, String(conversation)), file), { force: true })
@@ -147,7 +141,7 @@ async function unannounced(home: string, keep: (name: string) => boolean) {
       found.push({
         conversation: Number(id) as ConversationId,
         name,
-        pgid: (await readPidOrWarn(join(directory, `${name}.pid`))) ?? null,
+        pgid: (await readPidFile(join(directory, `${name}.pid`))) ?? null,
         command: await readFile(join(directory, file), 'utf8'),
         log: join(directory, `${name}.log`),
       })

@@ -1,6 +1,6 @@
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 
-const frame = /(https?:\/\/[^\s()?#]+?\.m?js(?:\?[^\s()]*)?):(\d+):(\d+)/g
+const frame = /(https?:\/\/[^\s()]+?\.m?js):(\d+):(\d+)/g
 
 export async function sourceFrames(
   text: string,
@@ -12,8 +12,7 @@ export async function sourceFrames(
     if (!map) {
       map = read(script).then(async (code) => {
         const url = code && /\/\/# sourceMappingURL=(\S+)\s*$/.exec(code)?.[1]
-        const mapUrl = url && URL.parse(url, script)
-        const json = mapUrl && (await read(mapUrl.href))
+        const json = url && (await read(new URL(url, script).href))
         return json ? new TraceMap(json) : undefined
       })
       maps.set(script, map)
@@ -23,14 +22,10 @@ export async function sourceFrames(
   const found = [...text.matchAll(frame)]
   const resolved = await Promise.all(
     found.map(async ([, script, line, column]) => {
-      try {
-        const map = await load(script)
-        const position =
-          map && originalPositionFor(map, { line: Number(line), column: Number(column) - 1 })
-        return position?.source && `${position.source}:${position.line}:${position.column + 1}`
-      } catch {
-        return undefined
-      }
+      const map = await load(script)
+      const position =
+        map && originalPositionFor(map, { line: Number(line), column: Number(column) - 1 })
+      return position?.source && `${position.source}:${position.line}:${position.column + 1}`
     }),
   )
   let at = 0

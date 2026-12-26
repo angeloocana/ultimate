@@ -5,10 +5,9 @@ import { flush } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId, parseTaskId } from '../../../../lib/ids.shared.ts'
 import type { UiUpdateRequest } from '../../../../shared/protocol.ts'
-import { answerReadsWith, FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
+import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { OverviewDoc } from '../../../conversations/refs.ts'
-import { TaskIndexDoc } from '../../../plan/refs.ts'
 import { WorkspacesDoc } from '../../../workspaces/refs.ts'
 
 const harness = vi.hoisted(() => ({
@@ -23,12 +22,10 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createApi } = await import('../../../../web/src/sdk/api.ts')
   const { createUiState } = await import('../../../../web/src/sdk/ui-state.ts')
   const { createRegistry } = await import('../../../../web/src/sdk/registry.ts')
-  const { createReads } = await import('../../../../web/src/sdk/reads.ts')
-  const fetch = answerReadsWith(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = input as string
     const action = /^\/api\/extensions\/tasks\/actions\/(\w+)$/.exec(path)?.[1]
     if (!action) return subscriptions.handle(path, init) ?? Response.json({ ok: true })
-    if (action === 'recent') return Response.json({ result: [] })
     const {
       args: { ids },
     } = JSON.parse(init!.body as string) as { args: { ids: number[] } }
@@ -38,7 +35,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     if (fail) return Response.json({ error: 'server restarting' }, { status: 503 })
     const facts = action === 'describe' && ids.includes(8) ? { 8: { tool: 'Inspect' } } : {}
     return Response.json({ result: facts })
-  })
+  }
   const store = createStore({
     eventSource: (url) => {
       const stream = new FakeSource(url)
@@ -51,12 +48,10 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     harness.writes.push(...ops)
     return { ok: true, rev: 1 }
   })
-  const api = createApi(store, { fetch })
-  return { store, api, reads: createReads(api, store), uiState, registry: createRegistry() }
+  return { store, api: createApi(store, { fetch }), uiState, registry: createRegistry() }
 })
 
-import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
-import plan from '../../../plan/web.solid.tsx'
+import { store, uiState } from '../../../../web/src/sdk/client.ts'
 import { TasksPanel } from '../../panel.solid.tsx'
 
 const agent = createAgent()
@@ -178,28 +173,13 @@ it('asks again on the new connection for each batch whose request failed across 
   expect(panel.querySelector('[data-graph-task="8"]')?.textContent).toContain('Inspect')
 })
 
-it('lets an agent open the conversation without opening its linked plan task', async () => {
+it('lets an agent open a running conversation from its row', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
-  await registry.setLoaders({ 'extensions/plan/web.solid.tsx': async () => ({ default: plan }) })
   stream().send('conversations', [{ id: child, busy: true, title: 'Write the guide' }])
   sendTasks(task(7, { conversationId: child }))
   const panel = renderSolid(() => <TasksPanel />)
   await settle()
   const docs = subscriptions.of(root)!
-  docs.send('doc', {
-    kind: TaskIndexDoc.kind,
-    value: {
-      children: {
-        [child]: {
-          coordinator: root,
-          epic: 'E1',
-          key: 'E1.2',
-          title: 'Guide',
-          status: 'in_progress',
-        },
-      },
-    },
-  })
   docs.send('doc', {
     kind: OverviewDoc.kind,
     value: { conversations: { [child]: { feature: 'Docs', runState: 'working' } } },
@@ -227,10 +207,6 @@ it('lets an agent open the conversation without opening its linked plan task', a
 
   const label = 'Open conversation #3: Write the guide'
   const button = panel.querySelector(`button[aria-label="${label}"]`)
-  const chip = panel.querySelector('button[data-task="E1.2"]')
-  expect(chip).not.toBeNull()
-  expect(button?.contains(chip)).toBe(false)
-  expect(chip?.closest('[data-current], div')).toBe(button?.parentElement)
   expect(button?.textContent).toContain('#3')
   expect(button?.querySelector('[data-feature="Docs"]')).not.toBeNull()
   expect(button?.querySelector('svg[aria-label="Isolated checkout"]')).not.toBeNull()

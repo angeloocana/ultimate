@@ -14,19 +14,8 @@ const wrappers = new Set([
   'bunx',
 ])
 const packageManagers = new Set(['pnpm', 'npm', 'yarn', 'bun'])
-const flagsWithValue = new Set([
-  '-C',
-  '--dir',
-  '--prefix',
-  '--cwd',
-  '-F',
-  '--filter',
-  '-w',
-  '--workspace',
-])
-
+const flagsWithValue = new Set(['-C', '--dir', '--prefix', '--cwd', '-F', '--filter', '-w'])
 const envFlagsWithValue = new Set(['-u', '--unset'])
-
 const nodeFlagsWithValue = new Set([
   '--import',
   '--require',

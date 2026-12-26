@@ -10,18 +10,13 @@ afterEach(async () => {
   for (const root of cleanup.splice(0)) await removeTemp(root)
 })
 
-const defaultModel = { provider: 'p', id: 'm', thinking: 'low' } as const
-
-async function context(
-  rewrite: (input: string) => string,
-  summaryModel: () => typeof defaultModel | undefined = () => defaultModel,
-) {
+async function context(rewrite: (input: string) => string) {
   const userHome = await temp()
   cleanup.push(userHome)
   const asked: string[] = []
   const resources = new Map<string, unknown>()
   const conversations = {
-    summaryModel: async () => summaryModel(),
+    summaryModel: async () => ({ provider: 'p', id: 'm', thinking: 'low' }),
     askSummaryModel: async (_models: unknown, _system: string, input: string) => {
       asked.push(input)
       return { provider: 'p', model: 'm', text: rewrite(input), stopReason: 'stop' }
@@ -59,49 +54,10 @@ it('rewrites a section with the summary model and serves a replay from the cache
   expect(asked).toHaveLength(1)
 })
 
-it('rewrites the same section after a summary model becomes available', async () => {
-  let model: typeof defaultModel | undefined
-  const { asked, ctx } = await context(
-    (input) => `Spoken: ${input}`,
-    () => model,
-  )
-  const args = { text: 'A sentence.', section: 0 }
-  expect((await actions.prepare(args, ctx)).spoken).toBe('A sentence.')
-  expect(asked).toEqual([])
-  model = defaultModel
-  expect((await actions.prepare(args, ctx)).spoken).toBe('Spoken: A sentence.')
-  expect(asked).toEqual(['A sentence.'])
-})
-
 it('reads the plain strip when the rewrite drops most of the text', async () => {
   const { ctx } = await context(() => 'A summary.')
   const result = await actions.prepare({ text: message, section: 0 }, ctx)
   expect(result.spoken).toBe(plainSpeech(sections(message)[0]))
-})
-
-const nestedFence = 'Before.\n\n````md\n```\nCode.\n```\n~~~~\nMore code.\n`````\n\nAfter.'
-
-it('keeps a nested code block together when splitting sections', () => {
-  expect(sections(nestedFence)).toEqual([nestedFence])
-})
-
-it('keeps leading punctuation when splitting a long paragraph for narration', () => {
-  const paragraph = '... ' + 'Wait... Then go. '.repeat(20)
-  const parts = sections(paragraph)
-  expect(parts.length).toBeGreaterThan(1)
-  expect(parts[0]).toMatch(/^\.\.\. Wait/)
-})
-
-it('omits the whole nested code block from speech', () => {
-  expect(plainSpeech(nestedFence)).toBe('Before.\n\nAfter.')
-})
-
-it('reads the link label without leaking parentheses from the destination', () => {
-  expect(plainSpeech('Read [the docs](https://example.com/a_(b)) now.')).toBe('Read the docs now.')
-  expect(plainSpeech('Read [the docs](<https://example.com/a(b>) now.')).toBe('Read the docs now.')
-  expect(plainSpeech('Read [the docs](<https://example.com/a)b> "t") now.')).toBe(
-    'Read the docs now.',
-  )
 })
 
 it('strips what does not work heard and keeps every point', () => {

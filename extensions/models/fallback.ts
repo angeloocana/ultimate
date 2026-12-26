@@ -28,7 +28,7 @@ function needsCheck(host: ExtensionHost, model: Ref | undefined): model is Ref {
 }
 
 type Login = Awaited<ReturnType<typeof loginCheck>>
-type LoginChecks = {
+export type LoginChecks = {
   byProvider: Map<string, { snapshot: readonly unknown[]; login: Login }>
   inconclusiveFor: Map<ConversationId, { provider: string; snapshot: readonly unknown[] }>
 }

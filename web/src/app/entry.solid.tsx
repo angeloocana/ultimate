@@ -1,10 +1,10 @@
+import { sliceWhole } from '../../../lib/format.shared.ts'
 import { CompactionEntry } from '@earendil-works/pi-durable'
 import type { EntryRecord, ToolSlot } from '@earendil-works/pi-durable'
 import type { AssistantMessage, ThinkingContent, ToolCall } from '@earendil-works/pi-ai'
 import { Check, ChevronRight, CircleAlert, CircleStop } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
 import { createMemo, For, Match, Show, Switch } from 'solid-js'
-import { sliceWhole } from '../../../lib/format.shared.ts'
 
 import { Message } from '@/components/ai/message.solid.tsx'
 import { Reasoning } from '@/components/ai/reasoning.solid.tsx'
@@ -22,34 +22,43 @@ import {
   messageItems,
   useExtensions,
   useNow,
+  useTranscript,
 } from '../sdk/hooks.ts'
 import { Contributed, Contribution, RenderedPoint } from '../sdk/contribution.solid.tsx'
 import { ContributionError } from './contribution-error.solid.tsx'
 import { MessageActions } from './message-actions.solid.tsx'
-import { callsStart, toolCallView } from './model.ts'
+import { callsStart, indexTools, toolCallView } from './model.ts'
 import type { ToolResult } from './model.ts'
 import { ToolCallBlock } from './tool-call.solid.tsx'
 import { textOf } from './user-text.ts'
 import { UserView } from './user-turn.solid.tsx'
 
+const emptySlots = new Map<string, ToolSlot>()
+
 export function EntryView(props: {
   entry: EntryRecord
   blocks?: readonly number[]
-  results: Map<string, ToolResult>
-  slots: Map<string, ToolSlot>
-  busy: boolean
+  results?: Map<string, ToolResult>
+  slots?: Map<string, ToolSlot>
+  busy?: boolean
+  actions?: boolean
 }) {
   const extensions = useExtensions()
+  const transcript = useTranscript()
+  const indexed = createMemo(() =>
+    props.results === undefined ? indexTools(transcript()).results : undefined,
+  )
   const renderers = createMemo(() => entryRenderers(extensions(), props.entry.kind))
   return (
     <Contributed
       core={() => (
         <CoreEntry
+          actions={props.actions}
           blocks={props.blocks}
-          busy={props.busy}
+          busy={props.busy ?? false}
           entry={props.entry}
-          results={props.results}
-          slots={props.slots}
+          results={props.results ?? indexed()!}
+          slots={props.slots ?? emptySlots}
         />
       )}
       fallback={(extension, error, inner) => (
@@ -76,6 +85,7 @@ function CoreEntry(props: {
   results: Map<string, ToolResult>
   slots: Map<string, ToolSlot>
   busy: boolean
+  actions?: boolean
 }) {
   const message = () => props.entry.model?.[0]
   return (
@@ -94,6 +104,7 @@ function CoreEntry(props: {
         <Show when={message()?.role === 'assistant' ? (message() as AssistantMessage) : undefined}>
           {(assistant) => (
             <AssistantView
+              actions={props.actions}
               blocks={props.blocks}
               busy={props.busy}
               entry={props.entry}
@@ -155,6 +166,7 @@ export function AssistantView(props: {
   slots: Map<string, ToolSlot>
   busy: boolean
   streaming?: boolean
+  actions?: boolean
 }) {
   const extensions = useExtensions()
   const labels = createMemo(() => messageItems(extensions(), 'answerLabels'))
@@ -210,7 +222,7 @@ export function AssistantView(props: {
   return (
     <Message class="group/message gap-3" data-final={final() || undefined} from="assistant">
       <Show when={final()}>
-        <div class="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+        <div class="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem]">
           <Show when={props.entry} fallback={<FinalAnswerHeading />}>
             {(entry) => (
               <>
@@ -232,7 +244,7 @@ export function AssistantView(props: {
       </Show>
       <Show when={cutOff() ? props.entry : undefined}>
         {(entry) => (
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] empty:hidden">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.6875rem] empty:hidden">
             {answerLabels(entry())}
           </div>
         )}
@@ -307,7 +319,13 @@ export function AssistantView(props: {
       >
         <AssistantNotice message={props.message} />
       </Show>
-      <Show when={ownsNoticeAndActions() && (text() || ended()) ? props.entry : undefined}>
+      <Show
+        when={
+          props.actions !== false && ownsNoticeAndActions() && (text() || ended())
+            ? props.entry
+            : undefined
+        }
+      >
         {(entry) => (
           <MessageActions entry={entry()} text={text()} timestamp={props.message.timestamp} />
         )}
@@ -367,7 +385,7 @@ function AssistantNotice(props: { message: AssistantMessage }) {
   return (
     <Switch>
       <Match when={props.message.stopReason === 'error'}>
-        <div class="font-mono text-[11px]">
+        <div class="font-mono text-[0.6875rem]">
           <div class="flex items-start gap-1.5 text-error">
             <CircleAlert aria-hidden="true" class="mt-0.5 size-3.5 shrink-0" />
             <span class="min-w-0 break-words">
@@ -377,14 +395,14 @@ function AssistantNotice(props: { message: AssistantMessage }) {
         </div>
       </Match>
       <Match when={props.message.stopReason === 'aborted'}>
-        <div class="font-mono text-[11px]">
+        <div class="font-mono text-[0.6875rem]">
           <div class="flex items-center gap-1.5 text-muted-foreground">
             <CircleStop aria-hidden="true" class="size-3.5" /> aborted
           </div>
         </div>
       </Match>
       <Match when={props.message.stopReason === 'length'}>
-        <div class="font-mono text-[11px]">
+        <div class="font-mono text-[0.6875rem]">
           <div class="flex items-center gap-1.5 text-warning">
             <CircleAlert aria-hidden="true" class="size-3.5" /> stopped at the output limit
           </div>
@@ -397,7 +415,7 @@ function AssistantNotice(props: { message: AssistantMessage }) {
 function Divider(props: { children: JSX.Element }) {
   return (
     <div
-      class="flex items-center gap-3 font-mono text-[11px] text-muted-foreground/70 before:h-px before:flex-1 before:bg-border/70 after:h-px after:flex-1 after:bg-border/70"
+      class="flex items-center gap-3 font-mono text-[0.6875rem] text-muted-foreground/70 before:h-px before:flex-1 before:bg-border/70 after:h-px after:flex-1 after:bg-border/70"
       data-ui="transcript-meta"
     >
       {props.children}
@@ -417,7 +435,7 @@ function CompactionView(props: { entry: EntryRecord }) {
   return (
     <Collapsible class="group/compaction rounded-lg border border-brand/30 bg-brand/5">
       <CollapsibleTrigger class="flex w-full flex-col gap-1 px-3.5 py-2.5 text-left">
-        <span class="flex items-center gap-1.5 font-mono text-[11px] text-brand">
+        <span class="flex items-center gap-1.5 font-mono text-[0.6875rem] text-brand">
           <ChevronRight
             aria-hidden="true"
             class="size-3.5 transition-transform group-data-open/compaction:rotate-90"
@@ -428,7 +446,7 @@ function CompactionView(props: { entry: EntryRecord }) {
           Prior conversation was condensed into a summary. Earlier messages remain available above.
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent class="border-t border-brand/20 px-3.5 py-2.5 text-[13px]">
+      <CollapsibleContent class="border-t border-brand/20 px-3.5 py-2.5 text-[0.8125rem]">
         <Markdown text={summary()} />
       </CollapsibleContent>
     </Collapsible>
@@ -437,7 +455,7 @@ function CompactionView(props: { entry: EntryRecord }) {
 
 function UnknownEntry(props: { entry: EntryRecord }) {
   return (
-    <Collapsible class="group/unknown rounded-md border border-dashed border-border font-mono text-[11.5px]">
+    <Collapsible class="group/unknown rounded-md border border-dashed border-border font-mono text-[0.7188rem]">
       <CollapsibleTrigger class="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground">
         <ChevronRight
           aria-hidden="true"

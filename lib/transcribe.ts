@@ -2,9 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ExtensionHost } from '../server/extensions.ts'
-import { errorMessage } from './errors.shared.ts'
 import { exec } from './exec.ts'
-import { isObject } from './object.shared.ts'
 import {
   audioExtension,
   OPENAI_SECRET,
@@ -21,7 +19,10 @@ type Host = Pick<ExtensionHost, 'userHome' | 'modelRuntime'>
 
 async function localCommand(userHome: string) {
   const dictation = (await readSettings(userSettingsPath(userHome))).dictation
-  const command = isObject(dictation) ? dictation.command : undefined
+  const command =
+    dictation && typeof dictation === 'object' && !Array.isArray(dictation)
+      ? dictation.command
+      : undefined
   return typeof command === 'string' && command.trim() ? command.trim() : undefined
 }
 
@@ -92,7 +93,9 @@ export async function transcribe(
   ).catch((error: unknown) => {
     if (error instanceof Error && error.name === 'TimeoutError')
       throw new Error('Transcription timed out: try a shorter recording')
-    throw new Error(`Transcription failed: ${errorMessage(error)}`)
+    throw new Error(
+      `Transcription failed: ${error instanceof Error ? error.message : String(error)}`,
+    )
   })
   if (answer.text === undefined) throw new Error(openaiFailure(answer.status, answer.detail))
   return answer.text.trim()

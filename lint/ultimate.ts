@@ -39,8 +39,6 @@ interface Node {
   declarations?: Node[]
   expression?: Node
   operator?: string
-  left?: Node
-  right?: Node
   init?: Node | null
   typeArguments?: Node | null
   params?: Node[]
@@ -79,13 +77,9 @@ const extensionOf = (filename: string) => {
   const [directory, extension] = parts[0] === '.ultimate' ? parts.slice(1) : parts
   return directory === 'extensions' ? extension : undefined
 }
-const isLocalSpecifier = (source: unknown): source is string =>
-  typeof source === 'string' && (source.startsWith('.') || source.startsWith('@/'))
 /** The repository-relative path segments an import `source` of `filename` resolves to. */
 const resolved = (filename: string, source: string) =>
-  path
-    .relative(process.cwd(), path.resolve(path.dirname(filename), webModule(process.cwd(), source)))
-    .split(path.sep)
+  path.relative(process.cwd(), path.resolve(path.dirname(filename), source)).split(path.sep)
 /**
  * An extension's contract files: `api.ts` for server code, `refs.ts` for the documents and actions the browser reads
  * and calls, and `ui.solid.tsx` for what other extensions' browser code imports.
@@ -920,7 +914,7 @@ export default {
           : 'its api.ts (a service, document or event token)'
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (!isLocalSpecifier(source)) return
+          if (typeof source !== 'string' || !source.startsWith('.')) return
           if (node.importKind === 'type' || node.exportKind === 'type') return
           const target = resolved(context.filename, source)
           const [directory, extension, ...file] =
@@ -948,7 +942,7 @@ export default {
         // reaches the core through a point the core declares (a web point, an extension point or an event).
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (!isLocalSpecifier(source)) return
+          if (typeof source !== 'string' || !source.startsWith('.')) return
           const [directory, extension] = resolved(context.filename, source)
           if (directory === 'extensions' && extension !== own && !coreExtension(extension))
             context.report({
@@ -973,7 +967,7 @@ export default {
         const declared = declaredExtensions(apiText(folder), path.join(folder, 'api.ts'))
         const check = (node: ImportNode) => {
           const source = node.source?.value
-          if (!isLocalSpecifier(source)) return
+          if (typeof source !== 'string' || !source.startsWith('.')) return
           if (node.importKind === 'type' || node.exportKind === 'type') return
           const target = resolved(context.filename, source)
           const [directory, extension, file] = target[0] === '.ultimate' ? target.slice(1) : target
@@ -1174,63 +1168,6 @@ export default {
                 node,
                 message: `A name tells the reader who owns it. Events of extensions/${own} are named '${own}.<event>'.`,
               })
-          },
-        }
-      },
-    },
-    'no-chained-container-assign': {
-      meta: { schema: [] },
-      create(context: Context) {
-        const unwrap = (node: Node | null | undefined): Node | undefined => {
-          let current = node ?? undefined
-          while (
-            current &&
-            (current.type === 'ParenthesizedExpression' ||
-              current.type === 'TSAsExpression' ||
-              current.type === 'TSSatisfiesExpression' ||
-              current.type === 'TSNonNullExpression' ||
-              current.type === 'ChainExpression')
-          )
-            current = current.expression
-          return current
-        }
-        const isGlobalThisMember = (node: Node): boolean => {
-          let target = unwrap(node.object)
-          while (target?.type === 'MemberExpression') target = unwrap(target.object)
-          return target?.type === 'Identifier' && target.name === 'globalThis'
-        }
-        const isContainer = (node: Node | undefined) => {
-          const inner = unwrap(node)
-          return inner?.type === 'ObjectExpression' || inner?.type === 'ArrayExpression'
-        }
-        const isDiscarded = (node: Node) => {
-          let parent = node.parent
-          while (
-            parent &&
-            (parent.type === 'ParenthesizedExpression' ||
-              parent.type === 'TSAsExpression' ||
-              parent.type === 'TSSatisfiesExpression' ||
-              parent.type === 'TSNonNullExpression')
-          )
-            parent = parent.parent
-          return (
-            parent?.type === 'ExpressionStatement' ||
-            parent?.type === 'ForStatement' ||
-            parent?.type === 'ArrowFunctionExpression'
-          )
-        }
-        return {
-          AssignmentExpression(node: Node) {
-            if (node.operator !== '??=' && node.operator !== '||=' && node.operator !== '=') return
-            const left = unwrap(node.left)
-            if (left?.type !== 'MemberExpression' || isGlobalThisMember(left)) return
-            if (!isContainer(node.right)) return
-            if (isDiscarded(node)) return
-            context.report({
-              node,
-              message:
-                "Don't use the result of assigning an object or array to a property: Pi Durable's draft proxy keeps a copy of the assigned value, so writes through the assignment's result go nowhere. Split it into two statements (`obj.x ??= {}; obj.x[k] = v` or `obj.xs ??= []; obj.xs.push(v)`), or assign the whole value at once.",
-            })
           },
         }
       },

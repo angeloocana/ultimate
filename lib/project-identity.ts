@@ -1,6 +1,6 @@
 import { exec } from './exec.ts'
-import { errorMessage, ignoring, meansNone } from './errors.shared.ts'
-import { git, isNoCommit, isNoRepository } from './git.ts'
+import { meansNone } from './errors.shared.ts'
+import { git } from './git.ts'
 
 export type GithubRepo = {
   key: string
@@ -36,7 +36,7 @@ export async function readGithubRepo(key: string): Promise<GithubRepo> {
 
 export function projectKey(remote: string): string | undefined {
   const match =
-    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]+@)?(?:ssh\.)?github\.com(?:-[\w-]+)?(?::\d+\/|[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/*$/i.exec(
+    /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]+@)?github\.com(?:-[\w-]+)?[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/*$/i.exec(
       remote.trim(),
     )
   return match ? `github.com/${match[1]}/${match[2]}`.toLowerCase() : undefined
@@ -45,18 +45,16 @@ export function projectKey(remote: string): string | undefined {
 export const githubRepo = (projectRoot: string) =>
   git(projectRoot, 'remote', 'get-url', 'origin').then(projectKey).catch(meansNone)
 
-const isNoOrigin = (error: unknown) => /No such remote 'origin'/.test(errorMessage(error))
-
 export async function projectIdentity(
   root: string,
 ): Promise<{ key: string; rootCommit: string } | undefined> {
-  const remote = await git(root, 'remote', 'get-url', 'origin').catch(
-    ignoring(isNoRepository, isNoOrigin),
-  )
-  const key = remote && projectKey(remote)
-  if (!key) return undefined
-  const roots = await git(root, 'log', '--max-parents=0', '--format=%H').catch(ignoring(isNoCommit))
-  if (!roots) return undefined
-  const rootsNewestFirst = roots.split('\n')
-  return { key, rootCommit: rootsNewestFirst.at(-1)! }
+  try {
+    const key = projectKey(await git(root, 'remote', 'get-url', 'origin'))
+    if (!key) return undefined
+    const rootsNewestFirst = (await git(root, 'rev-list', '--max-parents=0', 'HEAD')).split('\n')
+    const rootCommit = rootsNewestFirst.at(-1)!
+    return { key, rootCommit }
+  } catch {
+    return undefined
+  }
 }

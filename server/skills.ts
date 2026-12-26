@@ -4,9 +4,9 @@ import { useProjectSetup } from '../lib/project-setup.ts'
 import { loadSkills, stripFrontmatter } from '@earendil-works/pi-coding-agent'
 import type { Skill } from '@earendil-works/pi-coding-agent'
 
-type SkillScope = 'clone' | 'user' | 'project'
+export type SkillScope = 'clone' | 'user' | 'project'
 
-type ScopedSkill = Skill & { scope: SkillScope; overrides: string[] }
+export type ScopedSkill = Skill & { scope: SkillScope; overrides: string[] }
 
 export function projectSkills(
   host: { ultimateRoot: string; projectRoot: string; userHome: string },
@@ -44,7 +44,7 @@ export function projectSkills(
 }
 
 export function expandSkillCommand(text: string, skills: readonly Skill[]) {
-  // Pi upstream: @earendil-works/pi-coding-agent@1.9.0 src/core/agent-session.ts _expandSkillCommand — copied block format. Drop when Pi exports the expansion.
+  // Pi upstream: @earendil-works/pi-coding-agent@1.10.0 src/core/agent-session.ts _expandSkillCommand — copied block format. Drop when Pi exports the expansion.
   const match = /^\/skill:(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim())
   const skill = match && skills.find((candidate) => candidate.name === match[1])
   if (!match || !skill) return text

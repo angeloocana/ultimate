@@ -3,22 +3,30 @@ import type { Nodes } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
-import { markdownText } from '@/components/markdown/parse.ts'
-import { sliceWhole } from '../../lib/format.shared.ts'
-import { dueStatus } from '../../lib/calendar-day.shared.ts'
 import { closedWord, openQuestion } from '../../lib/message-state.shared.ts'
 import type { Message } from '../messages/refs.ts'
 import type { InboxItem } from './points.web.ts'
+import type { Item } from './refs.ts'
 
-export const SURFACE = 'inbox'
-export const SELECTED = 'ext.inbox.selected'
+export const SURFACE = 'board'
+export const SELECTED = 'ext.board.selected'
+export const FILTER = 'ext.board.filter'
+export const OWNER = 'ext.board.owner'
 export const WAIT_WARNING_AFTER_MS = 60 * 60_000
 export const amber = 'text-amber-700 dark:text-amber-300'
 
 export type Anchor = { key: string; at: number }
 export type Selection = (Anchor & { open: boolean }) | null
 export type Entry = Anchor &
-  ({ message: Message; item?: undefined } | { item: InboxItem; message?: undefined })
+  (
+    | { message: Message; item?: undefined; own?: undefined }
+    | { item: InboxItem; message?: undefined; own?: undefined }
+    | { own: Item; message?: undefined; item?: undefined }
+  )
+export const filters = ['all', 'question', 'todo'] as const
+export type Filter = (typeof filters)[number]
+export const asFilter = (stored: string): Filter =>
+  filters.find((filter) => filter === stored) ?? 'all'
 type Sender = { conversation?: ConversationId; from?: string }
 export type Row = Anchor &
   Sender & {
@@ -27,8 +35,7 @@ export type Row = Anchor &
     gist?: string
     more?: number
     message?: number
-    priority?: InboxItem['priority']
-    due?: ReturnType<typeof dueStatus>
+    look?: Look
   }
 export type Answered = Sender & { id: number; at: number; title: string }
 
@@ -43,6 +50,7 @@ export function keyOf(value: unknown): string | undefined {
 export const inboxItems = (
   messages: readonly Message[],
   provided: readonly (readonly InboxItem[])[] = [],
+  own: readonly Item[] = [],
 ): Entry[] =>
   [
     ...messages
@@ -54,41 +62,65 @@ export const inboxItems = (
         message,
       })),
     ...provided.flat().map((item) => ({ key: item.key, at: item.at, item })),
+    ...own
+      .filter((item) => item.done === undefined)
+      .map((item) => ({
+        key: `${item.kind}:${item.id}`,
+        at: item.at,
+        own: item,
+      })),
   ].toSorted(byAge)
+
+export const waitsOnUser = (entry: Entry) => entry.own?.owner !== 'ultimate'
+
+export const kindOf = (entry: Entry) => (entry.message ? 'question' : entry.own?.kind)
+
+export type Look = 'question' | 'preview' | 'notice' | 'failure' | 'todo' | 'delegated'
+
+export const lookOf = (entry: Entry): Look | undefined =>
+  entry.message
+    ? previewUrl(entry.message.text)
+      ? 'preview'
+      : 'question'
+    : entry.own?.kind === 'todo' && entry.own.owner === 'ultimate'
+      ? 'delegated'
+      : entry.own?.kind
+
+const sinceWords: Record<Look, string> = {
+  question: 'Asked',
+  preview: 'Asked',
+  notice: 'Received',
+  failure: 'Failed',
+  todo: 'Added',
+  delegated: 'Added',
+}
+
+export const since = (look: Look | undefined, at: number) =>
+  `${look ? sinceWords[look] : 'Waiting since'} ${new Date(at).toLocaleString()}`
+
+export const late = (look: Look | undefined, at: number, now: number) =>
+  (look === undefined || look === 'question' || look === 'preview') &&
+  now - at > WAIT_WARNING_AFTER_MS
+
+export const filterFor = (key: string): Filter => (key.startsWith('message:') ? 'question' : 'all')
+
+export const filtered = (entries: readonly Entry[], filter: Filter) =>
+  filter === 'all'
+    ? entries.filter(waitsOnUser)
+    : entries.filter((entry) => kindOf(entry) === filter)
 
 const byAge = (a: Anchor, b: Anchor) => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
-const dueRank = { overdue: 0, today: 1, later: 2 }
-const priorityRank = { high: 0, normal: 1, low: 2 }
-
-export const sortForSurface = (entries: readonly Entry[], today: string): Entry[] =>
-  entries.toSorted(
-    (a, b) =>
-      dueRank[dueStatus(a.item?.due, today) ?? 'later'] -
-        dueRank[dueStatus(b.item?.due, today) ?? 'later'] ||
-      priorityRank[a.item?.priority ?? 'normal'] - priorityRank[b.item?.priority ?? 'normal'] ||
-      byAge(a, b),
-  )
-
 export function shown<T extends Anchor>(entries: readonly T[], selected: Selection): T | undefined {
   if (!selected) return entries[0]
-  let successor: T | undefined
-  let newest: T | undefined
-  for (const entry of entries) {
-    if (entry.key === selected.key) return entry
-    if (byAge(entry, selected) > 0 && (!successor || byAge(entry, successor) < 0)) successor = entry
-    if (!newest || byAge(entry, newest) > 0) newest = entry
-  }
-  return successor ?? newest
+  return (
+    entries.find((entry) => entry.key === selected.key) ??
+    entries.find((entry) => byAge(entry, selected) > 0) ??
+    entries.at(-1)
+  )
 }
 
 export const UNLOADED = 0
-
-export const withContext = (context: string, text: string) =>
-  text.trim() ? `${context}\n\n${text.trim()}` : context
-
-export const questionContext = (message: Pick<Message, 'id' | 'text'>) =>
-  `About your question #${message.id} (“${sliceWhole(questionTitle(message.text), 160)}”), sent from the Inbox. This is not an answer: the question stays open.`
 
 export function selectionAfterChange(
   entries: readonly Anchor[],
@@ -125,7 +157,6 @@ export const previewUrl = (text: string) =>
 
 export function lead(text: string) {
   const trimmed = text.trimStart()
-  if (hasDefinitions(inline.parse(trimmed))) return { title: '', body: trimmed }
   const bold = /^\*\*(.+?)\*\*[:.]?\s*/.exec(trimmed)
   if (bold) return { title: bold[1].trim(), body: trimmed.slice(bold[0].length) }
   const [first = '', ...rest] = trimmed.split('\n')
@@ -144,10 +175,6 @@ export const asOneParagraph = (title: string) =>
     )
 
 const inline = unified().use(remarkParse).use(remarkGfm)
-const hasDefinitions = (node: Nodes): boolean =>
-  node.type === 'definition' ||
-  node.type === 'footnoteDefinition' ||
-  ('children' in node && node.children.some(hasDefinitions))
 const textOf = (node: Nodes): string =>
   node.type === 'html'
     ? ''
@@ -159,34 +186,47 @@ const textOf = (node: Nodes): string =>
           ? node.children.map(textOf).join('')
           : ''
 
-const readerText = (title: string) => textOf(inline.parse(asOneParagraph(title))).trim()
-const questionTitle = (text: string) => {
-  const { title } = lead(text)
-  return title ? readerText(title) : markdownText(text, true)
-}
+export const readerText = (title: string) => textOf(inline.parse(asOneParagraph(title))).trim()
 
 export const tagOf = (entry: Entry) =>
-  entry.message ? (previewUrl(entry.message.text) ? 'preview' : 'question') : entry.item.tag
+  entry.message
+    ? previewUrl(entry.message.text)
+      ? 'preview'
+      : 'question'
+    : entry.own
+      ? entry.own.kind === 'todo'
+        ? entry.own.owner === 'ultimate'
+          ? 'to-do · @ultimate'
+          : 'to-do'
+        : entry.own.kind
+      : entry.item.tag
 
 const sender = (from: Message['from'] | undefined): Sender =>
   typeof from === 'number' ? { conversation: from } : { from }
 
 export const senderOf = (entry: Entry): Sender =>
-  sender(entry.message ? entry.message.from : entry.item.conversation)
+  entry.own
+    ? entry.own.conversation === undefined
+      ? {}
+      : { conversation: entry.own.conversation }
+    : sender(entry.message ? entry.message.from : entry.item.conversation)
 
-export function toRow(entry: Entry, today: string): Row {
+export const titleOf = (entry: Entry) =>
+  entry.message ? lead(entry.message.text).title : (entry.own?.text ?? entry.item!.title)
+
+export function toRow(entry: Entry): Row {
   const { key, at, message, item } = entry
+  const gist = message ? message.questions?.[0]?.text : item?.gist
   return {
     key,
     at,
     ...senderOf(entry),
     tag: tagOf(entry),
-    title: message ? questionTitle(message.text) : readerText(item.title),
-    gist: message ? markdownText(message.questions?.[0]?.text ?? '') : item.gist,
+    title: readerText(titleOf(entry)),
+    gist: gist && readerText(gist),
     more: Math.max(0, (message?.questions?.length ?? 0) - 1),
     message: message?.id,
-    priority: item?.priority,
-    due: dueStatus(item?.due, today),
+    look: lookOf(entry),
   }
 }
 
@@ -202,7 +242,7 @@ export function answeredToday(messages: readonly Message[], now: number): Answer
               ...sender(m.from),
               id: m.id,
               at: reply.at,
-              title: questionTitle(m.text),
+              title: readerText(lead(m.text).title),
             },
           ]
         : []

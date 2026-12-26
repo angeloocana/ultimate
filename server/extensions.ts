@@ -1,3 +1,4 @@
+import { sliceWhole } from '../lib/format.shared.ts'
 import type {
   ConversationId,
   ConversationDocToken,
@@ -11,7 +12,6 @@ import { compareExtensions, discoverExtensions, webFacet } from '../lib/discover
 import {
   decisionRoot,
   projectSetup,
-  useProjectSetup,
   projectSettings,
   projectDiagnostics,
 } from '../lib/project-setup.ts'
@@ -20,7 +20,6 @@ import { projects } from './project.ts'
 import { discoveryRoots } from '../lib/project-paths.ts'
 import type { ProjectInfo } from './project.ts'
 import { extensionSettingsFiles } from '../lib/extension-settings.ts'
-import { isPositiveSafeInteger } from '../lib/ids.shared.ts'
 import { watchRoots } from './watch-roots.ts'
 import { actionExec } from './actions.ts'
 import type { ExtensionAction } from './actions.ts'
@@ -34,11 +33,8 @@ import { Metadata } from './metadata.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { Access } from './request-security.ts'
-import type { Viewers } from './viewers.ts'
 import { EventFeed, eventLog, eventStatusReader, uiChange } from './events.ts'
 import { contractOutline } from '../lib/api-files.ts'
-import { errorMessage } from '../lib/errors.shared.ts'
-import { sliceWhole } from '../lib/format.shared.ts'
 import type { EventHost } from './events.ts'
 import { extensionApis } from './extension-apis.ts'
 import type { TraceReader } from './trace.ts'
@@ -47,16 +43,8 @@ import { inExtensionTests } from '../shared/extension-api.ts'
 import { secretMetadata } from '../lib/secrets.ts'
 import { ChangedEvent, writerOf } from '../shared/events.ts'
 import type { Device, UiSource } from '../shared/events.ts'
-import { inProcess, isMissing } from '../lib/errors.shared.ts'
+import { inProcess, isMissing, meansNone } from '../lib/errors.shared.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
-import { acquireLock } from '../lib/lock.ts'
-
-const coreSwapLock = (ultimateRoot: string) =>
-  join(ultimateRoot, 'node_modules/.ultimate-core-swap.lock')
-const coreInput = (path: string) =>
-  corePath(path) || path === 'package.json' || path === 'pnpm-lock.yaml'
-const coreUpdatePending = (reason: string) =>
-  `Core update pending: this process keeps serving the code it loaded until it runs the core on disk. ${reason}`
 
 export type ExtensionHost = Pick<
   PreparedHost,
@@ -70,13 +58,15 @@ export type ExtensionHost = Pick<
   | 'images'
   | 'uiState'
   | 'scanSubmissions'
+  | 'sql'
   | 'models'
   | 'skills'
   | 'restart'
-  | 'chapter'
+  | 'hold'
+  | 'release'
+  | 'v2Migration'
 > & {
   access: Pick<Access, 'allow'>
-  viewers: Pick<Viewers, 'identify'>
   notice(message: string, options?: { untilSecretSet?: string }): void
   implement<S>(api: Api<string, S>, value: NoInfer<S>): void
   need<S>(api: Api<string, S>): S
@@ -116,7 +106,7 @@ export async function loadExtensions(
   vite: ViteDevServer,
   host: PreparedHost,
   changed: () => void | Promise<void>,
-  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access' | 'viewers'>,
+  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access'>,
   watch: Watch,
   notice: (message: string) => void = () => {},
   rebuildWeb: () => Promise<void> = async () => {},
@@ -199,9 +189,6 @@ export async function loadExtensions(
     }
     const facetHost = {
       ...extensionHost,
-      get chapter() {
-        return extensionHost.chapter
-      },
       implement: (api, value) => {
         stagedServicesByFacet.get(facetHost)!.set(api.name, value)
         if (facetHosts.get(name) === facetHost) providers.set(api.name, { owner: facetHost, value })
@@ -243,17 +230,6 @@ export async function loadExtensions(
       access: {
         allow: (rule) => {
           const remove = runtime.access.allow(rule)
-          const stop = () => {
-            remove()
-            stops.delete(stop)
-          }
-          stops.add(stop)
-          return stop
-        },
-      },
-      viewers: {
-        identify: (viewerOf) => {
-          const remove = runtime.viewers.identify(viewerOf)
           const stop = () => {
             remove()
             stops.delete(stop)
@@ -308,7 +284,6 @@ export async function loadExtensions(
     }
   }
   const actions = new Map<string, Record<string, ExtensionAction>>()
-  const userActions = new Map<string, string[]>()
   const pollActions = new Map<string, string[]>()
   const settingsReloads = new Set<string>()
   const records = new Map<string, ExtensionInfo>()
@@ -321,7 +296,6 @@ export async function loadExtensions(
       ...[...documents.values()].flat(),
     ].find((doc) => doc.definition.kind === kind)
   const openers = new Map<Opener, string>()
-  const appliedSettings = new Map<string, string>()
   type OpenRun = { run: Promise<void>; opened: AsyncDisposableStack; ending?: Promise<void> }
   const openRuns = new Map<Opener, OpenRun>()
   const runOpener = (callback: Opener) => {
@@ -337,7 +311,6 @@ export async function loadExtensions(
         const message = String(error)
         const record = records.get(name)
         if (record?.server) record.server.error = message
-        appliedSettings.delete(name)
         notice(`Extension ${name} onOpen failed: ${message}`)
         try {
           await opened.disposeAsync()
@@ -386,7 +359,7 @@ export async function loadExtensions(
       try {
         await callback()
       } catch (error) {
-        failed ??= errorMessage(error)
+        failed ??= error instanceof Error ? error.message : String(error)
       }
     return failed
   }
@@ -399,65 +372,7 @@ export async function loadExtensions(
     for (const environment of Object.values(vite.environments))
       await environment.pluginContainer.watchChange(modules, { event: 'create' })
   }
-  type Approval = (generation: number) => Promise<void>
-  let restartRun: { automatic: boolean; approvals: Approval[]; done: Promise<string> } | undefined
-  async function restart(approved: Approval, automatic = false) {
-    if (restartRun?.automatic && !automatic) {
-      restartRun.approvals.push(approved)
-      return restartRun.done
-    }
-    if (restartRun) return 'A core swap is already in progress.'
-    const approvals = [approved]
-    const run = {
-      automatic,
-      approvals,
-      done: restartInTurn(async (generation) => {
-        for (const approval of approvals) await approval(generation)
-      }),
-    }
-    restartRun = run
-    try {
-      return await run.done
-    } finally {
-      if (restartRun === run) restartRun = undefined
-      swapOntoCoreOnDisk()
-    }
-  }
-  async function restartInTurn(approved: Approval) {
-    const failed = await preparationError()
-    if (failed) return failed
-    const lock = await acquireLock(
-      coreSwapLock(host.ultimateRoot),
-      { pid: process.pid },
-      10 * 60_000,
-    )
-    let closing: Promise<void> | undefined
-    const released = () => (closing ??= lock.close())
-    try {
-      return await host.restart(async (generation) => {
-        await released()
-        await approved(generation)
-      })
-    } finally {
-      await released()
-    }
-  }
-  let coreAttempted: string | undefined
-  function swapOntoCoreOnDisk() {
-    if (!serving || restartRun) return
-    const onDisk = host.builds.coreOnDisk()
-    if (onDisk === host.builds.bootCore || onDisk === coreAttempted) return
-    coreAttempted = onDisk
-    inProcess(
-      'a failed swap leaves this process serving; the next core change on disk tries again',
-      restart(async () => {}, true).then(
-        (error) => notice(coreUpdatePending(error)),
-        (error: unknown) => notice(coreUpdatePending(String(error))),
-      ),
-    )
-  }
   let open = false
-  let serving = false
   const cleanups = new Set<() => Promise<void>>()
   const resources = new Map<string, unknown>()
   function actionError(name: string, action: string) {
@@ -490,12 +405,13 @@ export async function loadExtensions(
     device?: Device,
     source: UiSource = { source: 'person' },
   ) {
-    if (caller === 'agent' && userActions.get(name)?.includes(action))
-      throw new Error(`${name}/${action} is a user-only action`)
     const table = actions.get(name)
     const fn = table && Object.hasOwn(table, action) ? table[action] : undefined
     if (!fn) throw new Error(actionError(name, action))
-    if (conversationId !== undefined && !isPositiveSafeInteger(conversationId))
+    if (
+      conversationId !== undefined &&
+      (!Number.isSafeInteger(conversationId) || conversationId < 1)
+    )
       throw new Error('Invalid conversationId')
     const call = { caller, callee: name, name: `${name}/${action}`, args, conversationId }
     const poll = pollActions.get(name)?.includes(action)
@@ -526,7 +442,6 @@ export async function loadExtensions(
       }),
     )
   }
-  const reportedProjectProblems = new Set<string>()
   const extensionHost: Omit<ExtensionHost, 'onOpen' | 'onClose' | 'resource'> = {
     invoke: (name, action, args, signal, conversationId) =>
       invoke(name, action, args, signal, conversationId, 'agent'),
@@ -547,7 +462,6 @@ export async function loadExtensions(
     catalogue: () => apis.catalogue(),
     trace: trace.reader,
     access: runtime.access,
-    viewers: runtime.viewers,
     notice,
     onLoadError: (callback) => loadErrorListeners.add(callback),
     onBeforeLoad: (callback) => beforeLoad.add(callback),
@@ -563,23 +477,18 @@ export async function loadExtensions(
     uiState: (caller) => host.uiState(caller),
     scanSubmissions: (query, limit, cursor, caller) =>
       host.scanSubmissions(query, limit, cursor, caller),
+    sql: (statements) => host.sql(statements),
+    v2Migration: () => host.v2Migration(),
     models: () => host.models(),
     skills: (cwd) => host.skills(cwd),
-    restart: (approved) => restart(approved),
-    get chapter() {
-      return host.chapter
-    },
+    restart: async (approved, options) =>
+      (await preparationError()) ?? host.restart(approved, options),
+    hold: host.hold,
+    release: host.release,
     harness: runtime.harness,
     system: runtime.system,
     conversations: runtime.conversations,
-    projects: async () => {
-      const current = new Set<string>()
-      const result = await projects(host.userHome, host.home, (message) => current.add(message))
-      for (const message of current) if (!reportedProjectProblems.has(message)) notice(message)
-      reportedProjectProblems.clear()
-      for (const message of current) reportedProjectProblems.add(message)
-      return result
-    },
+    projects: () => projects(host.userHome, host.home),
     extensions: () => info(),
     projectSetup: () => projectSetup(host.projectRoot, host.userHome),
     projectSettings: () => projectSettings(host.projectRoot, host.userHome, notice),
@@ -637,7 +546,7 @@ export async function loadExtensions(
       .then(() => {
         if (closed) return undefined
         beforeReload()
-        return heldForNewCore() ? undefined : reloadSettings(true)
+        return heldForNewCore() ? undefined : reloadSettings()
       })
     const recoveredQueueForLaterReloads = work.catch(() => changed())
     chain = recoveredQueueForLaterReloads
@@ -646,13 +555,9 @@ export async function loadExtensions(
       throw new Error('Saved; it takes effect after the restart to the new core')
     await rebuildWeb()
   }
-  let heldNoticeShown = false
   let fullReloadOwed = false
   function heldForNewCore() {
     if (!host.builds.coreChanged()) return false
-    if (!heldNoticeShown)
-      notice('The core changed on disk: extension reloads wait for the restart to the new core')
-    heldNoticeShown = true
     fullReloadOwed = true
     return true
   }
@@ -660,7 +565,6 @@ export async function loadExtensions(
     chain = chain
       .then(() => (closed ? undefined : prepareLoadBestEffort()))
       .then(() => {
-        swapOntoCoreOnDisk()
         if (closed || heldForNewCore()) return undefined
         if (!fullReloadOwed) return work()
         fullReloadOwed = false
@@ -677,11 +581,9 @@ export async function loadExtensions(
     if (installed.delete(name)) host.registry.uninstall({ name })
     documents.delete(name)
     actions.delete(name)
-    userActions.delete(name)
     pollActions.delete(name)
     trace.seal(name, false)
     settingsReloads.delete(name)
-    appliedSettings.delete(name)
   }
   let closed = false
   const settingsFiles = [
@@ -706,11 +608,7 @@ export async function loadExtensions(
         .filter((entry) => !active.some((current) => current.name === entry.name))
         .map((entry) => ({ ...entry, enabled: false, missing: [] })),
     ].toSorted(compareExtensions)
-    const applied = JSON.stringify([
-      active.settings.contents,
-      useProjectSetup(host.projectRoot, host.userHome),
-    ])
-    return Object.assign(winners, { settings: active.settings, applied })
+    return Object.assign(winners, { settings: active.settings })
   }
   async function reload(
     selected?: Set<string>,
@@ -811,14 +709,6 @@ export async function loadExtensions(
           const exportedActions: Record<string, ExtensionAction> = module.actions ?? {}
           if (Object.values(exportedActions).some((action) => typeof action !== 'function'))
             throw new Error('actions must contain functions')
-          const exportedUserActions: unknown = module.userActions ?? []
-          if (
-            !Array.isArray(exportedUserActions) ||
-            exportedUserActions.some(
-              (action) => typeof action !== 'string' || !Object.hasOwn(exportedActions, action),
-            )
-          )
-            throw new Error('userActions must contain registered action names')
           if (module.traceSealed !== undefined && module.traceSealed !== true)
             throw new Error('traceSealed must be true when exported')
           const exportedPollActions: unknown = module.pollActions ?? []
@@ -856,13 +746,11 @@ export async function loadExtensions(
           for (const [key, value] of stagedServicesByFacet.get(facetHost)!)
             providers.set(key, { owner: facetHost, value })
           actions.set(name, exportedActions)
-          userActions.set(name, exportedUserActions)
           pollActions.set(name, exportedPollActions)
           trace.seal(name, module.traceSealed === true)
           documents.set(name, docs)
           if (module.reloadOnSettings === true) settingsReloads.add(name)
           else settingsReloads.delete(name)
-          appliedSettings.set(name, winners.applied)
           record.actions = Object.keys(exportedActions)
           installed.set(name, module.order ?? 0)
           record.server = {
@@ -882,7 +770,6 @@ export async function loadExtensions(
           replaced = true
         } catch (error) {
           await dispose(facetHost)
-          appliedSettings.delete(name)
           record.server = {
             ...(previous?.server ?? { tools: [], sections: [], hooks: 0, docs: [] }),
             error: String(error),
@@ -924,7 +811,7 @@ export async function loadExtensions(
     missingApis = missing
     await changed()
   }
-  async function reloadSettings(force = false) {
+  async function reloadSettings() {
     const winners = await discover()
     await reload(
       new Set(
@@ -936,8 +823,7 @@ export async function loadExtensions(
               previous.enabled !== entry.enabled ||
               previous.path !== entry.path ||
               targets.get(entry.name) !== entry.target ||
-              (settingsReloads.has(entry.name) &&
-                (force || appliedSettings.get(entry.name) !== winners.applied))
+              settingsReloads.has(entry.name)
             )
           })
           .map((entry) => entry.name),
@@ -957,7 +843,7 @@ export async function loadExtensions(
       file.includes('/node_modules/')
     )
       return
-    if (coreInput(relative(host.ultimateRoot, file))) {
+    if (fullReloadOwed && corePath(relative(host.ultimateRoot, file))) {
       enqueue(async () => {})
       return
     }
@@ -1029,18 +915,6 @@ export async function loadExtensions(
       return undefined
     }
   }
-  const watchCore = (directory: string) => {
-    try {
-      const watcher = watchDirectory(directory, { recursive: true }, () => {
-        if (!closed) enqueue(async () => {})
-      })
-      return closeOnWatchError(watcher, directory, notice)
-    } catch (error) {
-      if (!isMissing(error)) throw error
-      return undefined
-    }
-  }
-  const coreWatchers = ['server', 'shared'].map((name) => watchCore(join(host.ultimateRoot, name)))
   let attached = false
   const unwatch = watch((watcher) => {
     reloadAllAfterGraphReplacement = attached
@@ -1077,29 +951,20 @@ export async function loadExtensions(
     if (closed) return
     closed = true
     unwatch()
-    for (const coreWatcher of coreWatchers) coreWatcher?.close()
   }
   return {
     info: Object.assign(info, {
       diagnostics: async () => {
-        let secretError: string | undefined
         const storedSecrets = new Set(
-          (
-            await secretMetadata(host.userHome).catch((error: unknown) => {
-              secretError = errorMessage(error)
-              return undefined
-            })
-          )?.map((secret) => secret.name),
+          (await secretMetadata(host.userHome).catch(meansNone))?.map((secret) => secret.name),
         )
         return [
           ...new Set([
             ...diagnostics,
-            ...(secretError ? [secretError] : []),
             ...[...facetNotices.values()].flatMap((messages) =>
               [...messages]
                 .filter(
-                  ([, { untilSecretSet }]) =>
-                    !untilSecretSet || (!secretError && !storedSecrets.has(untilSecretSet)),
+                  ([, { untilSecretSet }]) => !untilSecretSet || !storedSecrets.has(untilSecretSet),
                 )
                 .map(([message]) => message),
             ),
@@ -1118,26 +983,21 @@ export async function loadExtensions(
     doc: findDoc,
     catalogue: () => apis.catalogue(),
     trace: trace.reader,
-    restart: (approved: Approval) => restart(approved),
+    restartRefusal: preparationError,
     prepareLoadBestEffort,
     heldForNewCore,
     async opened() {
       trace.open()
       open = true
+      await Promise.all([...openers.keys()].map(runOpener))
       for (const [name, facetHost] of facetHosts)
         for (const [message, recorded] of facetNotices.get(facetHost) ?? [])
           if (!recorded.recordedInEventLog) {
             log.notice(name, message)
             recorded.recordedInEventLog = true
           }
-      await Promise.all([...openers.keys()].map(runOpener))
-    },
-    serving() {
-      serving = true
-      swapOntoCoreOnDisk()
     },
     async released(step: TeardownStep = () => {}) {
-      serving = false
       open = false
       step('waiting for extension reloads')
       await chain
@@ -1163,7 +1023,7 @@ export async function loadExtensions(
     },
   }
 }
-function validateSecrets(
+export function validateSecrets(
   value: unknown,
 ): NonNullable<NonNullable<ExtensionInfo['server']>['secrets']> {
   if (!Array.isArray(value)) throw new Error('secrets must be an array of declarations')

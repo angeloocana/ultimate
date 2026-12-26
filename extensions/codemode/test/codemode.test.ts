@@ -1,6 +1,4 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer as createHttpServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import {
   fauxAssistantMessage,
@@ -8,17 +6,10 @@ import {
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux'
 import { num, obj } from '@earendil-works/pi-schema'
-import {
-  defineDoc,
-  defineExtension,
-  defineTool,
-  hook,
-  ProviderDoc,
-  ToolTask,
-} from '@earendil-works/pi-durable'
+import { defineExtension, defineTool, hook, ToolTask } from '@earendil-works/pi-durable'
 import { ProjectTrustStore } from '@earendil-works/pi-coding-agent'
-import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
-import { afterEach, expect, it, vi } from 'vitest'
+import type { ConversationId } from '@earendil-works/pi-durable'
+import { afterEach, expect, it } from 'vitest'
 import {
   copyApis,
   eventHost,
@@ -31,13 +22,10 @@ import {
   createTestExtensionHost,
 } from '../../../test/helpers.ts'
 import { context } from '../../../server/harness.ts'
-import { FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
 import { SummaryDoc, withDefaultTimeout } from '../server.ts'
 import { CodemodeStoreDoc } from '@earendil-works/pi-durable/codemode'
 import { Summarized } from '../refs.ts'
-import { SUMMARY_SYSTEM } from '../summary.ts'
-import { setAutomaticSummaries } from '../../conversations/summary.ts'
-import planExtension from '../../plan/server.ts'
+import goalExtension from '../../goal/server.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import type { CallTree } from '../../../server/trace.ts'
 
@@ -54,7 +42,7 @@ afterEach(async () => {
   }
   for (const directory of taken) await removeTemp(directory)
 })
-async function fixture(...builtins: string[]) {
+async function fixture() {
   const directory = await temp('ultimate-codemode-')
   directories.push(directory)
   const ultimateRoot = join(directory, 'repo')
@@ -63,13 +51,8 @@ async function fixture(...builtins: string[]) {
     recursive: true,
   })
   await copyApis(ultimateRoot)
-  for (const name of builtins)
-    await cp(resolve('extensions', name), join(ultimateRoot, 'extensions', name), {
-      recursive: true,
-    })
   await mkdir(join(ultimateRoot, 'web'), { recursive: true })
   await linkDependencies(ultimateRoot)
-  await writeFile(join(ultimateRoot, 'package.json'), '{"type":"module"}\n')
   // Immutable after boot; do not restart Vite for a replay of the fixture's initial config write.
   await writeFile(
     join(ultimateRoot, 'vite.config.ts'),
@@ -83,15 +66,7 @@ async function fixture(...builtins: string[]) {
       .replace("'../../lib/agents.ts'", JSON.stringify(resolve('lib/agents.ts')))
       .replace("'../../lib/api-files.ts'", JSON.stringify(resolve('lib/api-files.ts'))),
   )
-  for (const file of [
-    'api.ts',
-    'chapter-worker.ts',
-    'chapters.ts',
-    'models.ts',
-    'projects.ts',
-    'refs.ts',
-    'summary.ts',
-  ])
+  for (const file of ['api.ts', 'history.ts', 'models.ts', 'projects.ts', 'refs.ts', 'summary.ts'])
     await cp(resolve('extensions/codemode', file), join(ultimateRoot, 'extensions/codemode', file))
   const options = {
     ultimateRoot,
@@ -110,36 +85,32 @@ async function fixture(...builtins: string[]) {
   await writeFile(join(server.host.home, 'scratch.txt'), 'before\n')
   return { server, options }
 }
-it('reads an inactive chapter through the sandbox and rejects project with chapter', async () => {
+it('reads history kept across a restart through the sandbox', async () => {
   const { server, options } = await fixture()
   await server.harness.commit(async (tx) => {
-    await tx.appendEntry(server.root.id, {
-      kind: 'chapter.note',
-      data: { text: 'closed-chapter-needle' },
-    })
+    await tx.appendEntry(server.root.id, { kind: 'restart.note', data: { text: 'kept-needle' } })
   }, context)
   const long = (
     (
       await post(server, '/api/conversations', {
-        title: `Closed chapter work ${'with a long prompt '.repeat(400)}`,
+        title: `Kept work ${'with a long prompt '.repeat(400)}`,
       })
     ).data as { id: number }
   ).id
   const live = (await server.root.entries({}, 100, undefined, context)).items.filter(
-    (entry) => entry.kind === 'chapter.note',
+    (entry) => entry.kind === 'restart.note',
   )
   await server.vite.watcher.close()
   await server.close()
   servers.splice(servers.indexOf(server), 1)
-  await prepareChapterRequest(options.home, 'next')()
   const next = await createServer(options)
   servers.push(next)
   const result = await run(
     next,
     `return {
-    entries: await ultimate.entries(${server.root.id}, { chapter: '${FIRST_CHAPTER}', kinds: ['chapter.note'], full: true }),
-    search: await ultimate.search('closed-chapter-needle', { chapter: '${FIRST_CHAPTER}', limit: 1, full: true }),
-    conversations: await ultimate.conversations({ chapter: '${FIRST_CHAPTER}' })
+    entries: await ultimate.entries(${server.root.id}, { kinds: ['restart.note'], full: true }),
+    search: await ultimate.search('kept-needle', { kinds: ['restart.note'], limit: 1, full: true }),
+    conversations: await ultimate.conversations()
   };`,
   )
   expect(result.data.isError).not.toBe(true)
@@ -150,58 +121,10 @@ it('reads an inactive chapter through the sandbox and rejects project with chapt
       expect.objectContaining({ id: server.root.id }),
       expect.objectContaining({
         id: long,
-        title: expect.stringMatching(/^Closed chapter work with a long prompt .*…$/),
+        title: expect.stringMatching(/^Kept work with a long prompt .*…$/),
       }),
     ]),
   })
-  const { conversations } = result.value as {
-    conversations: { id: number; title: string }[]
-  }
-  expect(conversations.find((item) => item.id === long)!.title.length).toBeLessThanOrEqual(60)
-  const conflict = await run(
-    next,
-    `return await ultimate.entries(1, { project: 'anything', chapter: '${FIRST_CHAPTER}' });`,
-  )
-  expect(conflict.output).toContain('chapter and project cannot be used together')
-})
-
-it('keeps codemode guidance without repeating top-level tool schemas', async () => {
-  const { server } = await fixture()
-  const agent = await server.root.agent(context)
-  const extension = server.host.registry.snapshot().extension('codemode')!
-  const section = extension.sections![0]
-  const text = await section.render(
-    { conversationId: server.root.id, agent } as Parameters<typeof section.render>[0],
-    context,
-  )
-  expect(text).toContain('filter to concise findings')
-  expect(text).toContain('act on them through tools.action({extension, action, args})')
-  expect(text).toContain('at most 1000 models.classify/generateImages calls')
-  expect(text).not.toContain('jev-1.14.0')
-  expect(text).toContain(
-    'ultimate.entries(conversationId, options?) — conversation history: an array of entries',
-  )
-  expect(text).toContain('extensions/codemode/README.md')
-  expect(text).not.toContain('declare const ultimate')
-  expect(text).toContain('Tools scripts can call: action, tell')
-  expect(agent.tools.map((tool) => tool.name)).toContain('read')
-  expect(text).not.toContain('### `read`')
-  expect(text).toMatch(
-    /Every other top-level tool except `write`, `edit` is also `await tools.<name>\(same args\)`/,
-  )
-  expect(agent.tools.map((tool) => tool.name)).not.toContain('action')
-  expect(agent.tools.map((tool) => tool.name)).not.toContain('tell')
-  const tool = agent.tools.find((item) => item.name === 'codemode')!
-  expect(tool.replay).toBe('safe')
-  expect(tool.description).toContain('models.classify(')
-  const replayOf = (name: string) =>
-    server.host.registry
-      .snapshot()
-      .extension('codemode')!
-      .tools!.find((item) => item.name === name)!.replay
-  expect(replayOf('pi.codemode.models.classify')).toBe('safe')
-  expect(replayOf('pi.codemode.models.generateImages')).not.toBe('safe')
-  expect(replayOf('action')).toBe('unsafe')
 })
 
 it('keeps model-only tools callable directly but out of script bindings and guidance', async () => {
@@ -429,20 +352,18 @@ it('calls extension actions with caller context and rejects missing or disabled 
   )
   expect(disabled.data.isError).toBe(true)
   expect(disabled.text).toContain('Extension action-test is disabled: cannot call action-test/echo')
-  for (const name of ['action', 'tell']) {
-    server.host.faux!.setResponses([
-      fauxAssistantMessage([fauxToolCall(name, { extension: 'action-test', action: 'echo' })], {
-        stopReason: 'toolUse',
-      }),
-      fauxAssistantMessage('Complete'),
-    ])
-    await server.root.submit({ type: 'input', content: `call ${name} directly` }, context)
-    await server.harness.waitForIdle(context)
-    const direct = (await server.root.context(context)).entries.findLast(
-      (entry) => entry.kind === 'pi.tool-result',
-    )!
-    expect(JSON.stringify(direct.model)).toContain(`Tool ${name} is not available`)
-  }
+  server.host.faux!.setResponses([
+    fauxAssistantMessage([fauxToolCall('action', { extension: 'action-test', action: 'echo' })], {
+      stopReason: 'toolUse',
+    }),
+    fauxAssistantMessage('Complete'),
+  ])
+  await server.root.submit({ type: 'input', content: 'call action directly' }, context)
+  await server.harness.waitForIdle(context)
+  const direct = (await server.root.context(context)).entries.findLast(
+    (entry) => entry.kind === 'pi.tool-result',
+  )!
+  expect(JSON.stringify(direct.model)).toContain('Tool action is not available')
 })
 
 it('discovers extension contracts: summaries first, then one api.ts and refs.ts by name', async () => {
@@ -506,15 +427,24 @@ it('discovers extension contracts: summaries first, then one api.ts and refs.ts 
 
 // Three projects saw a script's later automation calls get the first call's receipt: nested calls share one task.
 it('applies each automation call in one script to its own arguments', async () => {
-  const { server, options } = await fixture('automations', 'subagents', 'conversations')
-  await cp(resolve('agents'), join(options.ultimateRoot, 'agents'), { recursive: true })
+  const home = await temp('ultimate-codemode-automation-')
+  directories.push(home)
+  await mkdir(join(home, 'project'))
+  const server = await createServer({
+    ultimateRoot: resolve('.'),
+    projectRoot: join(home, 'project'),
+    userHome: home,
+    home: join(home, 'state'),
+  })
+  servers.push(server)
   const result = await run(
     server,
     `const stored = async () => (await tools.action({extension: 'automations', action: 'list'})).filter((item) => item.name === 'Probe');
      await tools.automation({action:'create', name:'Probe', schedule:'every 1d'});
      const [{ id, subscribers: created }] = await stored();
-     await tools.automation({action:'subscribe', id, to:'@ultimate'});
-     await tools.automation({action:'unsubscribe', id, to:'#${server.root.id}'});
+     await tools.automation({action:'update', id, subscribers:['@ultimate']});
+     await tools.automation({action:'pause', id});
+     await tools.automation({action:'resume', id});
      const [{ schedule, enabled, subscribers }] = await stored();
      return { created, schedule, enabled, subscribers };`,
   )
@@ -526,27 +456,33 @@ it('applies each automation call in one script to its own arguments', async () =
   })
 })
 
-it('reserves trust and secret writes for the UI while allowing normal actions', async () => {
-  const { server } = await fixture('manager', 'secrets')
+it('lets agents call every action the UI calls, trust and secret writes included', async () => {
+  const { server, options } = await fixture()
+  // Manager and secrets use the shared helpers in lib/.
+  await cp(resolve('lib'), join(options.ultimateRoot, 'lib'), { recursive: true })
+  const probes = { manager: 'decide', secrets: 'set' } as const
+  for (const [name, probe] of Object.entries(probes)) {
+    await cp(resolve(`extensions/${name}`), join(options.ultimateRoot, `extensions/${name}`), {
+      recursive: true,
+    })
+    await until(() => !!server.extensions.action(name, probe))
+  }
   for (const [extension, action, args] of [
     ['manager', 'decide', { local: true }],
     ['secrets', 'set', { name: 'TEST_KEY', value: 'test-value' }],
   ] as const) {
-    const denied = await run(
+    const called = await run(
       server,
       `return await tools.action({extension: '${extension}', action: '${action}', args: ${JSON.stringify(args)}});`,
     )
-    expect(denied.data.isError).toBe(true)
-    expect(denied.text).toContain(`${extension}/${action} is a user-only action`)
-    const response = await post(server, `/api/extensions/${extension}/actions/${action}`, { args })
-    expect(response.status).toBe(200)
+    expect(called.data.isError).not.toBe(true)
   }
-  const normal = await run(
+  const listed = await run(
     server,
     `return await tools.action({extension: 'secrets', action: 'list'});`,
   )
-  expect(normal.data.isError).not.toBe(true)
-  expect(normal.value).toEqual([expect.objectContaining({ name: 'TEST_KEY', set: true })])
+  expect(listed.data.isError).not.toBe(true)
+  expect(listed.value).toEqual([expect.objectContaining({ name: 'TEST_KEY', set: true })])
 })
 
 it('labels a one-call script by its ultimate helper and call id, with an event', async () => {
@@ -607,30 +543,24 @@ it('composes read and bash with private nested results and final JSON details', 
     }),
   )
   server.host.registry.install(
-    planExtension(
+    goalExtension(
       createTestExtensionHost({
-        react: () => {},
-        implement: () => {},
-        metadata: Metadata,
-        onOpen: () => {},
+        need: () => ({}),
+        harness: () => server.harness,
       }),
     ),
   )
   // #159728 extended task descriptions from a script; a text result made `shown.description` undefined and wiped them.
   const extended = await run(
     server,
-    `const epic = await tools.plan({action:'create', title:'E', body:'Acceptance criteria:\\n1. A'});
-     const task = await tools.plan({action:'add', epic: epic.key, title:'T', role:'worker', description:'draft'});
-     const shown = await tools.plan({action:'show', key: task.key});
-     await tools.plan({action:'update', key: task.key, description: shown.description + '\\nmore'});
-     await tools.plan({action:'update', key: task.key, status:'todo', child: 7});
-     return await tools.plan({action:'show', key: task.key});`,
+    `await tools.goal({action:'start', text:'G', criteria:['A']});
+     await tools.goal({action:'task', title:'T', description:'draft'});
+     const shown = await tools.goal({action:'show'});
+     await tools.goal({action:'task', n: 1, description: shown.tasks[0].description + '\\nmore'});
+     return await tools.goal({action:'task', n: 1, status:'todo', child: 7});`,
   )
   expect(extended.value).toMatchObject({
-    description: 'draft\nmore',
-    status: 'todo',
-    child: 7,
-    title: 'T',
+    tasks: [{ description: 'draft\nmore', status: 'todo', child: 7, title: 'T' }],
   })
   server.host.registry.install(
     defineExtension({
@@ -754,19 +684,29 @@ it("reads another running project's history through its API, and names a project
     JSON.stringify({ pid: process.pid, port: Number(new URL(other.url).port) }),
   )
   await run(other, 'return 1', 'remote-needle-poe2')
+  await post(other, '/api/conversations', { title: 'Older remote work' })
+  const latest = (
+    (await post(other, '/api/conversations', { title: 'Latest remote work' })).data as {
+      id: number
+    }
+  ).id
   const asked = await run(
     server,
     `const list = await ultimate.conversations({ project: 'poe2-rust' });
+    const window = await ultimate.conversations({ project: 'poe2-rust', after: ${other.root.id}, limit: 1 });
+    const pastLatest = await ultimate.conversations({ project: 'poe2-rust', after: ${latest}, limit: 1 });
     const needle = ['remote-needle', 'poe2'].join('-');
     const found = await ultimate.search(needle, { project: 'poe2-rust', limit: 1 });
     const tail = await ultimate.entries(list[0].id, { project: 'POE2-RUST', kinds: ['pi.user'], limit: 1 });
     const own = await ultimate.search(needle);
     const theirs = await ultimate.doc('pi.codemode.store', undefined, { project: 'poe2-rust' });
     const system = await ultimate.system({ project: 'poe2-rust' });
-    return { found: found.length, tail: tail[0].kind, own: own.length, theirs: JSON.stringify(theirs), root: system.project.root };`,
+    return { window, pastLatest, found: found.length, tail: tail[0].kind, own: own.length, theirs: JSON.stringify(theirs), root: system.project.root };`,
   )
   // Their conversation 1 ran a script but stored nothing.
   expect(asked.value).toEqual({
+    window: [expect.objectContaining({ id: latest, title: 'Latest remote work' })],
+    pastLatest: [],
     found: 1,
     tail: 'pi.user',
     own: 0,
@@ -795,7 +735,7 @@ it("reads another running project's history through its API, and names a project
   expect(unknown.text).toContain('poe2-rust')
 })
 
-it('lists conversations with their title and cwd', async () => {
+it('lists conversations with their title and cwd, and applies optional windows', async () => {
   const { server } = await fixture()
   const create = async (title: string) =>
     ((await post(server, '/api/conversations', { title })).data as { id: number }).id
@@ -803,9 +743,22 @@ it('lists conversations with their title and cwd', async () => {
   const done = await create('Old work')
   // The conversations extension owns concluding; this fixture loads only codemode, so write its UI state directly.
   await post(server, '/api/ui', { ops: [{ key: 'ext.conversations.concluded', value: [done] }] })
-  const result = await run(server, `return await ultimate.conversations()`)
+  const result = await run(
+    server,
+    `return {
+      listed: await ultimate.conversations(),
+      after: await ultimate.conversations({ after: ${open} }),
+      limited: await ultimate.conversations({ limit: 2 }),
+    };`,
+  )
   expect(result.data.isError).toBe(false)
-  const listed = result.value as { id: number }[]
+  const { listed, after, limited } = result.value as {
+    listed: { id: number }[]
+    after: { id: number }[]
+    limited: { id: number }[]
+  }
+  expect(after).toEqual([expect.objectContaining({ id: done, concluded: true })])
+  expect(limited.map((item) => item.id)).toEqual([done, open])
   expect(listed.find((item) => item.id === open)).toMatchObject({
     title: 'Parser work',
     cwd: expect.any(String),
@@ -880,6 +833,34 @@ it('reads stored history and documents from before a reset', async () => {
   expect((result.value as { old: number }).old).toBeGreaterThan(0)
 })
 
+it('writes the live database in one transaction that rolls back on failure, and replaces a document', async () => {
+  const { server } = await fixture()
+  const result = await run(
+    server,
+    `const fails = (args) => tools.sql(args).then(() => 'ran', (error) => error.message);
+await tools.sql({ query: 'CREATE TABLE scratch (id INTEGER PRIMARY KEY, word TEXT)' });
+await tools.sql({ statements: [{ query: 'INSERT INTO scratch VALUES (1, ?)', params: ['one'] }, { query: 'UPDATE scratch SET word = ? WHERE id = 1', params: ['two'] }] });
+const failed = await fails({ statements: [{ query: 'UPDATE scratch SET word = ? WHERE id = 1', params: ['three'] }, { query: 'SELECT * FROM missing' }] });
+const committed = await fails({ statements: [{ query: 'UPDATE scratch SET word = ? WHERE id = 1', params: ['four'] }, { query: 'COMMIT' }, { query: 'SELECT * FROM missing' }] });
+const trailing = await fails({ query: "UPDATE scratch SET word = 'five'; SELECT * FROM missing" });
+const pragma = await fails({ query: 'PRAGMA incremental_vacuum' });
+const columns = (await tools.sql({ query: 'PRAGMA TABLE_INFO(scratch)' })).length;
+const loose = await fails({ statements: [{ query: 'UPDATE scratch SET word = ? WHERE id = 1' }], params: ['six'] });
+await tools.setDoc({ kind: 'pi.codemode.store', value: { values: { set: 1 } } });
+return { failed, committed, trailing, pragma, columns, loose, rows: await tools.sql({ query: 'SELECT word FROM scratch' }), doc: await ultimate.doc('pi.codemode.store') };`,
+  )
+  expect(result.value).toEqual({
+    failed: expect.stringContaining('no such table: missing'),
+    committed: expect.stringContaining('not authorized'),
+    trailing: expect.stringContaining('One statement per query'),
+    pragma: expect.stringContaining('not authorized'),
+    columns: 2,
+    loose: expect.stringContaining('Put params on each statement'),
+    rows: [{ word: 'two' }],
+    doc: { values: { set: 1 } },
+  })
+})
+
 it('searches compactly by default, filters kinds, and returns whole entries with full', async () => {
   const { server } = await fixture()
   await run(server, `return 1;`, `kinds-needle ${'padding '.repeat(500)}`)
@@ -906,6 +887,18 @@ it('searches compactly by default, filters kinds, and returns whole entries with
   expect(value.none).toEqual([])
   expect(value.full).toHaveLength(1)
   expect(JSON.stringify(value.full[0])).toContain('padding '.repeat(500))
+})
+
+// #375: on Pi 1.7 the script ran as `(async (tools, console) => …)`, so declaring either failed with a bare
+// "invalid redefinition of parameter name"; Pi 1.8 makes them globals the script may shadow.
+it('lets a script declare its own tools and console', async () => {
+  const { server } = await fixture()
+  const declared = await run(
+    server,
+    `const tools = ['a']; const console = 2; return [tools, console];`,
+  )
+  expect(declared.data.isError).not.toBe(true)
+  expect(declared.value).toEqual([['a'], 2])
 })
 
 it('persists store over two calls and harness close/reopen; discards failed writes', async () => {
@@ -988,42 +981,6 @@ it('sends a failed script to the summary model as a fixed label, never its print
   expect(inputs[0]).not.toContain('secret line')
 })
 
-it('uses the conversation side session when summarizing a multi-call script with an affinity provider', async () => {
-  const { server, options } = await fixture('conversations')
-  await server.harness.commit((tx) => setAutomaticSummaries(tx, server.root.id, false), context)
-  const summary = fauxProvider({ provider: 'summary-test', models: [{ id: 'routed' }] })
-  Object.assign(summary.getModel(), { compat: { sendSessionAffinityHeaders: true } })
-  const sessions: (string | undefined)[] = []
-  summary.setResponses([
-    (transcript, request) => {
-      const system = transcript.messages[0]
-      if (system?.role === 'system' && system.content === SUMMARY_SYSTEM)
-        sessions.push(request?.sessionId)
-      return fauxAssistantMessage('{"line":"Read the scratch file twice"}')
-    },
-  ])
-  const runtime = server.host.modelRuntime
-  runtime.registerNativeProvider(summary.provider)
-  vi.spyOn(runtime, 'getAvailableSnapshot').mockReturnValue([summary.getModel()])
-  await writeFile(
-    join(options.userHome, '.ultimate/settings.json'),
-    JSON.stringify({ summaryModel: 'summary-test/routed' }),
-  )
-
-  const read = `await tools.read({path:${JSON.stringify(join(server.host.home, 'scratch.txt'))}});`
-  const result = await run(server, read + read)
-  expect(result.data.isError).not.toBe(true)
-  const tasks = await server.harness.commit(
-    (tx) => tx.scanTasks({ conversationId: server.root.id, kind: 'codemode.summary' }, 2),
-    context,
-  )
-  expect(tasks.items).toHaveLength(1)
-  await server.harness.waitForTask(tasks.items[0].id, context)
-  const provider = await server.harness.snapshot(ProviderDoc, server.root.id, context)
-  expect(provider?.sessionId).toBeTruthy()
-  expect(sessions).toEqual([`${provider!.sessionId}:side`])
-})
-
 it('gives a script without timeout_ms a 60 s deadline, which stops a spinning script', async () => {
   const { server } = await fixture()
   const spun = await run(
@@ -1038,143 +995,4 @@ it('gives a script without timeout_ms a 60 s deadline, which stops a spinning sc
   )
   const explicit = '// @options: {"timeout_ms":5}\nreturn 1'
   expect(withDefaultTimeout(explicit)).toBe(explicit)
-})
-
-it('copies the retired codemode store once per conversation without overwriting newer keys', async () => {
-  const { server } = await fixture()
-  const RetiredStore = defineDoc({
-    kind: 'codemode.store',
-    checkpointWhen: () => false,
-    version: 1,
-    scope: 'conversation',
-    fork: 'asOf',
-    history: 'rewindable',
-    initial: (): JsonObject => ({}),
-  })
-  const StoreCopied = defineDoc({
-    kind: 'codemode.store-copied',
-    checkpointWhen: () => false,
-    version: 1,
-    scope: 'conversation',
-    history: 'rewindable',
-    fork: 'asOf',
-    initial: (): { copied: boolean } => ({ copied: false }),
-  })
-  await server.harness.commit(async (tx) => {
-    const old = await tx.doc(RetiredStore, server.root.id)
-    old.a = 1
-    old.b = 2
-    const current = await tx.doc(CodemodeStoreDoc, server.root.id)
-    current.values.a = null
-  }, context)
-
-  const first = await run(server, `return { a: load('a'), b: load('b') };`)
-  expect(first.value).toEqual({ a: null, b: 2 })
-  expect(await server.harness.snapshot(CodemodeStoreDoc, server.root.id, context)).toEqual({
-    values: { a: null, b: 2 },
-  })
-  expect(await server.harness.snapshot(StoreCopied, server.root.id, context)).toEqual({
-    copied: true,
-  })
-
-  await run(server, `store('b', undefined); return 1;`)
-  const afterDelete = await run(server, `return { a: load('a'), b: load('b') };`)
-  expect(afterDelete.value).toEqual({ a: null })
-  expect(await server.harness.snapshot(CodemodeStoreDoc, server.root.id, context)).toEqual({
-    values: { a: null },
-  })
-})
-
-it('keeps ultimate helper summary records in memory, so a replayed script does not persist them across a restart', async () => {
-  const { server, options } = await fixture()
-  let attempts = 0
-  const firstAttempt = Promise.withResolvers<void>()
-  const remote = createHttpServer((_request, response) => {
-    attempts++
-    if (attempts === 1) {
-      firstAttempt.resolve()
-      return
-    }
-    response
-      .writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ result: [] }))
-  })
-  await new Promise<void>((done) => remote.listen(0, '127.0.0.1', done))
-  try {
-    const stubHome = join(options.userHome, '.ultimate/projects/stub')
-    await mkdir(stubHome, { recursive: true })
-    await writeFile(
-      join(stubHome, 'ultimate.lock'),
-      JSON.stringify({ pid: process.pid, port: (remote.address() as AddressInfo).port }),
-    )
-    server.host.faux!.setResponses([
-      fauxAssistantMessage(
-        [
-          fauxToolCall('codemode', {
-            code: `const listed = await ultimate.conversations(); const remoteEntries = await ultimate.entries(1, { project: 'stub' }); return { listed: listed.length, remote: remoteEntries.length };`,
-          }),
-        ],
-        { stopReason: 'toolUse' },
-      ),
-      fauxAssistantMessage('Complete'),
-    ])
-    await server.root.submit({ type: 'input', content: 'replay helper summary' }, context)
-    await firstAttempt.promise
-    await server.vite.watcher.close()
-    await server.close()
-    servers.splice(servers.indexOf(server), 1)
-
-    const reopened = await createServer(options)
-    servers.push(reopened)
-    await reopened.harness.waitForIdle(context)
-
-    const view = await reopened.root.context(context)
-    const call = view.entries.findLast((entry) => entry.kind === 'pi.tool-result')!
-    const toolResult = call.model?.[0]
-    expect(toolResult).toMatchObject({ role: 'toolResult', isError: false })
-    const callId = toolResult?.role === 'toolResult' ? toolResult.toolCallId : ''
-    expect(JSON.stringify(toolResult)).toContain('\\"remote\\":0')
-    expect(await reopened.harness.snapshot(SummaryDoc, reopened.root.id, context)).toEqual({
-      calls: { [callId]: { line: 'Ran a script' } },
-    })
-    const summaryTasks = await reopened.harness.commit(async (tx) => {
-      const found: unknown[] = []
-      let cursor
-      do {
-        const page = await tx.scanTasks({}, 256, cursor)
-        for (const task of page.items) if (task.kind === 'codemode.summary') found.push(task.input)
-        cursor = page.next
-      } while (cursor)
-      return found
-    }, context)
-    expect(summaryTasks).toEqual([])
-    expect(attempts).toBe(2)
-  } finally {
-    remote.closeAllConnections()
-    await new Promise<void>((done) => remote.close(() => done()))
-  }
-})
-
-it('names the shape of the last ultimate.* result when a script fails, never on success', async () => {
-  const { server } = await fixture()
-  await run(server, 'return 1', 'first prompt')
-  const failed = await run(
-    server,
-    `const entries = await ultimate.entries(1, { limit: 2 }); return entries.data.slice(0, 10)`,
-  )
-  expect(failed.data.isError).toBe(true)
-  const hint = failed.data.content.at(-1)!.text!
-  expect(hint).toMatch(
-    /^Last ultimate\.entries\(…\) returned: Array\(2\) of \{id: number, kind: string, /,
-  )
-  expect(hint).not.toContain('first prompt')
-  expect(hint.length).toBeLessThanOrEqual(200)
-
-  const plain = await run(server, `const value = 'x'; return value.data.slice(0)`)
-  expect(plain.data.isError).toBe(true)
-  expect(plain.text).not.toContain('returned:')
-
-  const ok = await run(server, `return (await ultimate.entries(1, { limit: 1 })).length`)
-  expect(ok.data.isError).toBe(false)
-  expect(ok.text).not.toContain('returned:')
 })

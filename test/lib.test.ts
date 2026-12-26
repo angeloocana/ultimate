@@ -1,9 +1,17 @@
-import { readFileSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
-import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { ModelRuntime, ProjectTrustStore } from '@earendil-works/pi-coding-agent'
 import { expect, it } from 'vitest'
-import { agentDefinitions } from '../lib/agents.ts'
+import { agentDefinitions, agentRoots, saveDefinition, saveOverlay } from '../lib/agents.ts'
 import { git, isolatable, noCommit, noRepository } from '../lib/git.ts'
 import { readJson, updateJson, writeJson } from '../lib/json-file.ts'
 import { readSettings, updateSettings } from '../lib/settings.ts'
@@ -17,24 +25,6 @@ it('titles a long Markdown prompt by its first meaningful line, cut short', () =
   expect(title.length).toBeLessThanOrEqual(60)
   expect(shortTitle('**Task:** find the callers')).toBe('Task: find the callers')
   expect(shortTitle('fork task')).toBe('fork task')
-})
-
-it('cuts a short title before an emoji it cannot fit whole', () => {
-  expect(shortTitle(`${'a'.repeat(58)}🙂!`)).toBe(`${'a'.repeat(58)}…`)
-})
-
-it('strips attachment lines before deriving a short title, falling back to file names', () => {
-  const file =
-    'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'
-  const pdf =
-    'Attached file: `notes.pdf` (4 B, application/pdf) at `/home/attachments/1-b/notes.pdf`'
-  const video = 'Attached video: `demo.webm` (42 s), id `v_ab12`; ask about it with video_ask'
-  expect(shortTitle(`What is this?\n\n${file}`)).toBe('What is this?')
-  expect(shortTitle(`Summarize\n\n${pdf}`)).toBe('Summarize')
-  expect(shortTitle(`${file}\n\nInspect the button`)).toBe('Inspect the button')
-  expect(shortTitle(file)).toBe('photo.heic')
-  expect(shortTitle(`${file}\n${pdf}`)).toBe('photo.heic (+1)')
-  expect(shortTitle(video)).toBe('demo.webm')
 })
 
 it('reports a looping agent symlink as one error and keeps discovering the rest', async () => {
@@ -58,6 +48,112 @@ it('reports a looping agent symlink as one error and keeps discovering the rest'
   expect(discovery.errors).toMatchObject([
     { name: 'loop', path: join(root, 'agents/loop.md'), error: expect.stringContaining('ELOOP') },
   ])
+})
+
+it.each(['same folder', 'symlinked project', 'symlinked home', 'symlinked agents folder'])(
+  'treats a project sharing the user agent folder as user scope only (%s)',
+  async (kind) => {
+    const base = await realpath(await temp('ultimate-lib-'))
+    const realHome = join(base, 'home')
+    const other = join(base, 'other')
+    await mkdir(join(realHome, '.ultimate/agents'), { recursive: true })
+    await mkdir(join(other, '.ultimate'), { recursive: true })
+    let userHome = realHome
+    let projectRoot = realHome
+    if (kind === 'symlinked project') {
+      projectRoot = join(base, 'project-link')
+      await symlink(realHome, projectRoot)
+    }
+    if (kind === 'symlinked home') {
+      userHome = join(base, 'home-link')
+      await symlink(realHome, userHome)
+    }
+    if (kind === 'symlinked agents folder') {
+      projectRoot = other
+      await symlink(join(realHome, '.ultimate/agents'), join(other, '.ultimate/agents'))
+    }
+    new ProjectTrustStore(join(userHome, '.ultimate')).set(await realpath(projectRoot), true)
+    const ultimateRoot = join(base, 'ultimate')
+    const userFolder = join(userHome, '.ultimate/agents')
+    const overlay = join(userFolder, 'good-extra.md')
+    await mkdir(join(ultimateRoot, 'agents'), { recursive: true })
+    await writeFile(
+      join(ultimateRoot, 'agents/good.md'),
+      '---\nname: good\ndescription: Good helper\n---\nDo the work.\n',
+    )
+    await writeFile(overlay, '---\naddTools: []\nname: good\n---\nExtra.\n')
+    const modelRuntime = await ModelRuntime.create()
+    const roots = await agentRoots(ultimateRoot, projectRoot, userHome)
+    expect(roots.filter((root) => root.path.endsWith('.ultimate/agents'))).toEqual([
+      { source: 'user', path: userFolder },
+    ])
+    const { definitions } = await agentDefinitions({
+      ultimateRoot,
+      projectRoot,
+      userHome,
+      modelRuntime,
+      resource: <T>(_key: string, create: () => T) => create(),
+    })
+    const good = definitions.find((definition) => definition.name === 'good')!
+    expect(good.instructions.match(/Extra\./g)).toHaveLength(1)
+    expect(good.overlays).toHaveLength(1)
+
+    const form = { description: 'Better helper' }
+    const before = await readFile(overlay, 'utf8')
+    const shared = "This project's .ultimate/agents is ~/.ultimate/agents: save to user"
+    await expect(
+      saveOverlay(
+        { ultimateRoot, projectRoot, userHome },
+        modelRuntime,
+        'project',
+        'good',
+        form,
+        good.instructions,
+      ),
+    ).rejects.toThrow(shared)
+    await expect(
+      saveDefinition({ projectRoot, userHome }, modelRuntime, 'project', 'good', form, 'x'),
+    ).rejects.toThrow(shared)
+    expect(await readFile(overlay, 'utf8')).toBe(before)
+
+    await saveOverlay(
+      { ultimateRoot, projectRoot, userHome },
+      modelRuntime,
+      'user',
+      'good',
+      form,
+      good.instructions,
+    )
+    const saved = await readFile(overlay, 'utf8')
+    expect(saved).toContain('description: Better helper')
+    expect(saved.match(/Extra\./g)).toHaveLength(1)
+    expect(saved).not.toContain('User additions')
+  },
+)
+
+it('rejects project saves when .ultimate is a symlink to the home one and agents does not exist yet', async () => {
+  const base = await realpath(await temp('ultimate-lib-'))
+  const userHome = join(base, 'home')
+  const projectRoot = join(base, 'project')
+  await mkdir(join(userHome, '.ultimate'), { recursive: true })
+  await mkdir(projectRoot)
+  await symlink(join(userHome, '.ultimate'), join(projectRoot, '.ultimate'))
+  new ProjectTrustStore(join(userHome, '.ultimate')).set(projectRoot, true)
+  const ultimateRoot = join(base, 'ultimate')
+  await mkdir(ultimateRoot)
+  const roots = await agentRoots(ultimateRoot, projectRoot, userHome)
+  expect(roots.map((root) => root.source)).not.toContain('project')
+  await expect(
+    saveDefinition(
+      { projectRoot, userHome },
+      await ModelRuntime.create(),
+      'project',
+      'fresh',
+      { description: 'Fresh helper' },
+      'Do the work.',
+    ),
+  ).rejects.toThrow("This project's .ultimate/agents is ~/.ultimate/agents: save to user")
+  expect(await readdir(join(userHome, '.ultimate'))).not.toContain('agents')
 })
 
 it('reads a missing JSON file as the fallback and rejects unreadable JSON', async () => {
@@ -106,23 +202,6 @@ it('serialises concurrent updates of one file, and a failed update does not bloc
     ...Array.from({ length: 10 }, increment),
   ])
   expect(await readCounter(path)).toEqual({ count: 20 })
-})
-
-it('serialises concurrent updates through a symlink and its target', async () => {
-  const dir = await temp('ultimate-lib-')
-  const path = join(dir, 'counter.json')
-  const alias = join(dir, 'alias.json')
-  await writeJson(path, { count: 0 })
-  await symlink('counter.json', alias)
-  const read = async (file: string): Promise<{ count: number }> =>
-    JSON.parse(readFileSync(file, 'utf8'))
-  const increment = (file: string) =>
-    updateJson(file, read, (value) => {
-      value.count++
-    })
-  await Promise.all([increment(path), increment(alias)])
-  expect(await readCounter(path)).toEqual({ count: 2 })
-  expect(await readlink(alias)).toBe('counter.json')
 })
 
 it('keeps other settings keys and refuses a settings file that is not an object', async () => {

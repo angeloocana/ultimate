@@ -1,3 +1,4 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { createHash } from 'node:crypto'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import {
@@ -10,8 +11,6 @@ import {
 } from '@earendil-works/pi-durable'
 import { typesafeProvider } from '@earendil-works/pi-ai/providers/typesafe'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { sliceWhole } from '../../lib/format.shared.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { ClassifyApi } from './api.ts'
 import type { ClassifyAnswer, ClassifyService } from './api.ts'
@@ -25,6 +24,10 @@ export const secrets = [
     provider: 'typesafe',
   },
 ]
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 const providerId = 'typesafe'
 const modelId = 'jev-1.14.0'
@@ -90,7 +93,7 @@ export default function classify(host: ExtensionHost) {
     host.notice(`TypeSafe: ${reason}; classification paused for ${cooldownMs / 60_000} minutes`)
   }
 
-  // Pi upstream: @earendil-works/pi-coding-agent@1.9.0 src/core/model-runtime.ts — native provider registration replaces Pi's remote catalog overlay. Drop when Pi exposes that overlay to native registrations.
+  // Pi upstream: @earendil-works/pi-coding-agent@1.10.0 src/core/model-runtime.ts — native provider registration replaces Pi's remote catalog overlay. Drop when Pi exposes that overlay to native registrations.
   const builtIn = typesafeProvider()
   const classifyWithPi = builtIn.classify?.bind(builtIn)
   const auth = builtIn.auth.apiKey
@@ -173,10 +176,10 @@ export default function classify(host: ExtensionHost) {
       }
       const body: unknown = await response.json()
       if (
-        !isObject(body) ||
+        !record(body) ||
         typeof body.model !== 'string' ||
-        !isObject(body.answers) ||
-        !isObject(body.usage) ||
+        !record(body.answers) ||
+        !record(body.usage) ||
         typeof body.usage.input_tokens !== 'number'
       ) {
         throw new Error(
@@ -185,7 +188,7 @@ export default function classify(host: ExtensionHost) {
       }
       for (const [id, question] of Object.entries(request.questions)) {
         const answer = body.answers[id]
-        if (!isObject(answer) || answer.type !== question.type) {
+        if (!record(answer) || answer.type !== question.type) {
           throw new Error(`Malformed TypeSafe response: expected ${question.type} answer for ${id}`)
         }
       }
@@ -211,7 +214,7 @@ export default function classify(host: ExtensionHost) {
       hook(ToolTask, {
         async beforeTool(call, api, context) {
           if (call.name !== classifyToolName || !billingOrAuthPause) return undefined
-          if (!isObject(call.arguments.model) || call.arguments.model.provider !== providerId)
+          if (!record(call.arguments.model) || call.arguments.model.provider !== providerId)
             return undefined
           const key = (await api.models.getAuth(providerId, { signal: context.abortSignal }))?.auth
             .apiKey

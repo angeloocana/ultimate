@@ -10,18 +10,18 @@ import {
   ToolSection,
 } from '@/components/ai/tool.solid.tsx'
 import { languageFromPath } from '@/components/markdown/highlight.ts'
-import { useToolDuration, formatBytes, plural, type SolidToolProps } from '@/sdk/solid'
-import { utf8ByteLength } from '../../lib/format.shared.ts'
-import { stringOrEmpty } from '../../lib/object.shared.ts'
+import { useAgent, useStore, useToolDuration, formatBytes, type SolidToolProps } from '@/sdk/solid'
 import { CodeBlock } from './code.solid.tsx'
 import { Diff } from './diff.solid.tsx'
 import { countChanges, editRows, rowsFromDetails } from './diff.web.ts'
-import { usePath } from './display.solid.tsx'
+import { text, usePath } from './display.solid.tsx'
+import { EditorLink, useEditorHref } from './editor.solid.tsx'
 
 function lineCount(value: string) {
   if (!value) return 0
   return value.split('\n').length - (value.endsWith('\n') ? 1 : 0)
 }
+const lines = (count: number) => `${count} line${count === 1 ? '' : 's'}`
 
 function skillOf(path: string) {
   const parts = path.split('/')
@@ -29,7 +29,7 @@ function skillOf(path: string) {
 }
 
 export function Read(props: SolidToolProps) {
-  const path = () => stringOrEmpty(props.call.args.path)
+  const path = () => text(props.call.args.path)
   const shown = usePath(path)
   const skill = createMemo(() => skillOf(path()))
   const duration = useToolDuration(() => props.call)
@@ -57,7 +57,7 @@ export function Read(props: SolidToolProps) {
         meta={
           <>
             <Show when={count() > 0}>
-              <span>{plural(count(), 'line')}</span>
+              <span>{lines(count())}</span>
             </Show>
             <Show when={duration()}>
               <span>{duration()}</span>
@@ -113,6 +113,12 @@ export function Read(props: SolidToolProps) {
   )
 }
 
+function useCallHref() {
+  const agent = useAgent()
+  const defaultCwd = useStore((state) => state.system?.execution.defaultCwd)
+  return useEditorHref(() => agent().cwd ?? defaultCwd())
+}
+
 function FileTitle(props: { path: string; verb: string }) {
   const shown = usePath(() => props.path)
   return (
@@ -123,21 +129,25 @@ function FileTitle(props: { path: string; verb: string }) {
 }
 
 export function Write(props: SolidToolProps) {
-  const path = () => stringOrEmpty(props.call.args.path)
-  const content = () => stringOrEmpty(props.call.args.content)
+  const path = () => text(props.call.args.path)
+  const content = () => text(props.call.args.content)
   const duration = useToolDuration(() => props.call)
   const failed = () => props.call.status === 'error'
   const streaming = () => props.call.status === 'streaming'
-  const size = createMemo(() => (streaming() ? '' : ` · ${formatBytes(utf8ByteLength(content()))}`))
+  const size = createMemo(() =>
+    streaming() ? '' : ` · ${formatBytes(new TextEncoder().encode(content()).length)}`,
+  )
+  const href = useCallHref()
   return (
     <Tool>
       <ToolHeader
+        action={streaming() ? undefined : <EditorLink href={href(path())} path={path()} />}
         aria-label={`Write call ${props.call.id}: ${path()}`}
         meta={
           <>
             <Show when={content()}>
               <span>
-                {plural(lineCount(content()), 'line')}
+                {lines(lineCount(content()))}
                 {size()}
               </span>
             </Show>
@@ -170,7 +180,7 @@ export function Write(props: SolidToolProps) {
 }
 
 export function Edit(props: SolidToolProps) {
-  const path = () => stringOrEmpty(props.call.args.path)
+  const path = () => text(props.call.args.path)
   const duration = useToolDuration(() => props.call)
   const streaming = () => props.call.status === 'streaming'
   const rows = createMemo(() => {
@@ -180,7 +190,7 @@ export function Edit(props: SolidToolProps) {
     return editRows(
       Array.isArray(args.edits)
         ? (args.edits as { oldText?: string; newText?: string }[])
-        : [{ oldText: stringOrEmpty(args.oldText), newText: stringOrEmpty(args.newText) }],
+        : [{ oldText: text(args.oldText), newText: text(args.newText) }],
     )
   })
   const changes = createMemo(() => {
@@ -188,9 +198,17 @@ export function Edit(props: SolidToolProps) {
     const counts = countChanges(rows())
     return counts.added || counts.removed ? counts : undefined
   })
+  const href = useCallHref()
+  const firstChange = () => {
+    const row = rows().find((each) => each.type === 'add' || each.type === 'del')
+    return row?.new ?? row?.old
+  }
   return (
     <Tool>
       <ToolHeader
+        action={
+          streaming() ? undefined : <EditorLink href={href(path(), firstChange())} path={path()} />
+        }
         aria-label={`Edit call ${props.call.id}: ${path()}`}
         meta={
           <>
@@ -226,7 +244,7 @@ export function Edit(props: SolidToolProps) {
 
 function fileLine(verb: string) {
   return function FileLine(props: Pick<SolidToolProps, 'call'>) {
-    const shown = usePath(() => stringOrEmpty(props.call.args.path))
+    const shown = usePath(() => text(props.call.args.path))
     return (
       <>
         <span class="text-foreground/80">{verb}</span> {shown()}
@@ -239,7 +257,7 @@ export const WriteLine = fileLine('write')
 export const EditLine = fileLine('edit')
 
 export function ReadLine(props: Pick<SolidToolProps, 'call'>) {
-  const path = () => stringOrEmpty(props.call.args.path)
+  const path = () => text(props.call.args.path)
   const shown = usePath(path)
   return (
     <Show

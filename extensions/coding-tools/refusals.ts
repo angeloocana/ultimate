@@ -91,7 +91,7 @@ const readsStore = (word: Word, homes: readonly string[]) =>
     return path !== undefined && path.startsWith('/') && secretStores(homes).has(resolve(path))
   })
 
-const secretStoreRefusal =
+export const secretStoreRefusal =
   "~/.ultimate/secrets.json holds the user's secrets, and agents never read, print, copy or write it: a hand-written entry can break every secret. The user manages them in the Secrets panel (⌘K → Secrets), whose set action is the user's alone: when a tool reports a missing or unreadable secret, tell the user its name and to set it there."
 
 const literal = (word: Command['args'][number] | Command['name']) =>

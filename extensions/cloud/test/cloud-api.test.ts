@@ -3,7 +3,7 @@ import { cloudConfig } from '../../../lib/cloud.ts'
 import { projectIdentity } from '../../../lib/project-identity.ts'
 import { backUp } from '../backup.ts'
 import { CloudApi } from '../api.ts'
-import cloud, { actions, backup } from '../server.ts'
+import cloud, { backup } from '../server.ts'
 import { apis, createTestExtensionHost } from '../../../test/helpers.ts'
 
 vi.mock('../../../lib/cloud.ts', async (original) => ({
@@ -19,13 +19,13 @@ vi.mock('../backup.ts', async (original) => ({
   backUp: vi.fn<typeof backUp>(),
 }))
 
-it('publishes optional status and non-forced backup services for the active chapter', async () => {
+it('publishes optional status and non-forced backup services', async () => {
   const resources = new Map<string, unknown>()
   const services = apis()
   const host = createTestExtensionHost({
     ...services,
     projectRoot: '/project',
-    chapter: { name: 'fresh-roots', number: 2, dir: '/home/chapters/fresh-roots' },
+    home: '/home',
     resource: (key: string, create: () => unknown) => {
       if (!resources.has(key)) resources.set(key, create())
       return resources.get(key)
@@ -53,12 +53,6 @@ it('publishes optional status and non-forced backup services for the active chap
     rootCommit: 'hash',
   })
   expect(await service.status()).toBe('on')
-  vi.mocked(projectIdentity).mockRejectedValueOnce(new Error('fatal: bad config line 1'))
-  expect(await actions.state(null, { host } as Parameters<typeof actions.state>[1])).toEqual({
-    status: 'local',
-    name: 'project',
-    lastError: "Cannot read the project's git origin: fatal: bad config line 1",
-  })
   const done = { id: 'final', at: 1, machine: 'here', bytes: 12, uploaded: 10 }
   vi.mocked(backUp).mockResolvedValue(done)
   vi.stubEnv('ULTIMATE_CLOUD_SNAPSHOT_KEY', 'test-only')
@@ -67,8 +61,8 @@ it('publishes optional status and non-forced backup services for the active chap
     expect(backUp).toHaveBeenCalledWith(
       expect.objectContaining({
         force: false,
-        key: 'github.com/user/project@fresh-roots',
-        dir: '/home/chapters/fresh-roots',
+        key: 'github.com/user/project',
+        dir: '/home',
         projectRoot: '/project',
       }),
     )
@@ -77,13 +71,13 @@ it('publishes optional status and non-forced backup services for the active chap
   }
 
   // A restart between the Worker registering a backup and this home recording it: the register still names it, so a
-  // chapter's first backup is not taken twice.
+  // backup is not taken twice.
   const register = vi.fn<typeof fetch>(async () =>
     Response.json({
       projects: [
         {
           hash: 'h',
-          key: 'github.com/user/project@fresh-roots',
+          key: 'github.com/user/project',
           name: 'project',
           latest: { ...done, parent: null },
         },

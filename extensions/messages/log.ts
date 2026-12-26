@@ -1,5 +1,6 @@
 import type { Tx } from '@earendil-works/pi-durable'
-import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { answerable, isOpen } from '../../lib/message-state.shared.ts'
 import { Messages } from './api.ts'
 import type { Message } from './api.ts'
@@ -17,7 +18,7 @@ export async function append(tx: Tx, input: Omit<Message, 'id' | 'at'>) {
   return message
 }
 
-function trim(messages: Message[], cap = 300) {
+export function trim(messages: Message[], cap = 300) {
   let extra = messages.length - cap
   for (let i = 0; extra > 0 && i < messages.length;) {
     const openMessageMustStayVisible = isOpen(messages[i]) || answerable(messages[i])
@@ -32,3 +33,13 @@ export const terminal = {
   status: 'terminal',
   outcome: { status: 'completed', result: null },
 } as const
+
+export const ConversationRequestReceipts = defineDoc<{ ids: Record<string, number> }>({
+  kind: 'board.requests',
+  checkpointWhen: checkpointEvery(100),
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ ids: {} }),
+})

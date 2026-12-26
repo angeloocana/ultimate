@@ -1,5 +1,3 @@
-import { settle } from '@ui-sdk/core/testing'
-import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
@@ -8,7 +6,7 @@ import type { McpServerStatus } from '../../refs.ts'
 
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
-  requests: [] as { name: string; args: unknown; source: string | null }[],
+  requests: [] as string[],
   servers: [] as McpServerStatus[],
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -21,12 +19,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const match = /^\/api\/extensions\/mcp\/actions\/(\w+)$/.exec(input as string)
     if (!match) return subscriptions.handle(input as string, init) ?? Response.json({ ok: true })
-    const { args } = JSON.parse(init!.body as string) as { args: unknown }
-    harness.requests.push({
-      name: match[1],
-      args,
-      source: new Headers(init?.headers).get('x-ultimate-source'),
-    })
+    harness.requests.push(match[1])
     return Response.json({ result: harness.servers })
   }
   const { answerReadsWith } = await import('../../../../test/web/fake-source.ts')
@@ -51,11 +44,8 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 
 import { ROOT } from '../../../../web/src/sdk/api.ts'
 import { reads, store } from '../../../../web/src/sdk/client.ts'
-import { Chip, SignInReturn } from '../../chip.solid.tsx'
-import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
+import { Chip } from '../../chip.solid.tsx'
 import { StatusAction } from '../../refs.ts'
-
-const agent = createAgent()
 
 beforeEach(() => {
   harness.sources.length = 0
@@ -73,7 +63,7 @@ it('polls every 2 s while a server connects, then every minute', async ({ onTest
   harness.sources[0].open()
   await reads.get(StatusAction.extension, StatusAction.name, null, ROOT).refetch()
   renderSolid(() => <Chip />)
-  const polls = () => harness.requests.filter((request) => request.name === 'status').length
+  const polls = () => harness.requests.filter((name) => name === 'status').length
   await vi.advanceTimersByTimeAsync(2_100)
   flush()
   const connecting = polls()
@@ -89,52 +79,4 @@ it('polls every 2 s while a server connects, then every minute', async ({ onTest
   expect(polls()).toBe(settled)
   await vi.advanceTimersByTimeAsync(30_100)
   expect(polls()).toBe(settled + 1)
-})
-
-it('offers Sign in for a signed-out server, behind a confirm for agents', async ({
-  onTestFinished,
-}) => {
-  harness.servers = [{ name: 'course', source: 'project', state: 'signin', transport: 'http' }]
-  store.start()
-  onTestFinished(() => store.stop())
-  harness.sources[0].open()
-  await reads.get(StatusAction.extension, StatusAction.name, null, ROOT).refetch()
-  const container = renderSolid(() => <Chip />)
-  await settle()
-  flush()
-  expect(container.querySelector('[data-mcp="failed"]')).not.toBeNull()
-  const chip = agent.snapshot().find((item) => item.label === 'MCP servers')
-  await agent.act({ steps: [{ ref: chip!.ref, action: 'setOpen', args: [true] }] })
-  await expectDistinctAgentNames(agent)
-  const signIn = agent.snapshot().find((item) => item.label === 'Sign in course')
-  expect(signIn?.confirm).toBe("opens the server's sign-in page for the user")
-  expect(container.textContent).toContain('signed out')
-})
-
-it('finishes a sign-in the redirect brought back to the page, as the app, and cleans the URL', async ({
-  onTestFinished,
-}) => {
-  harness.servers = [
-    { name: 'course', source: 'project', state: 'connected', transport: 'http', tools: 3 },
-  ]
-  history.replaceState(
-    null,
-    '',
-    '/?conversation=7&mcp-oauth=course&code=c1&state=s1&iss=https%3A%2F%2Fhq.example',
-  )
-  onTestFinished(() => history.replaceState(null, '', '/'))
-  renderSolid(() => <SignInReturn />)
-  await settle()
-  await vi.waitFor(() =>
-    expect(harness.requests.map((request) => request.name)).toContain('completeSignIn'),
-  )
-  expect(harness.requests.find((request) => request.name === 'completeSignIn')).toEqual({
-    name: 'completeSignIn',
-    args: {
-      name: 'course',
-      authorizationResponse: `${location.origin}/?conversation=7&mcp-oauth=course&code=c1&state=s1&iss=https%3A%2F%2Fhq.example`,
-    },
-    source: 'app',
-  })
-  expect(location.search).toBe('?conversation=7')
 })

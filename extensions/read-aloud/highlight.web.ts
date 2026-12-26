@@ -80,7 +80,7 @@ function locate(text: string, span: string, from: number) {
   return [start, end] as const
 }
 
-function rangesIn(roots: readonly Element[], spans: readonly string[]) {
+export function rangesIn(roots: readonly Element[], spans: readonly string[]) {
   const { text, points } = rendered(roots)
   let from = 0
   return spans.map((span) => {

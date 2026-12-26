@@ -1,28 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
-import { writeAtomically } from '../../lib/json-file.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { KEPT_MS, MAX_FILE_BYTES_FOR_12_MB_ACTION } from './limits.shared.ts'
 import { UploadAction } from './refs.ts'
 
 const uploadsOutsideCheckout = (home: string) => join(home, 'attachments')
 
-function safeName(name: string) {
+export function safeName(name: string) {
   const cleaned = basename(name.replaceAll('\\', '/'))
     .replace(/(?![\u0080-\u009f])[\p{Cc}`]/gu, '')
     .trim()
-  if (!cleaned || cleaned === '.' || cleaned === '..') return 'file'
-  let prefix = ''
-  let bytes = 0
-  for (const char of cleaned) {
-    if (prefix.length >= 200) break
-    bytes += Buffer.byteLength(char)
-    if (bytes > 255) break
-    prefix += char
-  }
-  return prefix.toWellFormed()
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned.slice(0, 200) : 'file'
 }
 
 export async function sweep(home: string, now = Date.now()) {
@@ -50,7 +40,7 @@ export default function attachments(host: Pick<ExtensionHost, 'home' | 'onOpen' 
 
 export const actions = {
   upload: implementAction(UploadAction, async (args, { host }) => {
-    const { name, data } = unwrap(args)
+    const { name, data } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (typeof name !== 'string' || typeof data !== 'string')
       throw new Error('Expected { name, data: base64 }')
     const bytes = Buffer.from(data, 'base64')
@@ -59,12 +49,7 @@ export const actions = {
     const dir = join(uploadsOutsideCheckout(host.home), `${Date.now()}-${randomUUID().slice(0, 8)}`)
     await mkdir(dir, { recursive: true })
     const path = join(dir, safeName(name))
-    try {
-      await writeAtomically(path, bytes, { followSymlinks: false })
-    } catch (error) {
-      await rm(dir, { recursive: true, force: true })
-      throw error
-    }
+    await writeFile(path, bytes)
     return { path }
   }),
 }

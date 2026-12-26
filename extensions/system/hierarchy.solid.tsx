@@ -2,8 +2,6 @@ import type { ConversationId } from '@earendil-works/pi-durable'
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn, useConversations } from '@/sdk/solid'
-import { parseJson } from '../../lib/object.shared.ts'
-import { dropStored, readStored, writeStored } from '../../lib/storage.web.ts'
 import {
   Guide,
   TREE_LEVEL_INDENT_PX,
@@ -19,16 +17,12 @@ import type { Lane, LaneLink } from './refs.ts'
 const KEY = 'ultimate.system.expanded'
 
 function savedExpanded() {
-  const raw = readStored('localStorage', KEY)
-  if (raw === undefined) return new Set<number>()
-  const stored = parseJson(raw)
-  if (Array.isArray(stored)) return new Set<number>(stored.filter(Number.isInteger))
-  dropStored('localStorage', KEY)
-  return new Set<number>()
-}
-
-function saveExpanded(next: Set<number>) {
-  writeStored('localStorage', KEY, JSON.stringify([...next].slice(-200)))
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    return new Set<number>(Array.isArray(stored) ? stored.filter(Number.isInteger) : [])
+  } catch {
+    return new Set<number>()
+  }
 }
 
 type Box = { left: number; width: number; y: Map<number, number> }
@@ -75,8 +69,8 @@ export function LaneTree(props: {
   const toggle = (parent: number) => {
     const next = new Set(expanded())
     if (!next.delete(parent)) next.add(parent)
+    localStorage.setItem(KEY, JSON.stringify([...next].slice(-200)))
     setExpanded(next)
-    saveExpanded(next)
   }
   const [hovered, setHovered] = createSignal<ConversationId>()
   const [picked, setPicked] = createSignal<ConversationId>()
@@ -179,7 +173,7 @@ export function LaneTree(props: {
                       aria-label={`Finished lanes under #${row().parent}`}
                       size={null}
                       variant={null}
-                      class="flex h-8 items-center pl-2 font-mono text-[10.5px] font-normal text-muted-foreground/70 hover:text-foreground"
+                      class="flex h-8 items-center pl-2 font-mono text-[0.6563rem] font-normal text-muted-foreground/70 hover:text-foreground"
                       onClick={() => toggle(row().parent)}
                     >
                       +{row().count} finished

@@ -4,12 +4,12 @@ type Question = {
   ref?: string
   options?: { label: string; key?: string }[]
 }
-type Answer = { question: string; answer: string | string[] }
+export type Answer = { question: string; answer: string | string[] }
 export type Reply = { answers?: Answer[]; note?: string; text?: string }
 
 const filled = (text: unknown) => typeof text === 'string' && !!text.trim()
 
-function validAnswers(value: unknown): value is Answer[] {
+export function validAnswers(value: unknown): value is Answer[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -23,7 +23,7 @@ function validAnswers(value: unknown): value is Answer[] {
   )
 }
 
-function checkAnswers(answers: { question: string }[], questions: readonly Question[]) {
+export function checkAnswers(answers: { question: string }[], questions: readonly Question[]) {
   if (
     new Set(answers.map((a) => a.question)).size !== answers.length ||
     answers.some((a) => !questions.some((q) => q.text === a.question))

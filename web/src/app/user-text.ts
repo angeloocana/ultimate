@@ -1,8 +1,9 @@
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
-import { messageTextBlocks } from '../../../lib/entries.shared.ts'
 
 export function textOf(content: string | readonly (TextContent | ImageContent)[]) {
-  return messageTextBlocks(content).join('\n')
+  return typeof content === 'string'
+    ? content
+    : content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
 }
 
 export function skillInput(text: string) {

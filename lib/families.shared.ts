@@ -1,7 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import { isObject } from './object.shared.ts'
 
-type ModelRef = { provider: string; modelId: string }
+export type ModelRef = { provider: string; modelId: string }
 
 export type FamilySpec = { model?: string; thinking?: ModelThinkingLevel; color?: string }
 
@@ -25,7 +24,7 @@ export const FAMILY_COLORS = {
   indigo: '#818cf8',
   slate: '#94a3b8',
 } as const
-type FamilyColor = keyof typeof FAMILY_COLORS
+export type FamilyColor = keyof typeof FAMILY_COLORS
 
 export const BUILTIN_FAMILIES: Record<string, FamilySpec & { color: FamilyColor }> = {
   default: { color: 'sky' },
@@ -33,7 +32,6 @@ export const BUILTIN_FAMILIES: Record<string, FamilySpec & { color: FamilyColor 
   fast: { model: 'openai-codex/gpt-6.1-sol', color: 'amber' },
   tiny: { model: 'openai-codex/gpt-6-luna', thinking: 'low', color: 'emerald' },
   design: { model: 'claude-code/claude-opus-5-5', color: 'pink' },
-  chat: { model: 'claude-code/claude-opus-5-5', thinking: 'low', color: 'rose' },
 }
 
 export const FEATURES = {
@@ -56,6 +54,8 @@ export const RECOMMENDED_THINKING: ModelThinkingLevel = 'high'
 export const agentUser = (name: string) => `agent/${name}`
 
 const levels = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
 export const isFamilyName = (name: string) => /^[a-z][a-z0-9-]{0,23}$/.test(name)
 const isRef = (value: string) => /^[^/\s]+\/\S+$/.test(value)
 

@@ -1,12 +1,9 @@
-import { lstat, readFile, unlink } from 'node:fs/promises'
+import { lstat, readFile, writeFile, unlink, rename } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { identify } from './process-group.ts'
-import { isPositiveSafeInteger } from './ids.shared.ts'
 import { pace } from './timers.shared.ts'
 import { ignoring, isMissing, isNoProcess, sqliteCode } from './errors.shared.ts'
-import { writeTextAtomically } from './json-file.ts'
 export function alive(pid: number) {
-  if (!isPositiveSafeInteger(pid) || pid > 0x7fff_ffff) return false
   try {
     process.kill(pid, 0)
     return true
@@ -62,7 +59,7 @@ export async function readOwner(
 ): Promise<{ pid: number; port?: number; project?: string; coreStart?: string } | undefined> {
   try {
     const owner = JSON.parse(await readFile(path, 'utf8'))
-    if (!isPositiveSafeInteger(owner.pid)) throw new Error('Invalid pid')
+    if (!Number.isSafeInteger(owner.pid) || owner.pid < 1) throw new Error('Invalid pid')
     return owner
   } catch (error) {
     if (isMissing(error)) return undefined
@@ -77,8 +74,17 @@ export async function acquireLock(
   const deadline = Date.now() + waitMs
   const database = new DatabaseSync(path + '.db')
   database.exec('PRAGMA busy_timeout = 0')
-  const update = (next: typeof value) =>
-    writeTextAtomically(path, JSON.stringify(next), { followSymlinks: false })
+  async function update(next: typeof value) {
+    const temporary = `${path}.${value.pid}`
+    try {
+      await writeFile(temporary, JSON.stringify(next))
+      await rename(temporary, path)
+    } finally {
+      await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    }
+  }
   try {
     for (;;) {
       try {

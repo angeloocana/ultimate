@@ -15,8 +15,6 @@ import {
   useExtensionUiState,
   usePageVisible,
 } from '@/sdk/solid'
-import { parseJson } from '../../lib/object.shared.ts'
-import { readStored, writeStored } from '../../lib/storage.web.ts'
 import { Committed } from '../coding-tools/refs.ts'
 import { OverviewDoc } from '../conversations/refs.ts'
 import type { OverviewRow } from '../conversations/types.ts'
@@ -45,11 +43,9 @@ async function claimPlayableCues(cues: readonly Cue[]) {
   const tabCannotPlayWithoutGesture = !navigator.userActivation.hasBeenActive
   if (tabCannotPlayWithoutGesture) return []
   return navigator.locks.request(eventClaimKey, () => {
-    const stored = parseJson(readStored('localStorage', eventClaimKey) ?? '[]')
-    const played = Array.isArray(stored) ? stored.filter((key) => typeof key === 'string') : []
+    const played: string[] = JSON.parse(localStorage.getItem(eventClaimKey) ?? '[]')
     const fresh = cues.filter((cue) => !played.includes(cue.key))
-    writeStored(
-      'localStorage',
+    localStorage.setItem(
       eventClaimKey,
       JSON.stringify([...played, ...fresh.map((cue) => cue.key)].slice(-100)),
     )
@@ -71,7 +67,10 @@ async function sayLine(line: Line, voice: ServerVoice | undefined) {
 
 function resumeSwitchedNarrator() {
   const readAloudOn = useEnabled('read-aloud')
-  const narrate = speaker((line) => sayLine(line, readAloudOn() ? speech.serverVoice() : undefined))
+  const narrate = speaker(
+    (line) => sayLine(line, readAloudOn() ? speech.serverVoice() : undefined),
+    sessionStorage,
+  )
   narrate.resume(Boolean(switched))
   return narrate.add
 }

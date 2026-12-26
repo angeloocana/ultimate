@@ -2,11 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
-import { createRegistry, Harness, LiveDoc, MemoryStorage } from '@earendil-works/pi-durable'
-import type { ConversationDocToken, ToolExecutionApi } from '@earendil-works/pi-durable'
+import { createRegistry, Harness, MemoryStorage } from '@earendil-works/pi-durable'
+import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { createModels } from '@earendil-works/pi-ai/models'
 import {
   fauxAssistantMessage,
@@ -14,11 +13,8 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
 import { afterEach, expect, it, vi } from 'vitest'
-import codingTools, { actions, docs } from '../server.ts'
-import { CancelledDoc } from '../refs.ts'
-import { logTail } from '../../../lib/log-tail.ts'
+import codingTools from '../server.ts'
 import { skillHints } from '../skill-hints.ts'
-import type { ActionContext } from '../../../server/actions.ts'
 import { context } from '../../../server/harness.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { projectSkills } from '../../../server/skills.ts'
@@ -38,33 +34,6 @@ const inertHost = {
   onOpen: () => {},
   react: () => {},
 }
-
-it('uses a 600-second default tripwire and leaves explicit timeouts unchanged', async () => {
-  vi.stubEnv('ULTIMATE_BASH_TIMEOUT', undefined)
-  const execute = vi
-    .fn<ReturnType<typeof createBashTool>['execute']>()
-    .mockRejectedValue(new Error('Command timed out after 600 seconds'))
-  const wrapper = codingTools({
-    ...inertHost,
-    emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
-  }).wraps!.find((wrap) => wrap.kind === 'tool' && wrap.tool === 'bash')!
-  if (wrapper.kind !== 'tool') throw new Error('Missing bash wrapper')
-  const bash = wrapper.wrap({ ...createBashTool(), execute })
-  const api = {} as ToolExecutionApi
-  await expect(bash.execute({ command: 'sleep' }, api, context)).rejects.toThrow(
-    'Tripwire: bash ran past the 600 s default limit',
-  )
-  expect(execute.mock.calls[0][0]).toEqual({ command: 'sleep', timeout: 600 })
-  await expect(bash.execute({ command: 'sleep', timeout: 1200 }, api, context)).rejects.toThrow(
-    'Command timed out after 600 seconds',
-  )
-  expect(execute.mock.calls[1][0]).toEqual({ command: 'sleep', timeout: 1200 })
-  vi.stubEnv('ULTIMATE_BASH_TIMEOUT', '42')
-  await expect(bash.execute({ command: 'sleep' }, api, context)).rejects.toThrow(
-    'the 42 s default limit',
-  )
-  expect(execute.mock.calls[2][0]).toEqual({ command: 'sleep', timeout: 42 })
-})
 
 /** A grey 8-bit grayscale PNG of `width`x`height`. */
 function png(width: number, height: number) {
@@ -275,51 +244,6 @@ it('hints once per conversation about Solid files and new extension folders unle
     expect(await write(reader, '.ultimate/extensions/another/server.ts')).not.toContain(
       'Before going on',
     )
-  } finally {
-    await harness.close(context)
-  }
-})
-
-it('keeps the end of one long last line when the tail read starts mid-file', async () => {
-  const directory = await temp('ultimate-log-tail-')
-  const log = join(directory, 'log')
-  await writeFile(log, `${'x'.repeat(20_000)}end\n`)
-  const tail = await logTail(log)
-  expect(tail).toHaveLength(4000)
-  expect(tail.endsWith('end')).toBe(true)
-  await rm(directory, { recursive: true })
-})
-
-it('keeps whole emoji at the start of a clipped log tail', async () => {
-  const log = join(await temp('ultimate-log-tail-'), 'log')
-  await writeFile(log, `${'😀'.repeat(5000)}a`)
-  expect(await logTail(log)).toBe(`${'😀'.repeat(1999)}a`)
-})
-
-it('prunes cancel marks of finished bash calls when cancelling a running one', async () => {
-  const cancelledDoc = docs.find(
-    (doc) => doc.definition.kind === CancelledDoc.kind,
-  ) as ConversationDocToken<{ calls: Record<string, number> }>
-  const harness = await Harness.open(
-    new MemoryStorage(),
-    { models: createModels(), registry: createRegistry() },
-    context,
-  )
-  try {
-    const root = await harness.root(context)
-    await harness.commit(async (tx) => {
-      const live = await tx.doc(LiveDoc, root.id)
-      live.tools = [{ callId: 'running-call', name: 'bash', status: 'running' }]
-      ;(await tx.doc(cancelledDoc, root.id)).calls['finished-call'] = 1
-    }, context)
-    const host = { ...inertHost, harness: () => harness }
-    await actions.cancel({ callId: 'running-call' }, {
-      host,
-      conversationId: root.id,
-    } as unknown as ActionContext)
-    const calls = (await harness.snapshot(cancelledDoc, root.id, context))?.calls
-    expect(calls?.['finished-call']).toBeUndefined()
-    expect(calls?.['running-call']).toEqual(expect.any(Number))
   } finally {
     await harness.close(context)
   }

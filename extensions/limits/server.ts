@@ -8,7 +8,6 @@ import {
 } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
-import { isObject, parseJson } from '../../lib/object.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { LimitsApi } from './api.ts'
 import { claudeReading, codexReading } from './readings.ts'
@@ -28,21 +27,19 @@ export const docs = [State]
 
 export const CODEX = 'openai-codex'
 const CLAUDE = 'claude-code'
-export const CODEX_EVERY = 10 * 60_000
+const CODEX_EVERY = 10 * 60_000
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 
 type Host = Pick<ExtensionHost, 'harness' | 'implement' | 'modelRuntime' | 'onOpen'>
 
-export const codexDue = (state: LimitsState | undefined, now: number) =>
+const codexDue = (state: LimitsState | undefined, now: number) =>
   (state?.codexAskedAt ?? 0) + CODEX_EVERY <= now
 
 const accountOf = (token: string) => {
-  const claims = parseJson(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
-  if (!isObject(claims)) return undefined
-  const auth = claims['https://api.openai.com/auth']
-  return isObject(auth) && typeof auth.chatgpt_account_id === 'string'
-    ? auth.chatgpt_account_id
-    : undefined
+  const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
+    'https://api.openai.com/auth'?: { chatgpt_account_id?: string }
+  }
+  return claims['https://api.openai.com/auth']?.chatgpt_account_id
 }
 
 export async function fetchCodex(
@@ -97,14 +94,9 @@ const claudePlanLabel = (host: Host) => {
 
 export default function limits(host: Host) {
   host.implement(LimitsApi, {
-    async reading(provider, tx) {
-      const state = tx
-        ? await tx.doc(State, ROOT_CONVERSATION_ID)
-        : await host.harness().snapshot(State, ROOT_CONVERSATION_ID, context)
+    async reading(provider) {
+      const state = await host.harness().snapshot(State, ROOT_CONVERSATION_ID, context)
       return state && Object.hasOwn(state.readings, provider) ? state.readings[provider] : undefined
-    },
-    fromResponse(message, now) {
-      return message.provider === CLAUDE ? claudeReading(message, now) : undefined
     },
   })
   const commit = <T>(work: (doc: LimitsState) => T) =>

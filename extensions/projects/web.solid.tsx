@@ -1,10 +1,6 @@
-import { defineWebExtension, provide } from '@/sdk/solid'
-import { ProjectSwitch } from '../sidebar/ui.solid.tsx'
-import { OpeningBar } from './list.solid.tsx'
-import { PhoneSwitch } from './phone.solid.tsx'
-import { Rail } from './rail.solid.tsx'
-
+import { defineWebExtension } from '@/sdk/solid'
 import { PhoneButton, Picker, pickerDialog } from './picker.solid.tsx'
+import { OpeningBar, Rail } from './rail.solid.tsx'
 
 export default defineWebExtension({
   slots: {
@@ -12,7 +8,6 @@ export default defineWebExtension({
     overlay: [OpeningBar, Picker],
     'titlebar.right': [{ component: PhoneButton, phone: true }],
   },
-  provides: [provide(ProjectSwitch, PhoneSwitch)],
   commands: [
     {
       id: 'projects.go',

@@ -1,6 +1,7 @@
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import { readUserSettingsWithNotice } from '../../lib/settings.ts'
+import type { JsonObject } from '@earendil-works/pi-durable'
+import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { previewModel } from '../../lib/agents.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { parseSummaryModel } from './summary-model-ref.shared.ts'
@@ -23,15 +24,10 @@ export type SummaryModelHost = Pick<ExtensionHost, 'userHome' | 'projectSettings
   projectRoot?: string
 }
 
-const reportedSettings = new Map<string, string>()
-
 export async function summaryModelSetting(
-  host: Pick<
-    SummaryModelHost,
-    'userHome' | 'projectSettings' | 'settings' | 'projectRoot' | 'notice'
-  >,
+  host: Pick<SummaryModelHost, 'userHome' | 'projectSettings' | 'settings' | 'projectRoot'>,
 ) {
-  const user = await readUserSettingsWithNotice(host, reportedSettings)
+  const user: JsonObject = await readSettings(userSettingsPath(host.userHome))
   const project = await host.projectSettings()
   for (const [source, settings] of [
     ['project', project],
@@ -60,7 +56,7 @@ export async function summaryModelSetting(
   }
 }
 
-const FALLBACK_SUMMARY_MODELS = [
+export const FALLBACK_SUMMARY_MODELS = [
   'openai-codex/gpt-6-luna',
   'anthropic/claude-haiku-5-5',
   'openrouter/anthropic/claude-haiku-5.5',

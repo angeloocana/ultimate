@@ -1,6 +1,6 @@
 import type { RunningProject } from './refs.ts'
 
-type Page = { hostname: string; protocol: string }
+export type Page = { hostname: string; protocol: string }
 
 export const onLoopback = ({ hostname }: Page) =>
   /^(127\.0\.0\.1|localhost|\[::1\])$|\.localhost$/.test(hostname)
@@ -17,13 +17,6 @@ export function target(project: RunningProject, page: Page) {
   return project.tailnetPort
     ? `${page.protocol}//${page.hostname}:${project.tailnetPort}/`
     : undefined
-}
-
-export function destination(project: RunningProject, page: Page) {
-  if (project.current) return { reason: 'this tab' } as const
-  const href = target(project, page)
-  if (project.offline) return { href, reason: 'offline' } as const
-  return href ? ({ href } as const) : ({ reason: 'not on the tailnet' } as const)
 }
 
 export const shownPort = (project: RunningProject, page: Page) =>

@@ -35,8 +35,8 @@ export function slotsOf(tools: LiveState['tools']): Map<string, ToolSlot> {
   return new Map((tools ?? []).map((slot) => [slot.callId, slot]))
 }
 
-// Pi upstream: @earendil-works/pi-durable@1.9.0 src/harness/tool.ts — internal trailing <harness> text block duplicates diagnostics and is stripped for display. Drop when Pi exports a diagnostic-free tool-result content accessor.
-function resultText(result: ToolResult): string {
+// Pi upstream: @earendil-works/pi-durable@1.10.0 src/harness/tool.ts — internal trailing <harness> text block duplicates diagnostics and is stripped for display. Drop when Pi exports a diagnostic-free tool-result content accessor.
+export function resultText(result: ToolResult): string {
   const texts = result.message.content.flatMap((block) =>
     block.type === 'text' ? [block.text] : [],
   )

@@ -3,30 +3,42 @@ import type { JSX } from '@solidjs/web'
 import { For, Show, createMemo } from 'solid-js'
 import { Tool, ToolContent, ToolHeader, ToolSection } from '@/components/ai/tool.solid.tsx'
 import { useToolDuration, type ToolCallView } from '@/sdk/solid'
-import { trimmedString } from '../../lib/object.shared.ts'
 import { ProposedGoal } from './propose.solid.tsx'
 
-const prose = 'font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-foreground/90'
+const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+const prose = 'font-sans text-[0.8125rem] leading-relaxed whitespace-pre-wrap text-foreground/90'
 
 function headline(args: ToolCallView['args']): [string, string?] {
   const n = typeof args.n === 'number' ? args.n : ''
   const count = Array.isArray(args.criteria) ? args.criteria.length : 0
-  switch (trimmedString(args.action)) {
+  switch (words(args.action)) {
+    case 'start':
+      return ['Started a goal', words(args.text)]
+    case 'show':
+      return ['Read the goal']
+    case 'task':
+      return [
+        typeof args.n === 'number' ? `Task ${args.n}` : 'Added a task',
+        [
+          words(args.title),
+          words(args.status),
+          typeof args.child === 'number' ? `#${args.child}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ]
     case 'criteria':
       return ['Set criteria', count ? `${count} to meet` : undefined]
     case 'decide':
-      return [
-        'Decided',
-        [trimmedString(args.question), trimmedString(args.picked)].filter(Boolean).join(' → '),
-      ]
+      return ['Decided', [words(args.question), words(args.picked)].filter(Boolean).join(' → ')]
     case 'met':
       return [`Criterion ${n} met`]
     case 'failed':
       return [`Criterion ${n} not met yet`]
     case 'finish':
-      return ['Goal finished', trimmedString(args.outcome)]
+      return ['Goal finished', words(args.outcome)]
     case 'pause':
-      return ['Waiting on you', trimmedString(args.reason)]
+      return ['Waiting on you', words(args.reason)]
     case 'resume':
       return ['Back on the goal']
     default:
@@ -55,10 +67,11 @@ function GoalTool(props: { call: ToolCallView }) {
   const args = () => props.call.args
   const title = createMemo(() => headline(args()))
   const criteria = createMemo(() =>
-    Array.isArray(args().criteria) ? (args().criteria as unknown[]).map(trimmedString) : [],
+    Array.isArray(args().criteria) ? (args().criteria as unknown[]).map(words) : [],
   )
-  const reason = () => trimmedString(args().reason)
-  const summary = () => trimmedString(args().summary)
+  const reason = () => words(args().reason)
+  const verdict = () => words(args().verdict) || words(args().description)
+  const summary = () => words(args().summary)
   const paused = () => args().action === 'pause'
   return (
     <Tool>
@@ -85,6 +98,11 @@ function GoalTool(props: { call: ToolCallView }) {
                 {(item) => <li>{item()}</li>}
               </For>
             </ol>
+          </ToolSection>
+        </Show>
+        <Show when={verdict()}>
+          <ToolSection label={words(args().verdict) ? 'Verdict' : 'Task'}>
+            <p class={prose}>{verdict()}</p>
           </ToolSection>
         </Show>
         <Show when={reason() && !paused()}>

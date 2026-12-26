@@ -2,38 +2,34 @@ import type {
   ConversationId,
   JsonObject,
   ConversationDocToken,
+  TaskRuntime,
   Tx,
 } from '@earendil-works/pi-durable'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { copyJson } from '@earendil-works/chord/json'
 import type { Context } from '@earendil-works/chord/context'
 import { withAbortSignal } from '@earendil-works/chord/context'
 import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
-import { git, slowGitTimeoutMs } from '../../lib/git.ts'
-import { errorMessage, overshadowed, retriedLater } from '../../lib/errors.shared.ts'
+import { contains, git, slowGitTimeoutMs } from '../../lib/git.ts'
+import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
-import { formatDuration, sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
+import { installOwed, installOwedPackages } from '../../lib/packages.ts'
+import { formatAgo, formatDuration, sliceWhole, sliceWholeEnd } from '../../lib/format.shared.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { landingWeight } from '../../lib/token-weight.ts'
 import { formatStaleRef, projectFiles, staleRefs, touchedBy } from '../../lib/stale-refs.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
+import { CheckCache, CheckRan, SubmissionFailed, SubmissionLanded } from './api.ts'
+import type { CachedCheckPass } from './api.ts'
 import { setup } from './setup.ts'
-import { addCheckout, treePath } from './tree.ts'
-import type {
-  CheckOutcome,
-  Landed,
-  LanderEntry,
-  LanderOutcome,
-  QueueEntry,
-  WorkspaceIndex,
-} from './types.ts'
+import { addCheckout, listWorktrees, treePath } from './tree.ts'
+import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } from './types.ts'
 import { LanderLog } from './entries.shared.ts'
 import { restartBadge, restartLine } from './restart.shared.ts'
 import { LanderReportEntry } from './refs.ts'
@@ -58,9 +54,7 @@ export async function landerCheckout(
 ) {
   const path = await landerPath(home, source, settings)
   return serializeSourceWrites(source, async () => {
-    const registered = (await git(source, 'worktree', 'list', '--porcelain'))
-      .split('\n\n')
-      .some((entry) => entry.split('\n').includes(`worktree ${path}`))
+    const registered = (await listWorktrees(source)).some((tree) => tree.path === path)
     if (!registered) {
       await rm(path, { recursive: true, force: true })
       await git(source, 'worktree', 'prune')
@@ -112,7 +106,6 @@ const starterLine = (
     ...(outcome.pushed ? [`pushed`] : []),
     ...(outcome.reason ? [outcome.reason] : []),
     ...(outcome.needsRestart ? [restartBadge(outcome)] : []),
-    ...(outcome.flaky?.length ? [`flaky: ${outcome.flaky.join(', ')}`] : []),
     ...(outcome.refs?.length ? [`${outcome.refs.length} stale references`] : []),
   ]
     .join(' · ')
@@ -122,14 +115,14 @@ type Host = Pick<
   ExtensionHost,
   | 'home'
   | 'ultimateRoot'
+  | 'projectRoot'
   | 'harness'
   | 'projectSettings'
-  | 'projectSetup'
   | 'doc'
   | 'metadata'
   | 'notice'
   | 'emit'
-  | 'extensions'
+  | 'want'
 >
 type Seconds = number
 type Check = { command: string; timeout?: Seconds }
@@ -139,18 +132,16 @@ type Settings = {
   push?: string
 }
 const maxTargetMoveAttempts = 3
-const setupUndecided =
-  "this project's .ultimate/ setup is undecided, so its lander.push setting is not read."
 type CheckLimits = { stall: Seconds; total: Seconds }
 const defaultCheckLimitsSeconds: CheckLimits = { stall: 2 * 60, total: 10 * 60 }
 export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
   check.timeout === undefined
     ? limits
     : { stall: Math.min(limits.stall, check.timeout), total: check.timeout }
-const partialLineLimit = 1000
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
+const queuedLine = 'Waiting for the whole test run'
 
-const checkPids = (home: string) => join(home, 'lander-checks')
+export const checkPids = (home: string) => join(home, 'lander-checks')
 export const sweepChecks = async (home: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
@@ -162,7 +153,7 @@ export const sweepChecks = async (home: string) => {
     if (!name.startsWith(`${process.pid}-`))
       await rm(join(checkTemp(home), name), { recursive: true, force: true })
 }
-const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
+export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
 
 export async function runLanderCheck(
   path: string,
@@ -176,63 +167,55 @@ export async function runLanderCheck(
   const tmp = createTempBeforeWatchdog(temp)
   let output = ''
   let partial = ''
-  let partialFull = false
   const failed = new Set<string>()
-  const firstFailedFiles = new Set<string>()
-  let stoppedBy: WatchdogStop | undefined
+  let stopped: string | undefined
   const watchdog = new AbortController()
   const signal = AbortSignal.any([
     watchdog.signal,
     ...(context.abortSignal ? [context.abortSignal] : []),
   ])
-  const stop = (reason: WatchdogStop) => {
+  const stop = (reason: string) => {
     if (signal.aborted) return
-    stoppedBy = reason
+    stopped = reason
     watchdog.abort()
   }
-  const stallDeadline = debounce(limits.stall * 1000, () => stop('stall'))
+  const stalled = () =>
+    stop(`Stalled: no output for ${formatDuration(limits.stall * 1000)}, stopped`)
+  const stallDeadline = debounce(limits.stall * 1000, stalled)
   stallDeadline()
-  const cancelTotal = deadline(limits.total * 1000, () => stop('total'))
+  const timedOut = () => stop(`Timed out after ${formatDuration(limits.total * 1000)}`)
+  let remainingMs = limits.total * 1000
+  let countingSince: number | undefined = Date.now()
+  let cancelTotal = deadline(remainingMs, timedOut)
+  const countTotal = (waiting: boolean) => {
+    if (waiting && countingSince !== undefined) {
+      remainingMs -= Date.now() - countingSince
+      countingSince = undefined
+      cancelTotal()
+    } else if (!waiting && countingSince === undefined) {
+      countingSince = Date.now()
+      cancelTotal = deadline(remainingMs, timedOut)
+    }
+  }
   const report = (reason: string, heading: string) => {
-    const tests = [...failed]
-    const files = [...firstFailedFiles].map((test) =>
-      test.slice('FAIL'.length).replace(/\s+/g, ' ').trim(),
-    )
+    const tests = [...failed].slice(-20)
+    const failedFiles = [...failed]
+      .filter((test) => test.startsWith('FAIL'))
+      .map((test) => test.slice('FAIL'.length).replace(/\s+/g, ' ').trim())
     return {
       failure: [reason, ...(tests.length ? [heading, ...tests] : []), output].join('\n').trim(),
-      cause: [reason, ...files].join(': '),
+      cause: [reason, ...failedFiles.slice(0, 5)].join(': '),
     }
-  }
-  const reportStoppedCheck = (reason: WatchdogStop, cleanupFailure?: string) => {
-    const duration = formatDuration(limits[reason] * 1000)
-    const headline =
-      reason === 'stall'
-        ? `Stalled: no output for ${duration}, stopped`
-        : `Timed out after ${duration}`
-    return {
-      ...report(
-        cleanupFailure ? `${headline}; ${cleanupFailure}` : headline,
-        'Failed tests so far:',
-      ),
-      stoppedBy: reason,
-    }
-  }
-  const recordFailure = (line: string) => {
-    const plain = stripVTControlCharacters(line).trim()
-    if (!vitestFailureLine.test(plain)) return
-    const name = sliceWhole(plain, 300)
-    failed.add(name)
-    if (failed.size > 20) failed.delete(failed.values().next().value!)
-    if (name.startsWith('FAIL') && firstFailedFiles.size < 5) firstFailedFiles.add(name)
   }
   const onOutput = (text: string) => {
     output = sliceWholeEnd(output + text, 3000)
-    const split = text.split('\n')
-    split[0] = partialFull ? partial : partial + split[0]
-    const last = split.pop()!
-    partialFull = (partialFull && !split.length) || last.length >= partialLineLimit
-    partial = sliceWhole(last, partialLineLimit)
-    for (const line of split) recordFailure(line)
+    const split = (partial + text).split('\n')
+    partial = sliceWholeEnd(split.pop()!, 1000)
+    for (const line of split) {
+      const plain = stripVTControlCharacters(line).trim()
+      if (vitestFailureLine.test(plain)) failed.add(sliceWhole(plain, 300))
+      if (plain) countTotal(plain.startsWith(queuedLine))
+    }
     stallDeadline()
   }
   try {
@@ -247,18 +230,16 @@ export async function runLanderCheck(
         onOutput,
       })
     } catch (error) {
-      recordFailure(partial)
       context.abortSignal?.throwIfAborted()
-      if (stoppedBy) return reportStoppedCheck(stoppedBy, String(error))
       return { failure: `${output}\n${String(error)}`.trim(), cause: String(error) }
     }
-    recordFailure(partial)
     context.abortSignal?.throwIfAborted()
-    if (stoppedBy) return reportStoppedCheck(stoppedBy)
+    if (stopped) return { ...report(stopped, 'Failed tests so far:'), timedOut: true }
     if (exit.outOfMemory) return report(`Out of memory: exit ${exit.code}`, 'Failed tests so far:')
     if (exit.code !== 0) return report(`exit ${exit.code}`, 'Failed tests:')
+    const tail = output.trimEnd().split('\n').slice(-20).join('\n')
     const last = lines(stripVTControlCharacters(output)).findLast((line) => line.trim())
-    return { summary: last === undefined ? undefined : sliceWhole(last.trim(), 200) }
+    return { summary: last === undefined ? undefined : sliceWhole(last.trim(), 200), tail }
   } finally {
     stallDeadline.cancel()
     cancelTotal()
@@ -268,28 +249,21 @@ export async function runLanderCheck(
   }
 }
 
-type WatchdogStop = keyof CheckLimits
-
 type CheckRun =
-  | { failure?: undefined; summary?: string; stoppedBy?: undefined }
-  | { failure: string; cause: string; summary?: undefined; stoppedBy?: WatchdogStop }
+  | { failure?: undefined; summary?: string; tail?: string; timedOut?: undefined }
+  | { failure: string; cause: string; summary?: undefined; tail?: undefined; timedOut?: boolean }
 
 function createTempBeforeWatchdog(temp: string) {
   mkdirSync(temp, { recursive: true })
   return mkdtempSync(join(temp, `${process.pid}-`))
 }
 
-const maxTimerSeconds = Math.floor((2 ** 31 - 1) / 1000)
 const parseCheck = (value: unknown): Check | undefined => {
   if (typeof value === 'string') return { command: value }
   if (!value || typeof value !== 'object') return undefined
   const { command, timeout } = value as { command?: unknown; timeout?: unknown }
   if (typeof command !== 'string') return undefined
   if (timeout === undefined) return { command }
-  if (typeof timeout === 'number' && timeout > maxTimerSeconds)
-    throw new Error(
-      `lander.checks: timeout ${timeout} for "${command}" is over ${maxTimerSeconds}; timeout is in seconds, e.g. 3600 for an hour`,
-    )
   return typeof timeout === 'number' && timeout > 0 ? { command, timeout } : undefined
 }
 export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promise<Settings> => {
@@ -319,13 +293,7 @@ export const landerSettings = async (host: Pick<Host, 'projectSettings'>): Promi
     ...(pushOutsidePreview ? { push: pushOutsidePreview } : {}),
   }
 }
-export const contains = (cwd: string, ancestor: string, descendant: string) =>
-  git(cwd, 'merge-base', '--is-ancestor', ancestor, descendant).then(
-    () => true,
-    () => false,
-  )
 const lines = (text: string) => text.split('\n').filter(Boolean)
-const nulRecords = (text: string) => text.split('\0').filter(Boolean)
 const failure = (error: unknown) => {
   const output = error as Error & { stdout?: string; stderr?: string }
   return sliceWholeEnd(
@@ -333,6 +301,8 @@ const failure = (error: unknown) => {
     3000,
   )
 }
+const installHint =
+  'pnpm install failed in the host clone: run `pnpm install --frozen-lockfile` there before restarting.'
 const remote = (cwd: string, signal: AbortSignal, ...args: string[]) =>
   git({ cwd, signal, timeout: slowGitTimeoutMs }, ...args)
 const rewriteTree = (cwd: string, ...args: string[]) =>
@@ -341,7 +311,6 @@ const rewriteTree = (cwd: string, ...args: string[]) =>
 type CheckedIntegration = {
   base: string
   integrated: string
-  flaky: string[]
   refs?: string[]
 }
 const landedOutcome = (landed: Landed): LanderOutcome => ({
@@ -350,10 +319,17 @@ const landedOutcome = (landed: Landed): LanderOutcome => ({
   base: landed.base,
   commits: landed.commits,
   paths: landed.paths,
-  flaky: landed.flaky,
   ...(landed.refs?.length ? { refs: landed.refs } : {}),
   ...(landed.weight ? { weight: landed.weight } : {}),
 })
+const summary = (target: string, landed: Landed, sha: string, how = '') =>
+  [
+    landed.commits.length
+      ? `landed${how} as ${sha.slice(0, 7)} on ${target}.`
+      : `had nothing new to land on ${target}.`,
+    ...(landed.commits.length ? [`Commits:\n${landed.commits.join('\n')}`] : []),
+    ...(landed.refs ?? []).map((ref) => `Stale reference: ${ref}`),
+  ].join('\n')
 type CommittedDeliveryDecision = {
   phase: 'deliver'
   id: string
@@ -380,8 +356,16 @@ type State =
   | { phase: 'land'; id: string; attempt: number; pushRetried?: boolean }
   | UnderwayReportPhase
   | CommittedDeliveryDecision
-  | { phase: 'card-failed'; error: string }
   | ConcludedBranchRelease
+
+type LandRun = {
+  id: string
+  attempt: number
+  pushRetried?: boolean
+  entry: QueueEntry
+  runtime: TaskRuntime<{ source: string }, State, null, object>
+  context: Context
+}
 
 export async function hasPendingLanderReport(tx: Tx, index: WorkspaceIndex, id: ConversationId) {
   for (const taskId of Object.values(index.landers)) {
@@ -401,6 +385,7 @@ export function createLander(
     starter: (id: ConversationId, context: Context) => Promise<ConversationId | undefined>
     working: (tx: Tx, id: ConversationId) => Promise<boolean>
     conclude: (tx: Tx, id: ConversationId) => Promise<void>
+    ownerIn: (tx: Tx, id: ConversationId) => Promise<ConversationId>
     release: (id: ConversationId, context: Context) => Promise<unknown>
   },
   limits: CheckLimits = defaultCheckLimitsSeconds,
@@ -419,6 +404,295 @@ export function createLander(
     return path
   }
 
+  const step = (
+    run: LandRun,
+    text: string,
+    {
+      runs,
+      result,
+      output,
+      ran,
+    }: {
+      runs?: string
+      result?: LanderEntry['check']
+      output?: string
+      ran?: { ms: number; timedOut?: boolean }
+    } = {},
+  ) =>
+    run.runtime.commit(async (tx) => {
+      const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).queue.find(
+        (item) => item.id === run.id,
+      )!
+      saved.step = text
+      await log(tx, run.runtime.conversationId, saved, {
+        step: text,
+        ...(runs ? { runs } : {}),
+        ...(result ? { check: result } : {}),
+        ...(output ? { output } : {}),
+      })
+      if (result && ran)
+        await host.emit(tx, CheckRan, {
+          submission: run.id,
+          command: result.command,
+          result: ran.timedOut ? 'timeout' : result.result,
+          ms: Math.round(ran.ms),
+        })
+    }, run.context)
+  const commitLandingOutcome = (
+    run: LandRun,
+    text: string,
+    outcome: LanderOutcome,
+    sha = outcome.sha,
+  ) =>
+    run.runtime.commit(async (tx) => {
+      const { id, entry, runtime } = run
+      const draft = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
+      const steps = draft.queue.find((item) => item.id === id)!.steps
+      draft.queue = draft.queue.filter((item) => item.id !== id)
+      if (outcome.sha) draft.items[String(entry.conversationId)].landed = outcome.sha
+      draft.results[id] = {
+        ...outcome,
+        at: entry.at,
+        divergence: entry.divergence,
+        target: entry.target,
+        tip: entry.tip,
+        lander: runtime.conversationId,
+        steps,
+        conversationId: entry.conversationId,
+        ...(entry.subject ? { subject: entry.subject } : {}),
+      }
+      for (const old of Object.keys(draft.results).slice(0, -recentSubmitCardOutcomeLimit))
+        delete draft.results[old]
+      await log(tx, runtime.conversationId, entry, outcome)
+      if (outcome.outcome === 'failed')
+        await host.emit(tx, SubmissionFailed, {
+          submission: id,
+          conversationId: entry.conversationId,
+          target: entry.target,
+          reason: outcome.reason ?? '',
+        })
+      if (outcome.outcome === 'landed') {
+        const subject = entry.subject ?? {}
+        const commits = (outcome.commits ?? []).map((commit) => {
+          const space = commit.indexOf(' ')
+          return { sha: commit.slice(0, space), subject: commit.slice(space + 1) }
+        })
+        await host.emit(tx, SubmissionLanded, {
+          submission: id,
+          conversationId: entry.conversationId,
+          at: entry.at,
+          sha: outcome.sha!,
+          base: outcome.base!,
+          target: entry.target,
+          lander: runtime.conversationId,
+          divergence: entry.divergence,
+          title: subject.title ?? (await tx.doc(host.metadata, entry.conversationId)).title ?? '',
+          ...(subject.summary ? { summary: subject.summary } : {}),
+          ...(subject.feature ? { feature: subject.feature } : {}),
+          commits: commits.slice(0, 10),
+          commitCount: commits.length,
+          paths: (outcome.paths ?? []).slice(0, 8),
+          ...(outcome.pushed ? { pushed: outcome.pushed } : {}),
+        })
+      }
+      return {
+        status: 'running',
+        checkpoint: {
+          phase: 'report',
+          id,
+          conversationId: entry.conversationId,
+          outcome: draft.results[id],
+          headline: starterLine(entry.conversationId, sha ?? '', draft.results[id]),
+          text: `[lander] Submission ${id} (#${entry.conversationId}, ${entry.tip.slice(0, 7)}) ${text}\nLog: lander conversation #${runtime.conversationId}.`,
+        },
+      }
+    }, run.context)
+  const fail = async (run: LandRun, reason: string, output?: string, hint?: string) => {
+    const landed = (await run.runtime.snapshot(
+      Workspaces,
+      ROOT_CONVERSATION_ID,
+      run.context,
+    ))!.queue.find((item) => item.id === run.id)?.landed
+    const detail = [output ? `${reason}:\n${output}` : reason, ...(hint ? [hint] : [])].join('\n')
+    const facts = {
+      reason: landed ? `Push failed: ${reason}` : reason,
+      ...(output ? { output } : {}),
+      ...(hint ? { hint } : {}),
+    }
+    return landed
+      ? commitLandingOutcome(
+          run,
+          `${summary(run.entry.target, landed, landed.sha, ' locally')}\nPush failed: ${detail}`,
+          { ...landedOutcome(landed), ...facts },
+        )
+      : commitLandingOutcome(run, `was not landed: ${detail}`, { outcome: 'failed', ...facts })
+  }
+  const retry = (run: LandRun, retried = run.pushRetried) =>
+    run.runtime.commit(
+      () => ({
+        status: 'running',
+        checkpoint: {
+          phase: 'land',
+          id: run.id,
+          attempt: run.attempt + 1,
+          ...(retried ? { pushRetried: retried } : {}),
+        },
+      }),
+      run.context,
+    )
+  const push = async (run: LandRun, settings: Settings, checkedCommit: string) => {
+    if (!settings.push) return { text: 'Not pushed.' }
+    const { source, target } = run.entry
+    await step(run, `pushing to ${settings.push}`)
+    try {
+      await remote(
+        source,
+        run.runtime.signal,
+        'push',
+        '-q',
+        settings.push,
+        `${checkedCommit}:refs/heads/${target}`,
+      )
+      return {
+        remote: `${settings.push}/${target}`,
+        text: `Pushed to ${settings.push}/${target}.`,
+      }
+    } catch (error) {
+      if (run.runtime.signal.aborted) throw error
+      if (!run.pushRetried) return { retry: retry(run, true) }
+      return { retry: fail(run, `${settings.push} rejected the push`, failure(error)) }
+    }
+  }
+  const landedReport = async (run: LandRun, settings: Settings, landed: Landed, sha: string) => {
+    const pushed = await push(run, settings, sha)
+    if (pushed.retry) return pushed.retry
+    const intoHostClone = (await realpath(run.entry.source)) === (await realpath(host.ultimateRoot))
+    const needsRestart = intoHostClone && restartNeeded(landed.paths)
+    let installFailed: string | undefined
+    if (intoHostClone && (await installOwed(host.ultimateRoot))) {
+      await step(run, 'installing packages into the host clone')
+      installFailed = await installOwedPackages(host.ultimateRoot).then(() => undefined, failure)
+    }
+    const restartsItself = needsRestart && !installFailed && !process.env.ULTIMATE_INSTANCE_OWNER
+    return commitLandingOutcome(
+      run,
+      [
+        summary(run.entry.target, landed, sha),
+        pushed.text,
+        ...(needsRestart ? [restartLine(restartsItself)] : []),
+        ...(installFailed ? [`${installHint}\n${installFailed}`] : []),
+      ].join('\n'),
+      {
+        ...landedOutcome(landed),
+        ...(pushed.remote ? { pushed: pushed.remote } : {}),
+        ...(installFailed ? { hint: installHint, output: installFailed } : {}),
+        ...(needsRestart ? { needsRestart } : {}),
+        ...(restartsItself ? { restartsItself } : {}),
+      },
+      sha,
+    )
+  }
+  const mergeIntoIntegration = async (
+    run: LandRun,
+    path: string,
+    commit: string,
+    message: string,
+    reason: string,
+    hint: string,
+  ) => {
+    try {
+      await rewriteTree(path, 'merge', '--no-edit', '-m', message, commit)
+      return false
+    } catch (error) {
+      const conflicts = await git(path, 'diff', '--name-only', '--diff-filter=U')
+      await rewriteTree(path, 'merge', '--abort').catch(overshadowed)
+      if (conflicts) await fail(run, reason, conflicts, hint)
+      else await fail(run, `merging ${commit.slice(0, 7)} failed`, failure(error))
+      return true
+    }
+  }
+  const runCheck = async (
+    run: LandRun,
+    path: string,
+    base: string,
+    expectedHead: string,
+    check: Check,
+    key: string,
+  ) => {
+    const memoized = await run.runtime.memo<{ failure?: string }>(key, run.context)
+    if (memoized) return memoized
+    const checkContext = withAbortSignal(run.runtime.signal, run.context)
+    const cleanBefore = host.want(CheckCache)
+      ? (await git({ cwd: path, signal: run.runtime.signal }, 'rev-parse', 'HEAD')) ===
+          expectedHead &&
+        !(await git({ cwd: path, signal: run.runtime.signal }, 'status', '--porcelain'))
+      : false
+    let cached: CachedCheckPass | undefined
+    if (cleanBefore)
+      try {
+        cached = await host.want(CheckCache)?.lookup(path, check.command, base, checkContext)
+      } catch (error) {
+        if (run.runtime.signal.aborted) throw error
+        host.notice(`Check cache lookup failed for ${check.command}: ${String(error)}`)
+      }
+    if (cached) {
+      const age = formatAgo(cached.at, Date.now(), { ago: true })
+      const cachedSummary = cached.summary
+        ? `cached (${age}) · ${cached.summary}`
+        : `cached (${age})`
+      await step(run, `checked: ${check.command}`, {
+        result: { command: check.command, result: 'passed', summary: cachedSummary },
+        ran: { ms: 0 },
+      })
+      return run.runtime.memo<{ failure?: string }>(key, {}, run.context)
+    }
+    await step(run, `checking: ${check.command}`, { runs: check.command })
+    const began = performance.now()
+    const ran = await runLanderCheck(
+      path,
+      check.command,
+      checkContext,
+      checkPids(host.home),
+      checkTemp(host.home),
+      limitsFor(check, limits),
+      base,
+    )
+    const ms = performance.now() - began
+    const passed = ran.failure === undefined
+    if (passed && cleanBefore)
+      try {
+        await host.want(CheckCache)?.record(
+          path,
+          check.command,
+          {
+            ms,
+            tail: ran.tail ?? '',
+            log: `lander conversation #${run.runtime.conversationId}`,
+            run: `lander:${run.id}`,
+            expectedHead,
+          },
+          checkContext,
+        )
+      } catch (error) {
+        if (run.runtime.signal.aborted) throw error
+        host.notice(`Check cache record failed for ${check.command}: ${String(error)}`)
+      }
+    await step(run, `checked: ${check.command}`, {
+      result: {
+        command: check.command,
+        result: passed ? 'passed' : 'failed',
+        ...(ran.summary ? { summary: ran.summary } : {}),
+      },
+      output: ran.failure,
+      ran: { ms, timedOut: ran.timedOut },
+    })
+    return run.runtime.memo<{ failure?: string }>(
+      key,
+      passed ? {} : { failure: ran.failure },
+      run.context,
+    )
+  }
+
   const Lander = defineTask<{ source: string }, State, null>({
     name: 'workspaces.lander',
     version: 1,
@@ -433,7 +707,6 @@ export function createLander(
             return { status: 'terminal', outcome: { status: 'completed', result: null } }
           }
           entry.state = 'landing'
-          delete entry.checks
           await log(tx, runtime.conversationId, entry, { step: 'started' })
           return { status: 'running', checkpoint: { phase: 'land', id: entry.id, attempt: 1 } }
         }, context),
@@ -442,220 +715,8 @@ export function createLander(
         const { signal } = runtime
         const index = (await runtime.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!
         const entry = index.queue.find((item) => item.id === id)!
-        const recordedFirstFastForward = async () =>
-          (await runtime.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!.queue.find(
-            (item) => item.id === id,
-          )?.landed
-        const outcomeMemoizedBeforeUpgrade = async (
-          memo: string,
-        ): Promise<CheckOutcome | undefined> => {
-          const first = await runtime.memo<'passed' | 'failed'>(memo, context)
-          if (first === 'passed') return { first }
-          const cause = await runtime.memo<string>(`${memo}:cause`, context)
-          if (!first && cause === undefined) return undefined
-          const rerun = await runtime.memo<{ failure?: string }>(`${memo}:rerun`, context)
-          return { first: 'failed', ...(cause ? { cause } : {}), ...(rerun ? { rerun } : {}) }
-        }
-        const step = (
-          text: string,
-          {
-            runs,
-            result,
-            output,
-            ran,
-            outcome,
-          }: {
-            runs?: string
-            result?: LanderEntry['check']
-            output?: string
-            ran?: { ms: number; stoppedBy?: WatchdogStop }
-            outcome?: { key: string; value: CheckOutcome }
-          } = {},
-        ) =>
-          runtime.commit(async (tx) => {
-            const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).queue.find(
-              (item) => item.id === id,
-            )!
-            if (outcome) saved.checks = { ...saved.checks, [outcome.key]: outcome.value }
-            saved.step = text
-            await log(tx, runtime.conversationId, saved, {
-              step: text,
-              ...(runs ? { runs } : {}),
-              ...(result ? { check: result } : {}),
-              ...(output ? { output } : {}),
-            })
-            if (result && ran)
-              await host.emit(tx, CheckRan, {
-                submission: id,
-                command: result.command,
-                result: ran.stoppedBy ? 'timeout' : result.result,
-                ms: Math.round(ran.ms),
-              })
-          }, context)
-        const commitLandingOutcome = (text: string, outcome: LanderOutcome, sha = outcome.sha) =>
-          runtime.commit(async (tx) => {
-            const draft = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-            const steps = draft.queue.find((item) => item.id === id)!.steps
-            draft.queue = draft.queue.filter((item) => item.id !== id)
-            if (outcome.sha) draft.items[String(entry.conversationId)].landed = outcome.sha
-            draft.results[id] = {
-              ...outcome,
-              at: entry.at,
-              divergence: entry.divergence,
-              target: entry.target,
-              tip: entry.tip,
-              lander: runtime.conversationId,
-              steps,
-              conversationId: entry.conversationId,
-              ...(entry.subject ? { subject: entry.subject } : {}),
-            }
-            for (const old of Object.keys(draft.results).slice(0, -recentSubmitCardOutcomeLimit))
-              delete draft.results[old]
-            await log(tx, runtime.conversationId, entry, outcome)
-            if (outcome.outcome === 'failed')
-              await host.emit(tx, SubmissionFailed, {
-                submission: id,
-                conversationId: entry.conversationId,
-                target: entry.target,
-                reason: outcome.reason ?? '',
-              })
-            if (outcome.outcome === 'landed') {
-              const subject = entry.subject ?? {}
-              const commits = (outcome.commits ?? []).map((commit) => {
-                const space = commit.indexOf(' ')
-                return { sha: commit.slice(0, space), subject: commit.slice(space + 1) }
-              })
-              await host.emit(tx, SubmissionLanded, {
-                submission: id,
-                conversationId: entry.conversationId,
-                at: entry.at,
-                sha: outcome.sha!,
-                base: outcome.base!,
-                target: entry.target,
-                lander: runtime.conversationId,
-                divergence: entry.divergence,
-                title:
-                  subject.title ?? (await tx.doc(host.metadata, entry.conversationId)).title ?? '',
-                ...(subject.summary ? { summary: subject.summary } : {}),
-                ...(subject.feature ? { feature: subject.feature } : {}),
-                commits: commits.slice(0, 10),
-                commitCount: commits.length,
-                paths: (outcome.paths ?? []).slice(0, 8),
-                ...(outcome.pushed ? { pushed: outcome.pushed } : {}),
-              })
-            }
-            return {
-              status: 'running',
-              checkpoint: {
-                phase: 'report',
-                id,
-                conversationId: entry.conversationId,
-                outcome: draft.results[id],
-                headline: starterLine(entry.conversationId, sha ?? '', draft.results[id]),
-                text: `[lander] Submission ${id} (#${entry.conversationId}, ${entry.tip.slice(0, 7)}) ${text}\nLog: lander conversation #${runtime.conversationId}.`,
-              },
-            }
-          }, context)
-        const summary = (landed: Landed, sha: string, how = '') =>
-          [
-            landed.commits.length
-              ? `landed${how} as ${sha.slice(0, 7)} on ${entry.target}.`
-              : `had nothing new to land on ${entry.target}.`,
-            ...(landed.commits.length ? [`Commits:\n${landed.commits.join('\n')}`] : []),
-            ...landed.flaky.map((command) => `Flaky: ${command}`),
-            ...(landed.refs ?? []).map((ref) => `Stale reference: ${ref}`),
-          ].join('\n')
-        const fail = async (reason: string, output?: string, hint?: string) => {
-          const landed = await recordedFirstFastForward()
-          const detail = [output ? `${reason}:\n${output}` : reason, ...(hint ? [hint] : [])].join(
-            '\n',
-          )
-          const facts = {
-            reason: landed ? `Push failed: ${reason}` : reason,
-            ...(output ? { output } : {}),
-            ...(hint ? { hint } : {}),
-          }
-          return landed
-            ? commitLandingOutcome(
-                `${summary(landed, landed.sha, ' locally')}\nPush failed: ${detail}`,
-                {
-                  ...landedOutcome(landed),
-                  ...facts,
-                },
-              )
-            : commitLandingOutcome(`was not landed: ${detail}`, {
-                outcome: 'failed',
-                ...facts,
-              })
-        }
-        const retry = (retried = pushRetried) =>
-          runtime.commit(
-            () => ({
-              status: 'running',
-              checkpoint: {
-                phase: 'land',
-                id,
-                attempt: attempt + 1,
-                ...(retried ? { pushRetried: retried } : {}),
-              },
-            }),
-            context,
-          )
         const { source, target } = entry
-        const checkContext = withAbortSignal(signal, context)
-        const push = async (settings: Settings, checkedCommit: string) => {
-          if (!settings.push) {
-            const project = await host.projectSetup()
-            return project.config && project.decision === null
-              ? { text: `Not pushed: ${setupUndecided}`, setupUndecided: true as const }
-              : { text: 'Not pushed.' }
-          }
-          await step(`pushing to ${settings.push}`)
-          try {
-            await remote(
-              source,
-              signal,
-              'push',
-              '-q',
-              settings.push,
-              `${checkedCommit}:refs/heads/${target}`,
-            )
-            return {
-              remote: `${settings.push}/${target}`,
-              text: `Pushed to ${settings.push}/${target}.`,
-            }
-          } catch (error) {
-            if (signal.aborted) throw error
-            if (!pushRetried) return { retry: retry(true) }
-            return { retry: fail(`${settings.push} rejected the push`, failure(error)) }
-          }
-        }
-        const landedReport = async (settings: Settings, landed: Landed, sha: string) => {
-          const pushed = await push(settings, sha)
-          if (pushed.retry) return pushed.retry
-          const needsRestart =
-            (await realpath(source)) === (await realpath(host.ultimateRoot)) &&
-            restartNeeded(landed.paths)
-          const restartsItself =
-            needsRestart &&
-            !process.env.ULTIMATE_INSTANCE_OWNER &&
-            host.extensions().some((extension) => extension.name === 'update' && extension.enabled)
-          return commitLandingOutcome(
-            [
-              summary(landed, sha),
-              pushed.text,
-              ...(needsRestart ? [restartLine(restartsItself)] : []),
-            ].join('\n'),
-            {
-              ...landedOutcome(landed),
-              ...(pushed.remote ? { pushed: pushed.remote } : {}),
-              ...(pushed.setupUndecided ? { setupUndecided: true } : {}),
-              ...(needsRestart ? { needsRestart } : {}),
-              ...(restartsItself ? { restartsItself } : {}),
-            },
-            sha,
-          )
-        }
+        const run: LandRun = { id, attempt, pushRetried, entry, runtime, context }
         try {
           const settings = await landerSettings(host)
           const landingFromEarlierTask = entry.landed
@@ -665,7 +726,12 @@ export function createLander(
             !pushRetried &&
             (await contains(source, landingFromEarlierTask.sha, `refs/heads/${target}`))
           )
-            return await landedReport(settings, landingFromEarlierTask, landingFromEarlierTask.sha)
+            return await landedReport(
+              run,
+              settings,
+              landingFromEarlierTask,
+              landingFromEarlierTask.sha,
+            )
           let checkedIntegration = await runtime.memo<CheckedIntegration>(
             `prepared:${id}:${attempt}`,
             context,
@@ -680,48 +746,34 @@ export function createLander(
               mergedBeforeChecks?.sha ?? (await git(source, 'rev-parse', `refs/heads/${target}`)),
             )
             if (!mergedBeforeChecks) {
-              await step('preparing')
+              await step(run, 'preparing')
               const base = await git(path, 'rev-parse', 'HEAD')
-              const mergeOrReportConflict = async (
-                commit: string,
-                message: string,
-                reason: string,
-                hint: string,
-              ) => {
-                try {
-                  await rewriteTree(path, 'merge', '--no-edit', '-m', message, commit)
-                  return false
-                } catch (error) {
-                  const conflicts = await git(path, 'diff', '--name-only', '--diff-filter=U')
-                  await rewriteTree(path, 'merge', '--abort').catch(overshadowed)
-                  if (conflicts) await fail(reason, conflicts, hint)
-                  else await fail(`merging ${commit.slice(0, 7)} failed`, failure(error))
-                  return true
-                }
-              }
-              if (settings.push) {
-                if (
-                  await remote(path, signal, 'ls-remote', settings.push, `refs/heads/${target}`)
-                ) {
-                  await remote(path, signal, 'fetch', '-q', settings.push, target)
-                  const fetched = await git(path, 'rev-parse', 'FETCH_HEAD')
-                  if (!(await contains(path, fetched, 'HEAD'))) {
-                    await step(`merging ${settings.push}/${target}`)
-                    if (
-                      await mergeOrReportConflict(
-                        fetched,
-                        `Merge ${settings.push}/${target}`,
-                        `${settings.push}/${target} conflicts with local ${target}`,
-                        `Reconcile ${settings.push}/${target} with local ${target}, then submit again.`,
-                      )
-                    )
-                      return
-                  }
-                }
-              }
-              await step('merging')
               if (
-                await mergeOrReportConflict(
+                settings.push &&
+                (await remote(path, signal, 'ls-remote', settings.push, `refs/heads/${target}`))
+              ) {
+                await remote(path, signal, 'fetch', '-q', settings.push, target)
+                const fetched = await git(path, 'rev-parse', 'FETCH_HEAD')
+                if (!(await contains(path, fetched, 'HEAD'))) {
+                  await step(run, `merging ${settings.push}/${target}`)
+                  if (
+                    await mergeIntoIntegration(
+                      run,
+                      path,
+                      fetched,
+                      `Merge ${settings.push}/${target}`,
+                      `${settings.push}/${target} conflicts with local ${target}`,
+                      `Reconcile ${settings.push}/${target} with local ${target}, then submit again.`,
+                    )
+                  )
+                    return
+                }
+              }
+              await step(run, 'merging')
+              if (
+                await mergeIntoIntegration(
+                  run,
+                  path,
                   entry.tip,
                   `Merge ${entry.tip.slice(0, 7)} from #${entry.conversationId} into ${target}\n\nUltimate-Conversation: ${entry.conversationId}`,
                   `it conflicts with ${target} in`,
@@ -736,92 +788,21 @@ export function createLander(
               )
             }
             const { base } = mergedBeforeChecks
-            await step('setting up')
+            await step(run, 'setting up')
             await setup(source, path, await host.projectSettings(), signal)
-            const flaky: string[] = []
             for (const [position, group] of settings.checks.entries()) {
               const members = Array.isArray(group) ? group : [group]
-              const commands = members.map((check) => check.command)
-              const run = (command: string, member: number) =>
-                runLanderCheck(
-                  path,
-                  command,
-                  checkContext,
-                  checkPids(host.home),
-                  checkTemp(host.home),
-                  limitsFor(members[member], limits),
-                  base,
-                )
-              const runCheckWithOneDurableRerun = async (command: string, member: number) => {
-                const key = `${attempt}:${Array.isArray(group) ? `${position}.${member}` : position}`
-                let outcome =
-                  (await runtime.snapshot(Workspaces, ROOT_CONVERSATION_ID, context))!.queue.find(
-                    (item) => item.id === id,
-                  )!.checks?.[key] ?? (await outcomeMemoizedBeforeUpgrade(`check:${id}:${key}`))
-                if (!outcome) {
-                  await step(`checking: ${command}`, { runs: command })
-                  const began = performance.now()
-                  const ran = await run(command, member)
-                  outcome =
-                    ran.failure === undefined
-                      ? { first: 'passed' }
-                      : { first: 'failed', cause: ran.cause }
-                  await step(`checked: ${command}`, {
-                    result: {
-                      command,
-                      result: outcome.first,
-                      ...(ran.summary ? { summary: ran.summary } : {}),
-                    },
-                    output: ran.failure,
-                    ran: { ms: performance.now() - began, stoppedBy: ran.stoppedBy },
-                    outcome: { key, value: outcome },
-                  })
-                }
-                if (outcome.first === 'passed') return {}
-                const { cause } = outcome
-                let { rerun } = outcome
-                if (!rerun) {
-                  const failedFirst = outcome
-                  await step(`rerunning: ${command}`, { runs: command })
-                  const began = performance.now()
-                  const ran = await run(command, member)
-                  const ms = performance.now() - began
-                  const recorded = {
-                    key,
-                    value: {
-                      ...failedFirst,
-                      rerun: ran.failure === undefined ? {} : { failure: ran.failure },
-                    },
-                  }
-                  if (ran.failure === undefined)
-                    await step(`checked: ${command}`, {
-                      result: {
-                        command,
-                        result: 'flaky',
-                        ...(ran.summary ? { summary: ran.summary } : {}),
-                      },
-                      ran: { ms },
-                      outcome: recorded,
-                    })
-                  else
-                    await runtime.commit(async (tx) => {
-                      const draft = await tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-                      const saved = draft.queue.find((item) => item.id === id)!
-                      saved.checks = { ...saved.checks, [key]: recorded.value }
-                      await host.emit(tx, CheckRan, {
-                        submission: id,
-                        command,
-                        result: ran.stoppedBy ? 'timeout' : 'failed',
-                        ms: Math.round(ms),
-                      })
-                    }, context)
-                  rerun = recorded.value.rerun
-                }
-                if (rerun.failure !== undefined) return { failure: rerun.failure }
-                return { flaky: cause ? `${command} · ${cause}` : command }
-              }
               const settledCheckGroup = await Promise.allSettled(
-                commands.map(runCheckWithOneDurableRerun),
+                members.map((check, member) =>
+                  runCheck(
+                    run,
+                    path,
+                    base,
+                    mergedBeforeChecks.sha,
+                    check,
+                    `check-result:${id}:${attempt}:${Array.isArray(group) ? `${position}.${member}` : position}`,
+                  ),
+                ),
               )
               const results = settledCheckGroup.map((outcome) => {
                 if (outcome.status === 'rejected') throw outcome.reason
@@ -830,33 +811,40 @@ export function createLander(
               const failed = results.findIndex((result) => result.failure !== undefined)
               if (failed !== -1)
                 return await fail(
-                  `check failed twice: ${commands[failed]}`,
+                  run,
+                  `check failed: ${members[failed].command}`,
                   results[failed].failure,
                   'Fix it at its cause (a flaky test too: fix or delete it), verify and submit again.',
                 )
-              flaky.push(...results.flatMap((result) => result.flaky ?? []))
             }
             const checkedTreeChanged =
               (await git(path, 'rev-parse', 'HEAD')) !== mergedBeforeChecks.sha ||
               (await git(path, 'status', '--porcelain'))
             if (checkedTreeChanged)
               return await fail(
+                run,
                 'the integration checkout changed during checks',
                 `${await git(path, 'log', '--oneline', '-3')}\n${await git(path, 'status', '--short')}`.trim(),
                 'Submit again.',
               )
+            const rel = relative(await realpath(source), await realpath(host.projectRoot))
+            const scoped =
+              rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+                ? join(path, rel)
+                : path
+            const refsRoot = existsSync(scoped) ? scoped : path
             const refs = touchedBy(
-              staleRefs(path, await projectFiles(path)),
-              nulRecords(await git(path, 'diff', '-z', '--name-only', base, 'HEAD')),
+              staleRefs(refsRoot, await projectFiles(refsRoot)),
+              lines(await git(refsRoot, 'diff', '--name-only', '--relative', base, 'HEAD')),
             ).map(formatStaleRef)
             checkedIntegration = await runtime.memo<CheckedIntegration>(
               `prepared:${id}:${attempt}`,
-              { base, integrated: mergedBeforeChecks.sha, flaky, refs },
+              { base, integrated: mergedBeforeChecks.sha, refs },
               context,
             )
           }
-          const { base, integrated, flaky, refs } = checkedIntegration
-          await step('fast-forwarding')
+          const { base, integrated, refs } = checkedIntegration
+          await step(run, 'fast-forwarding')
           let refused: string | undefined
           const moved = await serializeSourceWrites(source, async () => {
             const current = await git(source, 'rev-parse', `refs/heads/${target}`)
@@ -864,13 +852,9 @@ export function createLander(
             if (replayAfterFastForward) return false
             if (current !== base) return true
             try {
-              const checkoutHoldingTargetBranch = (
-                await git(source, 'worktree', 'list', '--porcelain')
-              )
-                .split('\n\n')
-                .map((record) => record.split('\n'))
-                .find((record) => record.includes(`branch refs/heads/${target}`))?.[0]
-                .slice('worktree '.length)
+              const checkoutHoldingTargetBranch = (await listWorktrees(source)).find(
+                (tree) => tree.branch === target,
+              )?.path
               if (checkoutHoldingTargetBranch)
                 await rewriteTree(
                   checkoutHoldingTargetBranch,
@@ -887,20 +871,20 @@ export function createLander(
           })
           if (refused)
             return fail(
+              run,
               `the checkout of ${target} refused the fast-forward to ${integrated.slice(0, 7)}`,
               refused,
             )
           if (moved) {
-            if (attempt < maxTargetMoveAttempts) return retry()
-            return fail(`${target} kept moving during ${maxTargetMoveAttempts} attempts.`)
+            if (attempt < maxTargetMoveAttempts) return retry(run)
+            return fail(run, `${target} kept moving during ${maxTargetMoveAttempts} attempts.`)
           }
           const weight = await landingWeight(source, base, integrated)
           const firstFastForwardCandidate: Landed = {
             sha: integrated,
             base,
             commits: lines(await git(source, 'log', '--oneline', `${base}..${integrated}`)),
-            paths: nulRecords(await git(source, 'diff', '-z', '--name-only', base, integrated)),
-            flaky,
+            paths: lines(await git(source, 'diff', '--name-only', base, integrated)),
             ...(refs?.length ? { refs } : {}),
             ...(weight ? { weight } : {}),
           }
@@ -912,10 +896,10 @@ export function createLander(
             landed = copyJson(saved.landed) as Landed
             draft.items[String(entry.conversationId)].landed = integrated
           }, context)
-          return await landedReport(settings, landed, integrated)
+          return await landedReport(run, settings, landed, integrated)
         } catch (error) {
           if (signal.aborted) throw error
-          return fail('it failed', failure(error))
+          return fail(run, 'it failed', failure(error))
         }
       },
       report: async (task, runtime, context) => {
@@ -989,44 +973,34 @@ export function createLander(
         } = task.state.checkpoint
         const entry = { kind: LanderReportEntry.kind, data: { id, outcome } }
         const content = `${headline}\nDiverged: ${outcome.divergence}\n${conclusionCommitted ? `#${conversationId} is concluded.` : `#${conversationId} still has work under way; it reports when it stops and is concluded once a run ends with nothing under way.`}`
-        try {
-          const to =
-            starter === undefined ? undefined : await runtime.conversation(starter, context)
-          await runtime.commit(async (tx) => {
-            if (to && conclusionCommitted)
-              await to.admit(tx, {
-                type: 'input',
-                content,
-                entry,
-                whenBusy: 'followUp',
-                requestId: `lander:${id}`,
-              })
-            else if (to)
-              await to.admit(tx, {
-                type: 'write',
-                requestId: `lander:${id}`,
-                entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },
-              })
-            return {
-              status: 'running',
-              checkpoint: conclusionCommitted
-                ? { phase: 'release', conversationId }
-                : { phase: 'next' },
-            }
-          }, context)
-        } catch (error) {
-          if (runtime.signal.aborted || !conclusionCommitted || starter === undefined) throw error
-          await runtime.commit(
-            () => ({
-              status: 'running',
-              checkpoint: { phase: 'card-failed', error: errorMessage(error) },
-            }),
-            context,
-          )
-        }
-      },
-      'card-failed': (task) => {
-        throw new Error(task.state.checkpoint.error)
+        const owner =
+          starter === undefined
+            ? undefined
+            : await host.harness().commit((tx) => after.ownerIn(tx, starter), context)
+        const to = owner === undefined ? undefined : await runtime.conversation(owner, context)
+        await runtime.commit(async (tx) => {
+          if (to && (await after.ownerIn(tx, to.id)) !== to.id) return undefined
+          if (to && conclusionCommitted)
+            await to.admit(tx, {
+              type: 'input',
+              content,
+              entry,
+              whenBusy: 'followUp',
+              requestId: `lander:${id}`,
+            })
+          else if (to)
+            await to.admit(tx, {
+              type: 'write',
+              requestId: `lander:${id}`,
+              entry: { ...entry, model: [{ role: 'user', content, timestamp: Date.now() }] },
+            })
+          return {
+            status: 'running',
+            checkpoint: conclusionCommitted
+              ? { phase: 'release', conversationId }
+              : { phase: 'next' },
+          }
+        }, context)
       },
       release: async (task, runtime, context) => {
         await after

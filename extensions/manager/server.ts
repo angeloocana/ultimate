@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { contractOutline } from '../../lib/api-files.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import {
   extensionLists,
   toggleExtension,
@@ -21,18 +20,18 @@ import {
 
 export default defineExtension({ name: 'manager' })
 
-export const userActions = ['decide', 'setExtension', 'adoptProjectSetup']
-
 export const actions: Record<string, ExtensionAction> = {
   decide: implementAction(DecideAction, async (args, { host }) => {
-    if (!isObject(args) || typeof args.local !== 'boolean')
+    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.local !== 'boolean')
       throw new Error('local must be a boolean')
     await host.setProjectDecision(args.local)
     return { project: await host.projectSetup() }
   }),
   setExtension: implementAction(SetExtensionAction, async (args, { host }) => {
     if (
-      !isObject(args) ||
+      !args ||
+      typeof args !== 'object' ||
+      Array.isArray(args) ||
       typeof args.name !== 'string' ||
       !args.name.trim() ||
       typeof args.enabled !== 'boolean' ||
@@ -73,7 +72,7 @@ export const actions: Record<string, ExtensionAction> = {
     return { ok: true }
   }),
   details: implementAction(DetailsAction, async (args, { host }) => {
-    const name = unwrap(args).name
+    const name = args && typeof args === 'object' && !Array.isArray(args) ? args.name : undefined
     const folder = host.extensions().find((entry) => entry.name === name)
     if (typeof name !== 'string' || !folder)
       throw new Error(`Unknown extension ${JSON.stringify(name)}`)

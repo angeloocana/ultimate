@@ -1,6 +1,6 @@
+import { sliceWholeEnd } from '../lib/format.shared.ts'
 import { randomUUID } from 'node:crypto'
 import { inProcess, settled } from '../lib/errors.shared.ts'
-import { sliceWholeEnd } from '../lib/format.shared.ts'
 import type { BuildInfo } from '../shared/protocol.ts'
 
 export type CoreReport =

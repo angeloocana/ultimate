@@ -22,14 +22,7 @@ import { watchRoots } from './watch-roots.ts'
 import { exec as run } from '../lib/exec.ts'
 import { deadline } from '../lib/timers.shared.ts'
 import { corePath } from '../lib/layers.ts'
-import {
-  errorMessage,
-  ignoring,
-  isMissing,
-  meansNone,
-  rebuiltOnOpen,
-} from '../lib/errors.shared.ts'
-import { isNoRepository } from '../lib/git.ts'
+import { meansNone, rebuiltOnOpen } from '../lib/errors.shared.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
@@ -74,7 +67,11 @@ export function parseGitStatus(
   return { branch, sha, dirty }
 }
 async function bytes(path: string) {
-  return (await stat(path).catch(ignoring(isMissing)))?.size ?? 0
+  try {
+    return (await stat(path)).size
+  } catch {
+    return 0
+  }
 }
 export async function createSystem(
   host: PreparedHost,
@@ -99,7 +96,6 @@ export async function createSystem(
   let previous = ''
   let cancelRefresh: Cancel | undefined
   let lastGit = 0
-  let gitError = ''
   let closed = false
   let chain = Promise.resolve()
   const reportError = (error: unknown) => notice(`System refresh failed: ${String(error)}`)
@@ -107,23 +103,12 @@ export async function createSystem(
     if (git) {
       const status = await run('git', ['status', '--porcelain=v2', '--branch'], {
         cwd: host.ultimateRoot,
-      }).then(
-        ({ stdout }) => {
-          gitError = ''
-          return stdout
-        },
-        (error: unknown) => {
-          if (isNoRepository(error)) {
-            gitError = ''
-            return ''
-          }
-          if (errorMessage(error) !== gitError) reportError(error)
-          gitError = errorMessage(error)
-          return undefined
-        },
-      )
-      if (status !== undefined)
-        code = { ultimateRoot: host.ultimateRoot, ...parseGitStatus(status), coreStale }
+      }).catch(meansNone)
+      code = {
+        ultimateRoot: host.ultimateRoot,
+        ...parseGitStatus(status?.stdout ?? ''),
+        coreStale,
+      }
       lastGit = Date.now()
     }
     const cpu = cpus()
@@ -133,6 +118,7 @@ export async function createSystem(
       notice(message)
     })
     value = {
+      draining: host.draining(),
       build: host.build(),
       project: {
         root: host.projectRoot,

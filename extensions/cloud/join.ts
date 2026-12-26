@@ -1,14 +1,13 @@
 import { machineHostname } from '../../lib/machine.ts'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import { httpBase } from '../../lib/cloud.ts'
-import { errorMessage, meansNone } from '../../lib/errors.shared.ts'
-import { isObject } from '../../lib/object.shared.ts'
+import { meansNone } from '../../lib/errors.shared.ts'
 import { secretMetadata } from '../../lib/secrets.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { JoinResult, JoinState } from './refs.ts'
 
-const TOKEN = 'ULTIMATE_CLOUD_TOKEN'
-const SNAPSHOT_KEY = 'ULTIMATE_CLOUD_SNAPSHOT_KEY'
+export const TOKEN = 'ULTIMATE_CLOUD_TOKEN'
+export const SNAPSHOT_KEY = 'ULTIMATE_CLOUD_SNAPSHOT_KEY'
 const MACHINE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
@@ -73,23 +72,25 @@ export async function join(
     await deps.setSecret(TOKEN, token)
     await deps.setSecret(SNAPSHOT_KEY, snapshotKey)
   } catch (error) {
-    return { ok: false, step: 'secrets', error: errorMessage(error) }
+    return { ok: false, step: 'secrets', error: secretStoreOrSettingsFileError(error) }
   }
   try {
     await deps.saveCloud({ url, machine })
   } catch (error) {
-    return { ok: false, step: 'settings', error: errorMessage(error) }
+    return { ok: false, step: 'settings', error: secretStoreOrSettingsFileError(error) }
   }
   return { ok: true, url, host, machine, projects }
 }
 
 const check = (error: string): JoinResult => ({ ok: false, step: 'check', error })
+const secretStoreOrSettingsFileError = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
 
 export const saveCloud = (userHome: string) => (cloud: { url: string; machine: string }) =>
   updateSettings(userSettingsPath(userHome), (settings) => {
     const current = settings.cloud
     settings.cloud = {
-      ...(isObject(current) ? current : {}),
+      ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}),
       ...cloud,
     }
   })
@@ -97,7 +98,10 @@ export const saveCloud = (userHome: string) => (cloud: { url: string; machine: s
 export async function joinState(userHome: string): Promise<JoinState> {
   const settings = await readSettings(userSettingsPath(userHome))
   const stored = await secretMetadata(userHome)
-  const cloud = isObject(settings.cloud) ? settings.cloud : {}
+  const cloud =
+    settings.cloud && typeof settings.cloud === 'object' && !Array.isArray(settings.cloud)
+      ? settings.cloud
+      : {}
   const url = typeof cloud.url === 'string' ? cloud.url : undefined
   const machine = typeof cloud.machine === 'string' ? cloud.machine : machineHostname()
   const missing = [TOKEN, SNAPSHOT_KEY].filter(

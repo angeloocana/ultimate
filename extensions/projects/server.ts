@@ -1,13 +1,12 @@
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { rebuiltOnOpen, meansNone } from '../../lib/errors.shared.ts'
 import { readJson, updateJson } from '../../lib/json-file.ts'
 import { githubRepo, readGithubRepo } from '../../lib/project-identity.ts'
 import type { GithubRepo } from '../../lib/project-identity.ts'
-import { machineName, postAction, userConfiguredRemotes } from '../../lib/remote.ts'
+import { postAction, remoteMachines } from '../../lib/remote.ts'
 import { within } from '../../lib/timers.shared.ts'
-import { worktreeOf } from '../../lib/worktree.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ListAction, PinAction } from './refs.ts'
 import type { RunningProject } from './refs.ts'
@@ -22,7 +21,7 @@ const HOUR = 60 * 60_000
 
 type Stats = Pick<
   RunningProject,
-  'busy' | 'waiting' | 'idle' | 'failed' | 'failingProviders' | 'behind' | 'brokenExtensions'
+  'busy' | 'waiting' | 'idle' | 'failed' | 'behind' | 'brokenExtensions'
 >
 
 const count = (value: unknown) =>
@@ -34,7 +33,6 @@ function statsOf(answer: unknown): Stats {
     idle?: unknown
     waiting?: unknown
     failures?: unknown
-    providers?: unknown
     head?: { behind?: unknown }
     extensions?: unknown
   }
@@ -43,17 +41,11 @@ function statsOf(answer: unknown): Stats {
   if (busy === undefined) return {}
   const idle = count(status.idle)
   const behind = count(status.head?.behind)
-  const failingProviders = Array.isArray(status.providers)
-    ? (status.providers as ({ provider?: unknown; state?: unknown } | null)[]).flatMap((entry) =>
-        entry?.state === 'failing' && typeof entry.provider === 'string' ? [entry.provider] : [],
-      )
-    : undefined
   return {
     busy,
     ...(waiting !== undefined && { waiting }),
     ...(idle !== undefined && { idle }),
     ...(Array.isArray(status.failures) && { failed: status.failures.length }),
-    ...(failingProviders && { failingProviders }),
     ...(behind !== undefined && { behind }),
     ...(Array.isArray(status.extensions) && {
       brokenExtensions: (status.extensions as { error?: unknown }[]).filter(
@@ -81,7 +73,7 @@ async function timedRemoteStats(name: string, url: string, signal: AbortSignal):
   )
 }
 
-const repoCache = new Map<string, GithubRepo>()
+const repoCache = new Map<string, GithubRepo | null>()
 const pendingRepoReads = new Set<string>()
 function cachedRepo(root: string | undefined) {
   if (!root) return undefined
@@ -89,19 +81,19 @@ function cachedRepo(root: string | undefined) {
     pendingRepoReads.add(root)
     rebuiltOnOpen(
       'a later project list reads the repository cache again',
-      githubRepo(root)
-        .then(async (key) => {
-          if (key) repoCache.set(root, await readGithubRepo(key))
-        })
-        .finally(() => pendingRepoReads.delete(root)),
+      (async () => {
+        const key = await githubRepo(root)
+        repoCache.set(root, key ? await readGithubRepo(key) : null)
+        pendingRepoReads.delete(root)
+      })(),
     )
   }
-  return repoCache.get(root)
+  return repoCache.get(root) ?? undefined
 }
 
 function checkoutName(name: string, root: string | undefined) {
-  const worktree = worktreeOf(root)
-  return worktree ? `${worktree.project} #${worktree.id}` : name
+  const worktree = /\/\.ultimate\/projects\/(.+)-[\da-f]{8}\/worktrees\/(\d+)$/.exec(root ?? '')
+  return worktree ? `${worktree[1]} #${worktree[2]}` : name
 }
 
 async function tailnetPorts(host: ExtensionHost) {
@@ -154,24 +146,11 @@ type Machine = { machine: string; entries: { name: string; url: string }[] }
 type MachineRead = { at: number; projects?: RunningProject[]; read?: Promise<void> }
 const machineReads = new Map<string, MachineRead>()
 
-const originOf = (url: string) => {
-  const parsed = URL.canParse(url) ? new URL(url) : undefined
-  return parsed?.protocol === 'https:' || parsed?.protocol === 'http:' ? parsed.origin : undefined
-}
-
 async function otherMachines(host: ExtensionHost) {
-  const remotes = (await userConfiguredRemotes(host)).flatMap((remote) => {
-    const url = originOf(remote.url)
-    return url ? [{ ...remote, url }] : []
-  })
-  if (remotes.length === 0) return []
-  const self = await machineName(host)
-  const machines = [
-    ...Map.groupBy(
-      remotes.filter((remote) => remote.machine !== self),
-      (remote) => remote.machine,
-    ),
-  ].map(([machine, entries]): Machine => ({ machine, entries }))
+  const machines = [...(await remoteMachines(host))].map(([machine, entries]): Machine => ({
+    machine,
+    entries,
+  }))
   const lists = await Promise.all(machines.map(machineProjects))
   return lists.flat()
 }
@@ -231,16 +210,12 @@ async function readMachine({ machine, entries }: Machine) {
 }
 
 function passedStats(project: Partial<RunningProject>): Stats {
-  const { busy, waiting, idle, failed, failingProviders, behind, brokenExtensions } = project
-  const providers =
-    Array.isArray(failingProviders) &&
-    failingProviders.every((provider) => typeof provider === 'string')
+  const { busy, waiting, idle, failed, behind, brokenExtensions } = project
   return {
     ...(count(busy) !== undefined && { busy }),
     ...(count(waiting) !== undefined && { waiting }),
     ...(count(idle) !== undefined && { idle }),
     ...(count(failed) !== undefined && { failed }),
-    ...(providers && { failingProviders }),
     ...(count(behind) !== undefined && { behind }),
     ...(count(brokenExtensions) !== undefined && { brokenExtensions }),
   }
@@ -285,10 +260,11 @@ export const pollActions = ['list', 'pin']
 
 export const actions = {
   list: implementAction(ListAction, (args, { host, signal }) =>
-    list(host, signal, unwrap(args).local === true),
+    list(host, signal, (args as { local?: unknown } | null)?.local === true),
   ),
   pin: implementAction(PinAction, async (args, { host }) => {
-    const pinned = unwrap(args).pinned
+    const pinned =
+      args && typeof args === 'object' && !Array.isArray(args) ? args.pinned : undefined
     if (pinned !== undefined && typeof pinned !== 'boolean')
       throw new Error('pinned must be a boolean')
     const path = sharedRailPinPath(host)

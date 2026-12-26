@@ -1,8 +1,6 @@
-import { textForTitle } from './attachments.shared.ts'
 import { sliceWhole } from './format.shared.ts'
-
 export function shortTitle(prompt: string, max = 60) {
-  const lines = textForTitle(prompt)
+  const lines = prompt
     .split('\n')
     .map((line) =>
       line

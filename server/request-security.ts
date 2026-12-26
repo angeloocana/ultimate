@@ -4,7 +4,7 @@ import type { Device, UiSource } from '../shared/events.ts'
 import { SOURCE_HEADER, ZONE_HEADER } from '../shared/protocol.ts'
 import { meansNone } from '../lib/errors.shared.ts'
 
-interface AccessRule {
+export interface AccessRule {
   origin: string
   verify(request: {
     headers: IncomingHttpHeaders
@@ -20,8 +20,8 @@ export function createAccess(changed: () => void = () => {}) {
     rules,
     origins: () => [...new Set([...rules].map((rule) => rule.origin))],
     allow(rule: AccessRule) {
-      const url = URL.parse(rule.origin)
-      if (!url || !['https:', 'http:'].includes(url.protocol) || url.origin !== rule.origin)
+      const url = new URL(rule.origin)
+      if (!['https:', 'http:'].includes(url.protocol) || url.origin !== rule.origin)
         throw new Error('Access requires a full HTTP origin')
       rules.add(rule)
       changed()

@@ -50,39 +50,32 @@ export type RunningTask = {
 export type PauseState = {
   paused: boolean
   since?: number
+  /** The rate limit that paused Ultimate, if one did. */
+  limit?: RateLimit
   /** Base delay in minutes when no reset is known (30 by default); unset is off. */
   autoPlay?: number
+  /** When this pause plays by itself (ms): a rate-limit pause the user did not also pause, with the setting on. */
+  autoPlayAt?: number
+  /** Limits window whose reset determines autoPlayAt, when known. */
+  autoPlayWindow?: string
   /** Foreground tasks still running: while paused, the pause is safe once this is empty. */
   running: RunningTask[]
 }
 
 /** The pause, on conversation 1. */
 export const PauseDoc = docRef<PauseDocState>('pause.state')
-
-/** One episode of provider- or model-scoped throttling, as shown on its transcript card. */
-export type CooldownNotice = RateLimit & { scope: string; episode: string }
-/** The current retry schedule and whether a request is testing the limit. */
-export type ModelCooldown = CooldownNotice & {
-  retryAt?: number
-  window?: string
-  probeUntil?: number
-  recovering?: true
-}
-export type CooldownState = { cooldowns: Record<string, ModelCooldown> }
-/** Per-project model cooldowns, on conversation 1. */
-export const CooldownDoc = docRef<CooldownState>('pause.cooldowns')
 /** No arguments → the pause and the foreground tasks still running. */
 export const StateAction = actionRef<null, PauseState>('pause', 'state')
 /**
- * User-only: pause the whole host. Running tasks (a bash call, a model response) finish on their own; no task starts
+ * Pause the whole host. Running tasks (a bash call, a model response) finish on their own; no task starts
  * after them, and inputs queue. Survives a restart. Returns the state.
  */
 export const PauseAction = actionRef<null, PauseState>('pause', 'pause')
-/** User-only: continue. Each run that was mid-turn when paused gets one "Paused for …" note. Returns the state. */
+/** Continue. Each run that was mid-turn when paused gets one "Paused for …" note. Returns the state. */
 export const PlayAction = actionRef<null, PauseState>('pause', 'play')
 /**
- * User-only `{ minutes }`: set the base delay (1 to 1440) used when no rate-limit reset is known, or `null` to
- * turn auto-play off. On with a 30-minute base delay by default. Manual pauses never auto-play. Returns the state.
+ * `{ minutes }`: set the base delay (1 to 1440) used when no rate-limit reset is known, or `null` to turn
+ * auto-play off. On with a 30-minute base delay by default. Manual pauses never auto-play. Returns the state.
  */
 export const AutoPlayAction = actionRef<{ minutes: number | null }, PauseState>('pause', 'autoPlay')
 

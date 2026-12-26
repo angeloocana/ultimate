@@ -30,8 +30,6 @@ export class FakeSource extends EventTarget implements EventSourceLike {
     this.dispatchEvent(new Event('open'))
     this.id = `stream-${++streams}`
     this.send('stream', { id: this.id })
-    this.send('viewer', {})
-    this.send('pages', [])
   }
   /** A dropped connection the browser retries (`closed: false`), or one the server refused. */
   drop(closed = false) {
@@ -55,7 +53,7 @@ export class FakeSource extends EventTarget implements EventSourceLike {
 }
 
 /** A subscription the store opened, as the server keeps it. */
-interface FakeSubscription {
+export interface FakeSubscription {
   stream: string
   sub: number
   conversation?: number
@@ -67,7 +65,7 @@ interface FakeSubscription {
 }
 
 /** A read subscription the store opened; the fake server answers it through the test's own action fetch. */
-interface FakeRead {
+export interface FakeRead {
   stream: string
   sub: number
   read: ReadSpec

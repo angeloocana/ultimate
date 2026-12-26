@@ -13,10 +13,8 @@ import {
   writingAs,
 } from '@/sdk/solid'
 import type { Dictation } from '@/sdk/solid'
-import { base64 } from '../../lib/base64.web.ts'
-import { formatElapsed } from '../../lib/format.shared.ts'
 import { deadline } from '../../lib/timers.shared.ts'
-import { capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
+import { base64, capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
 import { startCue, stopCue } from '../../lib/cues.web.ts'
 import type { Sink, Take } from './capture.web.ts'
 import { SegmentAction, StatusAction, TranscribeAction } from './refs.ts'
@@ -31,6 +29,11 @@ const stopSize =
 const keepEditorFocus = (event: PointerEvent) => event.preventDefault()
 
 type DictationProps = NonNullable<typeof Dictation.input>
+
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
 
 export function VoiceButton(props: DictationProps) {
   const id = () => props.conversation
@@ -244,7 +247,7 @@ export function VoiceButton(props: DictationProps) {
           <>
             {error() && (
               <span
-                class="line-clamp-3 min-w-0 font-mono text-[11px] leading-tight text-error"
+                class="line-clamp-3 min-w-0 font-mono text-[0.6875rem] leading-tight text-error"
                 role="alert"
                 title={error()}
               >
@@ -252,7 +255,7 @@ export function VoiceButton(props: DictationProps) {
               </span>
             )}
             <Show when={transcribing()}>
-              <span class="shrink-0 font-mono text-[11px] text-muted-foreground">
+              <span class="shrink-0 font-mono text-[0.6875rem] text-muted-foreground">
                 transcribing…
               </span>
             </Show>
@@ -302,9 +305,9 @@ export function VoiceButton(props: DictationProps) {
           >
             <X class="size-3.5" />
           </Button>
-          <span class="flex h-6 items-center gap-1.5 rounded-md bg-error/10 px-2 font-mono text-[11px] text-error tabular-nums pointer-coarse:h-9 pointer-fine:group-data-minimal/keel:h-5">
+          <span class="flex h-6 items-center gap-1.5 rounded-md bg-error/10 px-2 font-mono text-[0.6875rem] text-error tabular-nums pointer-coarse:h-9 pointer-fine:group-data-minimal/keel:h-5">
             <span class="size-1.5 rounded-full bg-error motion-safe:animate-pulse" />
-            {formatElapsed(now() - (capture.since() ?? now()))}
+            {clock(now() - (capture.since() ?? now()))}
           </span>
           <Button
             aria-label={

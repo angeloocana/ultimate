@@ -51,18 +51,6 @@ it('resets the stall timer on output but stops continuous output at the total li
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('defaults to a 2-minute stall and a 10-minute total cap', async () => {
-  hanging()
-  const silent = runLanderCheck('.', 'sleep', context)
-  await vi.advanceTimersByTimeAsync(2 * 60 * 1000)
-  expect((await silent).failure).toBe('Stalled: no output for 2m, stopped')
-  hanging(60 * 1000)
-  const printing = runLanderCheck('.', 'print', context)
-  await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
-  expect((await printing).failure).toMatch(/^Timed out after 10m\nprogress/)
-  expect(vi.getTimerCount()).toBe(0)
-})
-
 it('stops a printing check at its own timeout, not the default cap', async () => {
   hanging(10 * 1000)
   const limits = limitsFor({ command: 'pnpm test', timeout: 120 }, { stall: 120, total: 600 })
@@ -83,6 +71,21 @@ it('stops a printing check at its own timeout, not the default cap', async () =>
   })
 })
 
+it('stops the total clock while the check waits in a queue', async () => {
+  vi.useFakeTimers()
+  vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
+    options.onOutput('Waiting for the whole test run of pid 1 to finish.\n')
+    setTimeout(() => options.onOutput('Took the whole test run lock.\n'), 100)
+    await new Promise<void>((resolve) =>
+      options.signal!.addEventListener('abort', () => resolve(), { once: true }),
+    )
+    return { code: 137, outOfMemory: false }
+  })
+  const ran = runLanderCheck('.', 'pnpm test', context, { stall: 1, total: 0.03 })
+  await vi.advanceTimersByTimeAsync(130)
+  expect((await ran).failure).toMatch(/^Timed out after 30ms\n.*\nTook the whole test run lock\.$/)
+})
+
 it('names the tests that failed before the watchdog fired, even when they left the tail', async () => {
   hanging(
     10,
@@ -96,29 +99,6 @@ it('names the tests that failed before the watchdog fired, even when they left t
     /^Timed out after 50ms\nFailed tests so far:\nFAIL {2}test\/cloud-lease.test.ts > hangs on a lease\nnoise/,
   )
   expect(failure.match(/FAIL/g)).toHaveLength(1)
-})
-
-it('reports the timeout when the stopped group then fails to exit', async () => {
-  vi.useFakeTimers()
-  const failedTest = 'test/e2e/image-resize.test.ts > resizes'
-  const cleanupFailure = 'Process group 42 did not exit'
-  vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
-    options.onOutput(` FAIL  ${failedTest}\n`)
-    await new Promise<void>((resolve) =>
-      options.signal!.addEventListener('abort', () => resolve(), { once: true }),
-    )
-    throw new Error(cleanupFailure)
-  })
-  const ran = runLanderCheck('.', 'pnpm test:e2e', context, { stall: 1, total: 0.05 })
-  await vi.advanceTimersByTimeAsync(50)
-  const result = await ran
-  expect(result.stoppedBy).toBe('total')
-  const cause = 'cause' in result ? result.cause : undefined
-  for (const diagnostic of [result.failure, cause]) {
-    expect(diagnostic).toContain('Timed out')
-    expect(diagnostic).toContain(cleanupFailure)
-    expect(diagnostic).toContain(failedTest)
-  }
 })
 
 it('names the failed tests of a check that exits nonzero', async () => {
@@ -166,16 +146,6 @@ it('reads plain commands and commands with their own timeout from settings', asy
     await expect(settings(invalid)).rejects.toThrow('lander.checks must be')
 })
 
-// A timeout in milliseconds overflowed Node's timer, which then fired at once and stopped every check.
-it('rejects a check timeout too large for a timer, naming seconds', async () => {
-  await expect(settings([{ command: 'pnpm test', timeout: 3600000 }])).rejects.toThrow(
-    'timeout is in seconds',
-  )
-  expect((await settings([{ command: 'pnpm test', timeout: 2147483 }])).checks).toEqual([
-    { command: 'pnpm test', timeout: 2147483 },
-  ])
-})
-
 it('preserves task cancellation instead of reporting a watchdog failure', async () => {
   hanging()
   const controller = new AbortController()
@@ -192,16 +162,6 @@ it('names a check the kernel killed for memory as out of memory', async () => {
   })
   const failure = (await runLanderCheck('.', 'pnpm test', context)).failure!
   expect(failure).toMatch(/^Out of memory: exit 137\nFailed tests so far:\n× test\/a.test.ts/)
-})
-
-it('keeps successful summaries and clears both timers', async () => {
-  vi.useFakeTimers()
-  vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
-    options.onOutput('first\n' + 'a'.repeat(199) + '😀\n')
-    return { code: 0, outOfMemory: false }
-  })
-  expect(await runLanderCheck('.', 'print', context)).toEqual({ summary: 'a'.repeat(199) })
-  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('gives each check its own TMPDIR in the given directory and removes it afterwards', async () => {
@@ -229,35 +189,13 @@ it('keeps the result of a check whose TMPDIR cannot be removed', async () => {
     return { code: 0, outOfMemory: false }
   })
   try {
-    expect(await run('.', 'pnpm test', context, tmpdir(), temp)).toEqual({ summary: 'passed' })
+    expect(await run('.', 'pnpm test', context, tmpdir(), temp)).toEqual({
+      summary: 'passed',
+      tail: 'passed',
+    })
   } finally {
     const [left] = await readdir(temp)
     if (left) await chmod(join(temp, left, 'locked'), 0o700)
     await rm(temp, { recursive: true, force: true })
   }
-})
-
-it('names a failed test on the last output line even without a trailing newline', async () => {
-  vi.mocked(runGroup).mockImplementation(async (_program, _args, options) => {
-    options.onOutput('ok\n FAIL  test/last.test.ts > ends without newline')
-    return { code: 1, outOfMemory: false }
-  })
-  expect(await runLanderCheck('.', 'pnpm test', context)).toMatchObject({
-    cause: 'exit 1: test/last.test.ts > ends without newline',
-  })
-})
-
-it('keeps a split oversized failure at EOF and clips its name and tail to whole characters', async () => {
-  const prefix = 'FAIL ' + 'a'.repeat(294)
-  const tail = 'b'.repeat(2999)
-  vi.mocked(runGroup).mockImplementation(async (_program, _args, { onOutput }) => {
-    onOutput('FA')
-    onOutput(prefix.slice(2) + '😀' + 'x'.repeat(1100))
-    onOutput('😀' + tail)
-    return { code: 1, outOfMemory: false }
-  })
-  expect(await runLanderCheck('.', 'pnpm test', context)).toEqual({
-    cause: `exit 1: ${prefix.slice(5)}`,
-    failure: `exit 1\nFailed tests:\n${prefix}\n${tail}`,
-  })
 })

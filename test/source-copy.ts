@@ -6,7 +6,7 @@ export async function linkDependencies(root: string) {
   const target = join(root, 'node_modules')
   await mkdir(target)
   for (const name of await readdir(resolve('node_modules'))) {
-    if (name.startsWith('.vite') || name.startsWith('.ultimate-')) continue
+    if (name.startsWith('.vite')) continue
     await symlink(resolve('node_modules', name), join(target, name))
   }
 }
@@ -25,10 +25,9 @@ export async function copySource(root: string) {
   await writeFile(
     config,
     `import { fileURLToPath } from 'node:url'
+import base from './vite.config.source.ts'
 const { fixtureConfig } = await import(new URL(${JSON.stringify(fixture)}).href)
-export default fixtureConfig(fileURLToPath(new URL('.', import.meta.url)), () =>
-  import('./vite.config.source.ts').then((module) => module.default),
-)
+export default fixtureConfig(fileURLToPath(new URL('.', import.meta.url)), base)
 `,
   )
 }

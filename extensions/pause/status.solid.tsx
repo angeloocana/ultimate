@@ -12,33 +12,30 @@ import {
   cn,
   errorMessage,
   formatDuration,
+  formatTime,
   keepLast,
   notify,
   switchConversation,
   useAction,
-  useConversationId,
   useDocOf,
   useNow,
   useTasks,
 } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { defaultAutoPlayMinutes } from './autoplay.shared.ts'
-import { cooldownWaiters } from './parked.web.ts'
-import {
-  AutoPlayAction,
-  CooldownDoc,
-  PauseAction,
-  PauseDoc,
-  PlayAction,
-  StateAction,
-} from './refs.ts'
+import { unwrappedProviderError } from './provider-error.web.ts'
+import { AutoPlayAction, PauseAction, PauseDoc, PlayAction, StateAction } from './refs.ts'
 import type { PauseState, RunningTask } from './refs.ts'
 
 const tasks = (count: number) => `${count} ${count === 1 ? 'task' : 'tasks'}`
 
-function TaskConversation(props: { task: RunningTask }) {
+function TaskConversation(props: {
+  task: Pick<RunningTask, 'conversationId' | 'title'>
+  label?: string
+}) {
   return (
     <Button
+      aria-label={props.label}
       class="min-w-0 flex-1 justify-start text-left font-[family-name:inherit] text-[length:inherit] leading-[inherit] font-normal hover:underline"
       onClick={() => switchConversation(props.task.conversationId)}
       size={null}
@@ -70,7 +67,52 @@ function Running(props: { tasks: RunningTask[] }) {
   )
 }
 
-function RetrySettings(props: { minutes?: number }) {
+const playDay = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+})
+const windowLabels = new Map([
+  ['seven_day', 'weekly'],
+  ['seven_day_opus', 'Opus weekly'],
+  ['seven_day_sonnet', 'Sonnet weekly'],
+  ['five_hour', '5-hour'],
+])
+
+function playReason(provider: string, window?: string) {
+  if (!window) return 'retry delay'
+  const name =
+    provider === 'claude-code' ? 'Claude' : provider === 'openai-codex' ? 'Codex' : provider
+  return `${name} ${windowLabels.get(window) ?? window.replaceAll('_', ' ')} reset`
+}
+
+export function PlaySchedule(props: {
+  at?: number
+  now: number
+  provider: string
+  window?: string
+}) {
+  const date = createMemo(() => (props.at === undefined ? undefined : new Date(props.at)))
+  const today = createMemo(() => new Date(props.now).toDateString())
+  return (
+    <Show when={date()} fallback="Nothing retries until you press Play.">
+      {(at) => (
+        <>
+          <span class="font-medium text-foreground">
+            Play at{' '}
+            <time class="tabular-nums" datetime={at().toISOString()}>
+              {formatTime(at())}
+              {at().toDateString() !== today() && ` · ${playDay.format(at())}`}
+            </time>
+          </span>{' '}
+          ({playReason(props.provider, props.window)}), or press Play now.
+        </>
+      )}
+    </Show>
+  )
+}
+
+function AutoPlay(props: { minutes?: number }) {
   const [draft, setDraft] = createSignal<number | null>()
   const [error, setError] = createSignal<string>()
   const save = (minutes: number | null) => {
@@ -85,10 +127,10 @@ function RetrySettings(props: { minutes?: number }) {
   return (
     <div
       class="space-y-1 border-t border-border/50 pt-2 text-muted-foreground"
-      data-agent-confirm="Changes automatic retries for model rate limits."
+      data-agent-confirm="Changes when paused work plays by itself after a rate limit."
       data-pause-autoplay
     >
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div class="flex items-center gap-2">
         <label class="flex items-center gap-2">
           <Checkbox
             bind={[
@@ -96,30 +138,27 @@ function RetrySettings(props: { minutes?: number }) {
               (on) => void save(on ? (draft() ?? props.minutes ?? defaultAutoPlayMinutes) : null),
             ]}
           />
-          Retry automatically
+          Play by itself
         </label>
-        <div class="flex items-center gap-1.5">
-          Retry delay
-          <NumberInput
-            aria-label="Retry delay in minutes"
-            class="w-12 text-right"
-            defaultValue={props.minutes ?? defaultAutoPlayMinutes}
-            format={{ useGrouping: false }}
-            max={1440}
-            min={1}
-            smallStep={1}
-            onValueChange={(next, details) => {
-              setDraft(next)
-              if (details.source === 'agent') commit(next)
-            }}
-            onValueCommit={commit}
-          />
-          min
-        </div>
+        <NumberInput
+          aria-label="Auto-play delay in minutes"
+          class="w-12 text-right"
+          defaultValue={props.minutes ?? defaultAutoPlayMinutes}
+          format={{ useGrouping: false }}
+          max={1440}
+          min={1}
+          smallStep={1}
+          onValueChange={(next, details) => {
+            setDraft(next)
+            if (details.source === 'agent') commit(next)
+          }}
+          onValueCommit={commit}
+        />
+        <span>min base delay</span>
       </div>
       <div class="text-muted-foreground/70">
-        Applies to model rate limits, not manual Pause. Uses the provider’s reset time when known.
-        Repeated limits can lengthen the delay.
+        After a rate limit, waits for the reset if known. Repeated limits from a provider can
+        lengthen its retry delay. A Pause you press waits for you.
       </div>
       <Show when={error()}>
         <div class="break-words text-error">{error()}</div>
@@ -134,8 +173,45 @@ function Popup(props: { state: PauseState; error?: string; toggle: () => Promise
   const since = () => state().since
   return (
     <>
-      <div class="border-b border-border/70 px-3 py-2 section-label">Pause</div>
-      <div class="space-y-2 px-3 py-2 text-[11.5px] leading-[1.55]">
+      <div class="border-b border-border/70 px-3 py-2 section-label">
+        {state().limit ? 'Rate limited' : 'Pause'}
+      </div>
+      <div class="space-y-2 px-3 py-2 text-[0.7188rem] leading-[1.55]">
+        <Show when={state().limit}>
+          {(limit) => (
+            <div class="space-y-1" data-pause-limit-detail>
+              <div>
+                <span class="text-warning">{limit().provider}</span> rate limited{' '}
+                <span class="text-muted-foreground">{limit().model}</span>
+                <Show when={since() !== undefined}>
+                  <span class="text-muted-foreground">
+                    {' '}
+                    · {formatDuration(now() - since()!)} ago
+                  </span>
+                </Show>
+              </div>
+              <div class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                <span class="shrink-0">first hit in</span>
+                <TaskConversation
+                  label={`Open rate-limited conversation #${limit().conversationId}`}
+                  task={limit()}
+                />
+              </div>
+              <div class="break-words text-muted-foreground" title={limit().error}>
+                “{unwrappedProviderError(limit().error)}”
+              </div>
+              <div class="text-muted-foreground">
+                <PlaySchedule
+                  at={state().autoPlayAt}
+                  now={now()}
+                  provider={limit().provider}
+                  window={state().autoPlayWindow}
+                />{' '}
+                A model you switch meanwhile applies on Play.
+              </div>
+            </div>
+          )}
+        </Show>
         <Switch>
           <Match when={!state().paused}>
             <div class="text-muted-foreground">
@@ -150,6 +226,12 @@ function Popup(props: { state: PauseState; error?: string; toggle: () => Promise
             </div>
             <Running tasks={state().running} />
           </Match>
+          <Match when={state().limit}>
+            <div>
+              <span class="text-warning">Paused · safe</span>: held runs continue where they stopped
+              on Play.
+            </div>
+          </Match>
           <Match when={state().paused}>
             <div>
               <span class="text-warning">Paused · safe</span>: nothing runs.{' '}
@@ -162,14 +244,14 @@ function Popup(props: { state: PauseState; error?: string; toggle: () => Promise
         <Show when={props.error}>
           <div class="break-words text-error">{props.error}</div>
         </Show>
-        <RetrySettings minutes={state().autoPlay} />
+        <AutoPlay minutes={state().autoPlay} />
       </div>
       <div class="flex justify-end border-t border-border/70 px-3 py-1.5">
         <Button
           aria-label={
             state().paused ? 'Play: continue paused work' : 'Pause: stop starting new work'
           }
-          class="h-7 font-sans text-[12px]"
+          class="h-7 font-sans text-[0.75rem]"
           data-agent-confirm={state().paused ? playConfirmation : undefined}
           data-pause-toggle
           onClick={props.toggle}
@@ -215,13 +297,24 @@ export function Item() {
                   : 'text-muted-foreground/70',
               )}
               data-pause={state().paused ? (pausing() ? 'pausing' : 'paused') : 'running'}
-              title="Pause or continue all work"
+              title={
+                state().limit
+                  ? `${state().limit!.provider} rate limited ${state().limit!.model}, first in #${state().limit!.conversationId}: all work paused until Play${state().autoPlayAt === undefined ? '' : ' or auto-play'}`
+                  : 'Pause or continue all work'
+              }
             >
               {pausing() ? <Hourglass class="size-3" /> : <Pause class="size-3" />}
               {pausing() ? (
                 <>
                   Pausing…
                   <span class="max-md:hidden"> {tasks(state().running.length)} running</span>
+                </>
+              ) : state().limit ? (
+                <>
+                  Rate limited
+                  <span class="max-md:hidden">
+                    {` · ${state().limit?.provider} · ${state().limit?.model} · #${state().limit?.conversationId}`}
+                  </span>
                 </>
               ) : state().paused ? (
                 <>
@@ -245,8 +338,8 @@ export function Item() {
   )
 }
 
-const playConfirmation = 'Continues all paused work.'
-const playPausedWork = () =>
+export const playConfirmation = 'Continues all paused work.'
+export const playPausedWork = () =>
   api
     .action(PlayAction, null, { conversationId: ROOT })
     .catch((error: unknown) => notify({ level: 'error', message: errorMessage(error) }))
@@ -270,38 +363,13 @@ export function Play() {
 }
 
 export function Hint() {
-  const pause = useDocOf(() => ROOT, PauseDoc)
-  const cooldowns = useDocOf(() => ROOT, CooldownDoc)
-  const id = useConversationId()
-  const graph = useTasks()
-  const waiting = createMemo(() => {
-    const current = id()
-    const limits = cooldowns()?.cooldowns
-    if (pause()?.paused || current === undefined || !limits) return false
-    for (const [scope, conversations] of cooldownWaiters(graph())) {
-      if (limits[scope] && conversations.has(current)) return true
-    }
-    return false
-  })
+  const doc = useDocOf(() => ROOT, PauseDoc)
   return (
-    <Switch>
-      <Match when={pause()?.paused}>
-        <span class="flex items-center gap-1.5 text-warning" data-pause-hint>
-          <Pause aria-hidden="true" class="size-3" />
-          Paused — your message runs on Play
-        </span>
-      </Match>
-      <Match when={waiting()}>
-        <span
-          class="flex shrink-0 items-center gap-1.5 text-warning"
-          data-pause-cooldown-hint
-          title="Waiting on rate limit"
-        >
-          <Hourglass aria-hidden="true" class="size-3 shrink-0" />
-          <span class="md:hidden">Rate limit</span>
-          <span class="hidden md:inline">Waiting on rate limit</span>
-        </span>
-      </Match>
-    </Switch>
+    <Show when={doc()?.paused}>
+      <span class="flex items-center gap-1.5 text-warning" data-pause-hint>
+        <Pause class="size-3" />
+        Paused — your message runs on Play
+      </span>
+    </Show>
   )
 }

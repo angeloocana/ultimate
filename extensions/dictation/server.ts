@@ -4,10 +4,9 @@ import { join } from 'node:path'
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from '@earendil-works/chord/context'
 import { defineDoc, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { JsonObject, TaskId } from '@earendil-works/pi-durable'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { defineEffect, effectResult } from '../../lib/effect.ts'
 import type { EffectOutcome } from '../../lib/effect.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import { OPENAI_SECRET as SECRET } from '../../lib/openai.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { NO_TRANSCRIBER, transcribe, transcriber } from '../../lib/transcribe.ts'
@@ -48,7 +47,8 @@ const DEFAULTS: DictationSettings = {
 
 function dictationSettings(settings: JsonObject): DictationSettings {
   const stored = settings.dictation
-  const { talk, shortcut, cues, streaming, pauseMs } = isObject(stored) ? stored : {}
+  const { talk, shortcut, cues, streaming, pauseMs } =
+    stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
   return {
     talk: talk === 'hold' || talk === 'tap' ? talk : DEFAULTS.talk,
     shortcut: typeof shortcut === 'string' && shortcut.trim() ? shortcut : DEFAULTS.shortcut,
@@ -63,7 +63,7 @@ type Segment = { task?: TaskId<EffectOutcome<string>>; file?: string; text?: str
 type Input = { take: string; index: number; file: string }
 type Segments = { takes: Record<string, { at: number; segments: Record<string, Segment> }> }
 
-const SegmentsState = defineDoc<Segments>({
+export const SegmentsState = defineDoc<Segments>({
   kind: 'dictation.segments',
   version: 1,
   scope: 'conversation',
@@ -129,44 +129,34 @@ async function transcribeSegment(
     ?.segments[index]
   if (known?.text !== undefined) return known.text
   const file = `${index}.${randomUUID()}.wav`
-  const path = segmentFile(host, take, file)
   await mkdir(join(takes(host), take), { recursive: true })
-  let committed: { text?: string; task?: TaskId<EffectOutcome<string>>; mine: boolean }
-  try {
-    await writeFile(path, audio, { mode: 0o600 })
-    committed = await harness.commit(async (tx) => {
-      const doc = await tx.doc(SegmentsState, ROOT_CONVERSATION_ID)
-      const now = Date.now()
-      const kept = Object.fromEntries(
-        Object.entries(doc.takes).filter(
-          ([, each]) => now - each.at < KEPT_TAKE_MS || pending(each),
-        ),
-      )
-      const entry = kept[take] ?? { at: now, segments: {} }
-      const segment = entry.segments[index]
-      if (segment?.text !== undefined || segment?.task !== undefined)
-        return { text: segment.text, task: segment.task, mine: false }
-      const created = await tx.createTask(
-        effects.get(host)!.Segment,
-        { take, index, file },
-        {
-          conversationId: ROOT_CONVERSATION_ID,
-          ownership: { kind: 'conversation' },
-          background: true,
-        },
-      )
-      doc.takes = {
-        ...kept,
-        [take]: { ...entry, segments: { ...entry.segments, [index]: { task: created, file } } },
-      }
-      return { task: created, mine: true }
-    }, context)
-  } catch (error) {
-    await rm(path, { force: true })
-    throw error
-  }
-  const { text, task, mine } = committed
-  if (!mine) await rm(path, { force: true })
+  await writeFile(segmentFile(host, take, file), audio, { mode: 0o600 })
+  const { text, task, mine } = await harness.commit(async (tx) => {
+    const doc = await tx.doc(SegmentsState, ROOT_CONVERSATION_ID)
+    const now = Date.now()
+    const kept = Object.fromEntries(
+      Object.entries(doc.takes).filter(([, each]) => now - each.at < KEPT_TAKE_MS || pending(each)),
+    )
+    const entry = kept[take] ?? { at: now, segments: {} }
+    const segment = entry.segments[index]
+    if (segment?.text !== undefined || segment?.task !== undefined)
+      return { text: segment.text, task: segment.task, mine: false }
+    const created = await tx.createTask(
+      effects.get(host)!.Segment,
+      { take, index, file },
+      {
+        conversationId: ROOT_CONVERSATION_ID,
+        ownership: { kind: 'conversation' },
+        background: true,
+      },
+    )
+    doc.takes = {
+      ...kept,
+      [take]: { ...entry, segments: { ...entry.segments, [index]: { task: created, file } } },
+    }
+    return { task: created, mine: true }
+  }, context)
+  if (!mine) await rm(segmentFile(host, take, file), { force: true })
   if (text === undefined) return effectResult(harness, task!, withAbortSignal(signal, context))
   return text
 }
@@ -248,7 +238,8 @@ export const actions = {
   ),
 
   setSettings: implementAction(SetSettingsAction, async (args, { host }) => {
-    const { talk, shortcut, cues, streaming } = unwrap(args)
+    const { talk, shortcut, cues, streaming } =
+      args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (
       (talk !== undefined && talk !== 'hold' && talk !== 'tap') ||
       (shortcut !== undefined && (typeof shortcut !== 'string' || !shortcut.trim())) ||
@@ -261,7 +252,8 @@ export const actions = {
     let next = DEFAULTS
     await updateSettings(userSettingsPath(host.userHome), (settings) => {
       const stored = settings.dictation
-      const dictation: JsonObject = isObject(stored) ? stored : {}
+      const dictation: JsonObject =
+        stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
       if (talk !== undefined) dictation.talk = talk
       if (shortcut !== undefined) dictation.shortcut = shortcut
       if (cues !== undefined) dictation.cues = cues
@@ -273,7 +265,7 @@ export const actions = {
   }),
 
   transcribe: implementAction(TranscribeAction, async (args, { host, signal }) => {
-    const { audio, mimeType } = unwrap(args)
+    const { audio, mimeType } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (typeof audio !== 'string' || !audio || typeof mimeType !== 'string' || !mimeType)
       throw new Error('Expected { audio: base64, mimeType }')
     const bytes = audioBytes(audio)
@@ -281,7 +273,8 @@ export const actions = {
   }),
 
   segment: implementAction(SegmentAction, async (args, { host, signal }) => {
-    const { take, index, audio } = unwrap(args)
+    const { take, index, audio } =
+      args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (
       typeof take !== 'string' ||
       !TAKE_ID.test(take) ||

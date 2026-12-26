@@ -1,8 +1,7 @@
 import { defineExtension } from '@earendil-works/pi-durable'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
-import { isObject } from '../../lib/object.shared.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { ReadAloudApi } from '../read-aloud/api.ts'
 import type { ServerVoice } from '../read-aloud/refs.ts'
@@ -15,7 +14,9 @@ async function settings(host: ExtensionHost) {
   const user = await readSettings(userSettingsPath(host.userHome))
   const project = await host.projectSettings()
   const config: JsonObject = {}
-  for (const { sounds } of [user, project]) if (isObject(sounds)) Object.assign(config, sounds)
+  for (const { sounds } of [user, project])
+    if (sounds && typeof sounds === 'object' && !Array.isArray(sounds))
+      Object.assign(config, sounds)
   const command = config.command
   return {
     voice: config.voice === 'local' || config.voice === 'off' ? config.voice : 'openai',
@@ -35,7 +36,7 @@ export default defineExtension({ name: 'sounds' })
 
 export const actions = {
   say: implementAction(SayAction, async (args, { host, signal }) => {
-    const { text, voice } = unwrap(args)
+    const { text, voice } = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
     if (typeof text !== 'string' || !text.trim() || text.length > 300)
       throw new Error('Expected { text } of at most 300 characters')
     const config = await settings(host)

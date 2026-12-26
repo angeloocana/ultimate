@@ -1,21 +1,19 @@
 import type { ConversationId, EntryId, TaskId, Tx } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import { defineDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { ReportEntry, Standing, Subagents } from '../subagents/api.ts'
-import { BackgroundGroups } from '../coding-tools/api.ts'
-import { AskedCalls, Messages, MessageSent } from './api.ts'
+import { Standing } from '../subagents/api.ts'
+import { Messages, MessageSent } from './api.ts'
 import type { Message, Question } from './api.ts'
 import type { Via } from './refs.ts'
 import { checkQuestions, gist, openQuestion } from './questions.ts'
-import { plural } from '../../lib/format.shared.ts'
 import { answerable, isOwed, replacedBy } from '../../lib/message-state.shared.ts'
 import { UserInputEvent, writerOf } from '../../shared/events.ts'
 import type { Device } from '../../shared/events.ts'
 import { resolveImages } from '../../lib/images.ts'
 import type { ImagesRef } from '../../lib/images.ts'
-import { append } from './log.ts'
-import { parentOf, resolveRecipient, senderName, starterOf } from './addresses.ts'
+import { append, ConversationRequestReceipts } from './log.ts'
+import { actsFor, ownerOf, parentOf, resolveRecipient, senderName, starterOf } from './addresses.ts'
 import { delivery } from './delivery.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
@@ -24,16 +22,6 @@ const AtomicallyCommittedCallReceipts = defineDoc<{ ids: Record<string, number> 
   checkpointWhen: checkpointEvery(100),
   version: 1,
   scope: 'task',
-  initial: () => ({ ids: {} }),
-})
-
-const ConversationRequestReceipts = defineDoc<{ ids: Record<string, number> }>({
-  kind: 'board.requests',
-  checkpointWhen: checkpointEvery(100),
-  version: 1,
-  scope: 'conversation',
-  history: 'latest',
-  fork: 'initial',
   initial: () => ({ ids: {} }),
 })
 
@@ -53,29 +41,6 @@ const answerSummary = (text: string) => {
   return picks.length ? picks.join(' ') : (lines[0] ?? '')
 }
 
-async function checkChildWait(tx: Tx, branch: ConversationId, child: number, taskId?: TaskId) {
-  const { run, tools } = await tx.doc(LiveDoc, branch)
-  if (tools?.length !== 1 || tools[0].taskId !== taskId)
-    throw new Error('waitForChild ends your run: call message directly and alone.')
-  const input = run?.inputs.length === 1 ? await tx.submission(run.inputs[0]) : undefined
-  const report =
-    input?.type === 'input' && input.status === 'placed'
-      ? await tx.entry(ReportEntry, input.entry)
-      : undefined
-  if (!report || report.data.failed || report.data.sender !== child)
-    throw new Error(
-      'Use waitForChild only for a successful report from that child alone. Answer this run normally.',
-    )
-  const id = report.data.sender
-  if (
-    !(await tx.doc(Subagents, branch)).agents[id] ||
-    (await tx.conversation(id))?.owner?.conversationId !== branch
-  )
-    throw new Error(`Only wait for your own child. Use subagent list to check #${id}.`)
-  if (!(await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length)
-    throw new Error(`#${id} has no running background command. Check its latest report instead.`)
-}
-
 export async function send(
   host: ExtensionHost,
   from: ConversationId | 'user',
@@ -84,7 +49,6 @@ export async function send(
     text: string
     reply?: boolean
     steer?: boolean
-    waitForChild?: number
     re?: number
     images?: ImagesRef
     dismiss?: boolean
@@ -99,6 +63,7 @@ export async function send(
     note?: boolean
     device?: Device
     via?: Via
+    answeredIn?: ConversationId
     report?: boolean
     routed?: EntryId
     stillReports?: (tx: Tx) => Promise<boolean>
@@ -130,7 +95,8 @@ export async function send(
     throw new Error(
       `Subagents report to the conversation that started them: message only #${parent}. Your final answer reaches it anyway.`,
     )
-  const to = await resolveRecipient(host, input.to, from, ctx)
+  const addressed = await resolveRecipient(host, input.to, from, ctx)
+  const to = typeof addressed === 'number' ? await ownerOf(host, addressed, ctx) : addressed
   const toOwnSubagent =
     from !== 'user' && typeof to === 'number' && (await parentOf(host, to, ctx)) === from
   if (input.reply === true && from !== 'user' && to !== 'user')
@@ -149,8 +115,11 @@ export async function send(
     branchStarter !== undefined && Object.values(standing ?? {}).includes(branchStarter)
       ? branchStarter
       : primaryId
-  const watcher =
-    watcherId === undefined ? undefined : await host.harness().conversation(watcherId, ctx)
+  const noteTo =
+    options.answeredIn !== undefined && (await actsFor(host, options.answeredIn, ctx)) === watcherId
+      ? options.answeredIn
+      : watcherId
+  const watcher = noteTo === undefined ? undefined : await host.harness().conversation(noteTo, ctx)
   return host.harness().commit(async (tx) => {
     const receipt =
       taskId === undefined ? undefined : await tx.doc(AtomicallyCommittedCallReceipts, taskId)
@@ -161,11 +130,6 @@ export async function send(
     if (requestId !== undefined && requests?.ids[requestId] !== undefined)
       return requests.ids[requestId]
     if (callId !== undefined && receipt?.ids[callId] !== undefined) return receipt.ids[callId]
-    if (input.waitForChild !== undefined) {
-      if (from === 'user' || parent !== undefined || starter !== to)
-        throw new Error('Only a branch can use waitForChild, in a message to its starter.')
-      await checkChildWait(tx, from, input.waitForChild, taskId)
-    }
     const stillTakes = (m: Message) => (input.dismiss ? openQuestion(m) : answerable(m))
     let answersReplaced: number | undefined
     if (answerId !== undefined) {
@@ -215,8 +179,6 @@ export async function send(
       ...(via ? { via } : {}),
       ...(from === 'user' && !via && device ? writerOf(device) : {}),
     })
-    if (to === 'user' && message.reply && typeof from === 'number' && callId !== undefined)
-      (await tx.doc(AskedCalls, from)).calls.push(callId)
     const askerKeepsOneCard =
       to === 'user' &&
       message.reply &&
@@ -231,7 +193,7 @@ export async function send(
     if (watcherId !== undefined) {
       const asked = to === 'user' && message.reply && from !== watcherId && typeof from === 'number'
       const answered =
-        from === 'user' && answerId !== undefined && typeof to === 'number' && to !== watcherId
+        from === 'user' && answerId !== undefined && typeof to === 'number' && to !== noteTo
       const notification = asked
         ? {
             kind: 'board.asked' as const,
@@ -240,7 +202,7 @@ export async function send(
               from,
               ...(callId === undefined ? {} : { call: callId }),
               summary: questions?.length
-                ? `asks you ${plural(questions.length, 'question')} · ${questions[0].text}`
+                ? `asks you ${questions.length} question${questions.length === 1 ? '' : 's'} · ${questions[0].text}`
                 : `asks you · ${input.text.split('\n')[0]}`,
             },
             content: `#${from} asked the user (message ${message.id}): ${gist(message)}. The user answers there; their answer reaches you as a note.`,

@@ -1,11 +1,13 @@
+import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import type { ConversationId, ToolExecutionApi } from '@earendil-works/pi-durable'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   cp,
   lstat,
   mkdtemp,
   mkdir,
   readdir,
+  readFile,
   realpath,
   rename,
   rm,
@@ -16,8 +18,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
-import { StringDecoder } from 'node:string_decoder'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@earendil-works/chord/context'
 import { int, nullable, obj, opt, str } from '@earendil-works/pi-schema'
 import { getAgentDir } from '@earendil-works/pi-coding-agent'
@@ -32,14 +33,8 @@ import { WorkspacesApi } from '../workspaces/api.ts'
 import type { WorkspaceService } from '../workspaces/api.ts'
 import { cleanPreview, makeOwnerWritable, sweepPreviews } from './cleanup.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { sliceWholeEnd } from '../../lib/format.shared.ts'
 import { git, isolatable } from '../../lib/git.ts'
-import { isPositiveSafeInteger } from '../../lib/ids.shared.ts'
-import { readJson, updateJson } from '../../lib/json-file.ts'
-import { worktreeBranchPrefix } from '../../lib/project-paths.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import {
-  errorMessage,
   ignoring,
   isMissing,
   rebuiltOnOpen,
@@ -66,7 +61,7 @@ export async function previewModelSetting(
   const project = await host.projectSettings()
   for (const settings of [project, user]) {
     const instance = settings.instance
-    if (isObject(instance))
+    if (instance && typeof instance === 'object' && !Array.isArray(instance))
       if (Object.hasOwn(instance, 'model')) {
         const { model } = instance
         if (model === null) return undefined
@@ -98,6 +93,8 @@ const PRIVATE_CONFIG_COPIES = [
   'onboarding.json',
   'secrets.json',
   'claude-accounts.json',
+  'AGENTS.md',
+  'CLAUDE.md',
   'agents',
   'skills',
   'extensions',
@@ -155,8 +152,11 @@ export async function linkHome(from: string, to: string) {
   }
 }
 
-function guardConfig(prefix: string) {
-  const previewBranchPrefix = ` refs/heads/${prefix}`
+export const previewBranch = (home: string) =>
+  `ultimate/${createHash('sha256').update(home).digest('hex').slice(0, 6)}-preview`
+
+export function guardConfig(branch: string) {
+  const previewBranchPrefix = ` refs/heads/${branch.slice(0, branch.lastIndexOf('-') + 1)}`
   const rejectNonPreviewRefTransaction = `[ "$1" != prepared ] || ! grep -E ' refs/(heads|tags)/' | grep -qvF '${previewBranchPrefix}' || { echo 'A preview moves only its own branches.' >&2; exit 1; } #`
   return [
     '[url "ultimate-preview-never-pushes://"]',
@@ -261,12 +261,12 @@ const info = ({ id, url, home, pid, conversationId }: Instance) => ({
   conversationId,
 })
 const live = (item: Instance) => item.child.exitCode === null && item.child.signalCode === null
-function running(host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home' | 'notice'>) {
+function running(host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home'>) {
   const instances: Map<string, Instance> = host.resource('instance', () => {
     host.onClose(async () => {
       const served = [...instances.values()].filter((item) => item.url)
       await Promise.all([...instances.keys()].map((id) => stop(instances, id)))
-      for (const item of served) await remember(host, item)
+      for (const item of served) remember(host, item)
     })
     return new Map<string, Instance>()
   })
@@ -287,37 +287,27 @@ const listed = ({
 })
 type Listed = ReturnType<typeof listed>
 const portOf = (url: string) => new URL(url).port
-const stoppedPath = (home: string) => join(home, 'previews.json')
-const isListed = (item: unknown): item is Listed =>
-  isObject(item) &&
-  typeof item.id === 'string' &&
-  typeof item.url === 'string' &&
-  URL.canParse(item.url) &&
-  isPositiveSafeInteger(item.conversationId)
-
-export async function readStopped(path: string): Promise<Listed[]> {
-  const saved = await readJson<unknown>(path, [])
-  if (!Array.isArray(saved) || !saved.every(isListed))
-    throw new Error(`Invalid stopped previews in ${path}`)
-  return saved
-}
-
-export async function remember(
-  host: Pick<ExtensionHost, 'home' | 'notice'>,
+export const stopped = (host: Pick<ExtensionHost, 'resource' | 'home'>) =>
+  host.resource('instance.stopped', () => {
+    const byPort = new Map<string, Listed>()
+    try {
+      const saved = JSON.parse(readFileSync(join(host.home, 'previews.json'), 'utf8')) as Listed[]
+      for (const item of saved) byPort.set(portOf(item.url), item)
+    } catch (error) {
+      meansNone(error)
+    }
+    return byPort
+  })
+export function remember(
+  host: Pick<ExtensionHost, 'resource' | 'home'>,
   item: Pick<Instance, 'id' | 'url' | 'conversationId'>,
 ) {
   if (item.conversationId === undefined) return
-  const entry = listed({ ...item, conversationId: item.conversationId })
-  const port = portOf(entry.url)
-  const path = stoppedPath(host.home)
-  try {
-    await updateJson(path, readStopped, (saved) => {
-      const others = saved.filter((preview) => portOf(preview.url) !== port)
-      saved.splice(0, saved.length, ...others.slice(-49), entry)
-    })
-  } catch (error) {
-    host.notice(`Could not save stopped previews to ${path}: ${String(error)}`)
-  }
+  const byPort = stopped(host)
+  byPort.delete(portOf(item.url))
+  byPort.set(portOf(item.url), listed({ ...item, conversationId: item.conversationId }))
+  for (const port of [...byPort.keys()].slice(0, -50)) byPort.delete(port)
+  writeFileSync(join(host.home, 'previews.json'), JSON.stringify([...byPort.values()]))
 }
 function stop(instances: Map<string, Instance>, id: string) {
   const instance = instances.get(id)
@@ -348,25 +338,13 @@ async function stopInstance(instances: Map<string, Instance>, instance: Instance
   instances.delete(instance.id)
 }
 
-const reportedTailscale = new Map<string, string>()
-
-async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome' | 'notice'>) {
+async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome'>) {
   const published = host.want(TailscaleApi)?.status().url
   if (!published) return new Map<number, string>()
-  const path = join(host.userHome, '.ultimate/tailscale.json')
   let registry: { ports?: Record<string, { port: number; owner: string }> }
   try {
-    const raw = await readJson<unknown>(path, {})
-    if (!isObject(raw) || (raw.ports !== undefined && !isObject(raw.ports)))
-      throw new Error('Expected a JSON object')
-    registry = raw
-    reportedTailscale.delete(path)
-  } catch (error) {
-    const message = `${path}: ${errorMessage(error)}`
-    if (reportedTailscale.get(path) !== message) {
-      reportedTailscale.set(path, message)
-      host.notice(message)
-    }
+    registry = JSON.parse(await readFile(join(host.userHome, '.ultimate/tailscale.json'), 'utf8'))
+  } catch {
     return new Map<number, string>()
   }
   const { hostname } = new URL(published)
@@ -379,7 +357,7 @@ async function tailnet(host: Pick<ExtensionHost, 'want' | 'userHome' | 'notice'>
 }
 
 async function listedPreviews(
-  host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home' | 'want' | 'userHome' | 'notice'>,
+  host: Pick<ExtensionHost, 'resource' | 'onClose' | 'home' | 'want' | 'userHome'>,
 ) {
   const addresses = await tailnet(host)
   return [...running(host).values()]
@@ -392,29 +370,22 @@ async function listedPreviews(
 }
 
 export const actions: Record<string, ExtensionAction> = {
-  list: implementAction(ListAction, async (_args, { host }) => {
-    const [previews, saved] = await Promise.all([
-      listedPreviews(host),
-      readStopped(stoppedPath(host.home)),
-    ])
-    return [
-      ...previews,
-      ...saved
-        .filter((item) => !previews.some((run) => run.url === item.url))
-        .map((item) => ({ ...item, running: false })),
-    ]
-  }),
+  list: implementAction(ListAction, async (_args, { host }) => [
+    ...(await listedPreviews(host)),
+    ...[...stopped(host).values()]
+      .filter((item) => ![...running(host).values()].some((run) => run.url === item.url))
+      .map((item) => ({ ...item, running: false })),
+  ]),
 }
 
 async function previewGit(project: string, home: string) {
   const checkout = await isolatable(project)
   if ('reason' in checkout) return undefined
-  const prefix = worktreeBranchPrefix(home)
-  const branch = `${prefix}preview`
+  const branch = previewBranch(home)
   if (!(await git(project, 'branch', '--list', branch))) await git(project, 'branch', branch)
   const common = await git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir')
   const config = join(home, 'preview.gitconfig')
-  await writeFile(config, guardConfig(prefix))
+  await writeFile(config, guardConfig(branch))
   return { common: await realpath(common), branch, config }
 }
 
@@ -581,50 +552,42 @@ export default function instanceExtension(
       pendingHome = undefined
       starts.pending--
       reserved = false
-      const append = (text: string) => {
-        if (!text) return
-        item.output = sliceWholeEnd((item.output + text).split('\n').slice(-200).join('\n'), 100000)
+      const append = (chunk: Buffer) => {
+        item.output = sliceWholeEnd(
+          (item.output + chunk.toString()).split('\n').slice(-200).join('\n'),
+          100000,
+        )
       }
       const notReady = () => new Error(`Instance did not become ready:\n${item.output}`)
-      const { promise: serving, resolve, reject } = Promise.withResolvers<void>()
-      let stdout = ''
-      const readStdout = (text: string) => {
-        append(text)
-        const lines = (stdout + text).split('\n')
-        stdout = sliceWholeEnd(lines.pop()!, 10000)
-        for (const line of lines) {
-          const match = /^Ultimate: (http:\/\/127\.0\.0\.1:([1-9]\d*))\r?$/.exec(line)
-          if (match && live(item)) {
-            item.url = match[1]
-            resolve()
+      const serving = new Promise<void>((resolve, reject) => {
+        let stdout = ''
+        child.stdout?.on('data', (chunk: Buffer) => {
+          append(chunk)
+          stdout += chunk.toString()
+          const lines = stdout.split('\n')
+          stdout = sliceWholeEnd(lines.pop()!, 10000)
+          for (const line of lines) {
+            const match = /^Ultimate: (http:\/\/127\.0\.0\.1:([1-9]\d*))\r?$/.exec(line)
+            if (match) {
+              item.url = match[1]
+              resolve()
+            }
           }
-        }
-      }
-      for (const [stream, consume] of [
-        [child.stdout, readStdout],
-        [child.stderr, append],
-      ] as const) {
-        const decoder = new StringDecoder('utf8')
-        stream?.on('data', (chunk: Buffer) => consume(decoder.write(chunk)))
-        stream?.once('end', () => consume(decoder.end()))
-      }
-      child.on('error', (error) => {
-        append(String(error))
-        reject(notReady())
+        })
+        child.on('error', (error) => {
+          item.output += String(error)
+          reject(notReady())
+        })
+        child.on('exit', () => reject(notReady()))
+        const signal = context.abortSignal
+        if (signal?.aborted) reject(signal.reason)
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
       })
-      child.on('close', () => reject(notReady()))
-      const signal = context.abortSignal
-      const abort = () => reject(signal?.reason)
-      if (signal?.aborted) abort()
-      else signal?.addEventListener('abort', abort, { once: true })
+      child.stderr?.on('data', append)
       try {
-        try {
-          output(`Starting ${id}\n`)
-          await within(60000, serving, notReady, signal)
-        } finally {
-          signal?.removeEventListener('abort', abort)
-        }
-        signal?.throwIfAborted()
+        output(`Starting ${id}\n`)
+        await within(60000, serving, notReady, context.abortSignal)
+        context.abortSignal?.throwIfAborted()
         return info(item)
       } catch (error) {
         await stop(instances, id)
@@ -702,7 +665,7 @@ export default function instanceExtension(
       for (const item of instances.values()) {
         if (item.conversationId === undefined || !concluded.has(item.conversationId)) continue
         await stop(instances, item.id)
-        if (item.url) await remember(host, item)
+        if (item.url) remember(host, item)
         ended.push(item.id)
       }
       return ended
@@ -742,7 +705,7 @@ export default function instanceExtension(
             else if (args.action === 'stop') {
               const item = instances.get(args.id ?? '')
               await stop(instances, args.id ?? '')
-              if (item?.url) await remember(host, item)
+              if (item?.url) remember(host, item)
               result = { stopped: args.id }
             } else if (args.action === 'logs') {
               const item = instances.get(args.id ?? '')

@@ -3,7 +3,6 @@ import type { JSX } from '@solidjs/web'
 import { For, Show } from 'solid-js'
 import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control.solid.tsx'
 import { ROOT, cn, useAction, useSystem } from '@/sdk/solid'
-import { isObject } from '../../lib/object.shared.ts'
 import type { ExtensionInfo, SystemInfo } from '../../shared/protocol.ts'
 import { ExtensionsAction } from './refs.ts'
 
@@ -34,7 +33,10 @@ export function useDescribed() {
 export function projectLists(system: SystemInfo) {
   const extensions = system.project.settings.extensions
   const names = (key: string) => {
-    const value = isObject(extensions) ? extensions[key] : undefined
+    const value =
+      extensions && typeof extensions === 'object' && !Array.isArray(extensions)
+        ? extensions[key]
+        : undefined
     return Array.isArray(value)
       ? value.filter((name): name is string => typeof name === 'string')
       : []

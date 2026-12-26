@@ -4,7 +4,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { providerKeyStandsIn } from '../../lib/openai.ts'
 import { secretMetadata, validateName, validateValue } from '../../lib/secrets.ts'
 import { writeSecret } from './store.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { SecretsApi } from './api.ts'
 import { DeleteAction, ListAction, SetAction } from './refs.ts'
 
@@ -12,7 +12,6 @@ export default function secrets(host: ExtensionHost) {
   host.implement(SecretsApi, { set: (name, value) => writeSecret(host.userHome, name, value) })
   return defineExtension({ name: 'secrets' })
 }
-export const userActions = ['set', 'delete']
 export const traceSealed = true
 
 export const actions: Record<string, ExtensionAction> = {
@@ -53,17 +52,17 @@ export const actions: Record<string, ExtensionAction> = {
     return [...items.values()].toSorted((a, b) => a.name.localeCompare(b.name))
   }),
   set: implementAction(SetAction, async (args, { host }) => {
-    const { name, value } = unwrap(args)
-    validateName(name)
-    validateValue(value)
-    const written = await writeSecret(host.userHome, name, value)
+    const input = args as { name?: unknown; value?: unknown } | null
+    validateName(input?.name)
+    validateValue(input?.value)
+    const written = await writeSecret(host.userHome, input.name, input.value)
     await host.modelRuntime.refresh({ allowNetwork: false })
     return written
   }),
   delete: implementAction(DeleteAction, async (args, { host }) => {
-    const { name } = unwrap(args)
-    validateName(name)
-    const written = await writeSecret(host.userHome, name)
+    const input = args as { name?: unknown } | null
+    validateName(input?.name)
+    const written = await writeSecret(host.userHome, input.name)
     await host.modelRuntime.refresh({ allowNetwork: false })
     return written
   }),

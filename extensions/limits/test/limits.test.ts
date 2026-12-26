@@ -12,9 +12,8 @@ import {
 import type { Extension } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apis, until } from '../../../test/helpers.ts'
-import { LimitsApi } from '../api.ts'
 import { claudeReading, codexReading } from '../readings.ts'
-import limits, { apply, CODEX_EVERY, codexDue, docs, fetchCodex } from '../server.ts'
+import limits, { apply, docs, fetchCodex } from '../server.ts'
 import type { LimitsState } from '../refs.ts'
 
 const now = Date.parse('2026-11-29T12:00:00Z')
@@ -68,22 +67,6 @@ it('reads the Codex usage response and refuses one without windows', () => {
   expect(codexReading({ error: 'unavailable' }, now)).toBeUndefined()
 })
 
-it('reads Codex usage without an account header for an opaque token', async () => {
-  const token = 'opaque-token'
-  const request = vi.fn<typeof fetch>(async () =>
-    Response.json({
-      rate_limit: { primary_window: { used_percent: 65, limit_window_seconds: 604800 } },
-    }),
-  )
-  expect(await fetchCodex(async () => token, now, request)).toEqual({
-    at: now,
-    windows: [{ name: 'seven_day', used: 65 }],
-  })
-  const headers = new Headers(request.mock.calls[0]?.[1]?.headers)
-  expect(headers.get('authorization')).toBe(`Bearer ${token}`)
-  expect(headers.has('chatgpt-account-id')).toBe(false)
-})
-
 it('keeps the last Codex windows when a refresh fails, and never stores provider text', async () => {
   const doc: LimitsState = { readings: {} }
   const good = codexReading(
@@ -114,12 +97,6 @@ it('keeps the last Codex windows when a refresh fails, and never stores provider
   expect(logged.join('\n')).not.toContain('secret')
 })
 
-it('asks Codex at most once every 10 minutes, failed asks included', () => {
-  expect(codexDue(undefined, now)).toBe(true)
-  expect(codexDue({ readings: {}, codexAskedAt: now - CODEX_EVERY + 1 }, now)).toBe(false)
-  expect(codexDue({ readings: {}, codexAskedAt: now - CODEX_EVERY }, now)).toBe(true)
-})
-
 async function launch(storage = new MemoryStorage(), codex = false, seed?: LimitsState) {
   const models = createModels()
   const faux = fauxProvider({ provider: 'claude-code' })
@@ -128,9 +105,8 @@ async function launch(storage = new MemoryStorage(), codex = false, seed?: Limit
   const registry = createRegistry()
   let harness!: Harness
   const openers: (() => Promise<void>)[] = []
-  const services = apis()
   const host = {
-    ...services,
+    ...apis(),
     harness: () => harness,
     onOpen: (opener: () => Promise<void>) => void openers.push(opener),
     modelRuntime: {
@@ -150,7 +126,7 @@ async function launch(storage = new MemoryStorage(), codex = false, seed?: Limit
       context,
     )
   for (const opener of openers) await opener()
-  return { harness, faux, storage, limits: services.want(LimitsApi)! }
+  return { harness, faux, storage }
 }
 
 it('a failed Codex request is not repeated by a reopen within 10 minutes', async () => {
@@ -174,7 +150,7 @@ it('a failed Codex request is not repeated by a reopen within 10 minutes', async
 })
 
 it("a Claude Code answer in any conversation updates conversation 1's reading", async () => {
-  const { harness, faux, limits: service } = await launch()
+  const { harness, faux } = await launch()
   const child = await harness.createConversation(
     {
       ownership: { kind: 'ownerless' },
@@ -185,9 +161,10 @@ it("a Claude Code answer in any conversation updates conversation 1's reading", 
   faux.setResponses([{ ...fauxAssistantMessage('ok'), diagnostics: [rateLimit] }])
   const run = await child.submit({ type: 'input', content: 'hi' }, context)
   expect((await run.wait(context)).status).toBe('done')
-  const read = () => service.reading('claude-code')
-  await until(async () => !!(await read()))
-  expect((await read())!.windows.map((window) => window.used)).toEqual([49, 100])
-  expect(await service.reading('openai-codex')).toBeUndefined()
+  const read = () => harness.snapshot(docs[0], ROOT_CONVERSATION_ID, context)
+  await until(async () => !!(await read())?.readings['claude-code'])
+  expect((await read())!.readings['claude-code'].windows.map((window) => window.used)).toEqual([
+    49, 100,
+  ])
   expect(await harness.snapshot(docs[0], child.id, context)).toBeUndefined()
 })

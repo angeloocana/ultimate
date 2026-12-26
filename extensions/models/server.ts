@@ -13,7 +13,7 @@ import {
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Family, LoginChanged } from './api.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import {
   AnswerAction,
@@ -32,7 +32,6 @@ import { DEFAULT_FAMILY } from '../../lib/families.shared.ts'
 import { familiesView, saveFamilies, setDefault } from './families.ts'
 import { checkLogin, fallback, loginChecks as newLoginChecks } from './fallback.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
-import { isObject } from '../../lib/object.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 type MutableJson<T> = T extends readonly (infer U)[]
@@ -41,7 +40,7 @@ type MutableJson<T> = T extends readonly (infer U)[]
     ? { -readonly [K in keyof T]: MutableJson<T[K]> }
     : T
 type PromptWithoutSignal<T> = T extends AuthPrompt ? Omit<T, 'signal'> : never
-type LoginFlow = {
+export type LoginFlow = {
   provider: string
   type: AuthType
   status: 'running' | 'complete' | 'cancel' | 'error'
@@ -78,7 +77,7 @@ function liveFlows(host: ExtensionHost) {
 }
 
 const field = <Name extends string>(args: ActionInput<Record<Name, unknown>>, name: Name) =>
-  unwrap(args)[name]
+  args && typeof args === 'object' && !Array.isArray(args) ? args[name] : undefined
 function text<Name extends string>(args: ActionInput<Record<Name, unknown>>, name: Name) {
   const value = field(args, name)
   if (typeof value !== 'string' || !value) throw new Error(`Expected ${name}`)
@@ -91,10 +90,9 @@ function running(host: ExtensionHost, args: ActionInput<{ flowId: string }>) {
 }
 const withoutUndefined = <T>(value: T): MutableJson<T> => JSON.parse(JSON.stringify(value))
 
-export const userActions = ['login', 'answer', 'cancel', 'logout']
 export const traceSealed = true
 
-const invalidateLoginHealthBestEffort = async (host: ActionContext['host'], provider: string) =>
+const recordLoginChangeBestEffort = async (host: ActionContext['host'], provider: string) =>
   host
     .harness()
     .commit((tx) => host.emit(tx, LoginChanged, { provider }), context)
@@ -105,7 +103,8 @@ const invalidateLoginHealthBestEffort = async (host: ActionContext['host'], prov
 export const actions = {
   families: implementAction(FamiliesAction, (_args, { host }) => familiesView(host)),
   saveFamilies: implementAction(SaveFamiliesAction, (args, { host }) => {
-    if (!isObject(args)) throw new Error('Expected families')
+    if (!args || typeof args !== 'object' || Array.isArray(args))
+      throw new Error('Expected families')
     return saveFamilies(host, args as SaveFamilies)
   }),
   setFamily: implementAction(SetFamilyAction, async (args, { host, conversationId }) => {
@@ -216,7 +215,7 @@ export const actions = {
         .then(() => (signal.aborted ? 'cancel' : 'complete'), credentialSafeLoginRejection)
         .then(async (status) => {
           live.delete(flowId)
-          if (status === 'complete') await invalidateLoginHealthBestEffort(host, provider)
+          if (status === 'complete') await recordLoginChangeBestEffort(host, provider)
           return queueLoginDocumentUpdate((state) => {
             state.status = status
             delete state.prompt
@@ -243,7 +242,7 @@ export const actions = {
   logout: implementAction(LogoutAction, async (args, { host }) => {
     const provider = text(args, 'provider')
     await host.modelRuntime.logout(provider)
-    await invalidateLoginHealthBestEffort(host, provider)
+    await recordLoginChangeBestEffort(host, provider)
     return null
   }),
   refreshCatalog: implementAction(RefreshCatalogAction, async (_args, { host, signal }) => {
@@ -271,7 +270,7 @@ export default function models(host: ExtensionHost) {
     name: 'models',
     hooks: [
       hook(GenerationTask, {
-        // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.10.0 — patched transactional beforeInput hook.
         prepareInput: async ({ conversationId }, ctx) => {
           const agent = await host.harness().snapshot(AgentDoc, conversationId, ctx)
           await checkLogin(host, conversationId, agent?.model, loginChecks)

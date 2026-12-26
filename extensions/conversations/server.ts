@@ -1,11 +1,7 @@
-import {
-  conversationIdentity,
-  isConversationIdList,
-  parseConversationId,
-} from '../../lib/ids.shared.ts'
-import type { ConversationId, Cursor, ModelRef, Tx } from '@earendil-works/pi-durable'
-import { join } from 'node:path'
 import { sliceWhole } from '../../lib/format.shared.ts'
+import { conversationIdentity, parseConversationId } from '../../lib/ids.shared.ts'
+import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
+import { join } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from '@earendil-works/chord/context'
@@ -23,25 +19,25 @@ import { UiState } from '../../shared/ui-state.ts'
 import {
   accountResponse,
   askSummaryModel,
-  requestSummary,
+  featureIn,
   setAutomaticSummaries,
+  setFeature,
   Summaries,
   summaryBehavior,
   summaryHistory,
 } from './summary.ts'
 import { summaryModel, summaryModelSetting, summaryModelStatus } from './summary-model.ts'
 import { parseSummaryModel } from './summary-model-ref.shared.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import type { ActionInput } from '../../lib/actions.ts'
-import { chapterHolding } from '../../lib/chapters.ts'
 import { updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { overviewBehavior } from './overview.ts'
 import { activityBehavior } from './activity.ts'
 import { activityStats } from './activity-stats.ts'
 import { compactionEvents } from './compactions.ts'
 import { contextBehavior } from './context.ts'
-import { concludedIn, concludedOnceIn } from './projection.ts'
-import { SubmitAfter, submitAfter } from './submit.ts'
+import { concludedIn, concludedOnceIn, ownerIn } from './projection.ts'
+import { answers, SubmitAfter, submitAfter } from './submit.ts'
 import {
   ContextUsageDoc,
   ConversationsApi,
@@ -49,8 +45,7 @@ import {
   Overview,
   Previews,
   Release,
-  SummaryAdmission,
-  Trees,
+  Thread,
 } from './api.ts'
 import {
   ActivityAction,
@@ -74,7 +69,7 @@ const Fixed = defineDoc<{ fixed?: true }>({
   initial: () => ({}),
 })
 
-export const docs = [Summaries, Overview, Fixed, ContextUsageDoc, Marks]
+export const docs = [Summaries, Overview, Fixed, ContextUsageDoc, Marks, Thread]
 
 const IdentityAtContextHead = defineDoc<{ head?: number }>({
   kind: 'conversations.identity',
@@ -105,25 +100,13 @@ async function identityNoteOncePerContextHead(tx: Tx, id: ConversationId) {
 const record = (host: Pick<ExtensionHost, 'harness'>, id: ConversationId, caller: Context) =>
   host.harness().commit((tx) => tx.conversation(id), caller)
 
-async function unknownConversation(
-  host: Pick<ExtensionHost, 'home' | 'chapter'>,
-  id: ConversationId,
-  verb: string,
-): Promise<Error> {
-  const chapter = await chapterHolding(host.home, host.chapter.name, id)
-  if (!chapter) return new Error(`Unknown conversation ${id}`)
-  return new Error(
-    `Unknown conversation ${id}: chapter ${chapter} holds it, and a closed chapter's conversations cannot be ${verb} here. Its history is still readable, as in entries(${id}, { chapter: '${chapter}' }).`,
-  )
-}
-
 async function topLevelId(host: ExtensionHost, args: ActionInput<{ id: number }>) {
-  const value = unwrap(args).id
+  const value = args && typeof args === 'object' && !Array.isArray(args) ? args.id : undefined
   if (typeof value !== 'number' || !Number.isInteger(value))
     throw new Error('Expected a conversation id')
   const id = parseConversationId(value)
   const found = await record(host, id, context)
-  if (!found) throw await unknownConversation(host, id, 'reached')
+  if (!found) throw new Error(`Unknown conversation ${id}`)
   if (found.owner) throw ownedError(id, found.owner.conversationId)
   return id
 }
@@ -133,14 +116,9 @@ const ownedError = (id: ConversationId, owner: ConversationId) =>
     `#${id} is a subagent of #${owner}, not a top-level conversation; it concludes with its owner`,
   )
 
-async function refuseFixed(
-  host: Pick<ExtensionHost, 'want'>,
-  tx: Tx,
-  id: ConversationId,
-  verb: string,
-) {
-  if (await host.want(Trees)?.isRoot(tx, id))
-    throw new Error(`#${id} is a root; roots cannot be ${verb}`)
+async function refuseFixed(tx: Tx, id: ConversationId, verb: string) {
+  if (id === ROOT_CONVERSATION_ID)
+    throw new Error(`#${id} holds the project's shared state and cannot be ${verb}`)
   if ((await tx.doc(Fixed, id)).fixed)
     throw new Error(`#${id} is a standing agent; standing agents cannot be ${verb}`)
 }
@@ -164,12 +142,9 @@ export const actions = {
   activity: implementAction(ActivityAction, (args, { host, signal }) =>
     activityStats(host.harness(), conversationIds(args), withAbortSignal(signal, context)),
   ),
-  conclude: implementAction(ConcludeAction, async (args, { host, conversationId, device, by }) => {
-    const ids = conversationIds(args)
-    const force = unwrap(args).force === true
-    const refuseBusy = !device && by.source === 'agent' && !force
-    return concludeAndStopOtherTrees(host, ids, device ? undefined : conversationId, refuseBusy)
-  }),
+  conclude: implementAction(ConcludeAction, async (args, { host, conversationId, device }) =>
+    concludeAndStopOtherTrees(host, conversationIds(args), device ? undefined : conversationId),
+  ),
   resume: implementAction(ResumeAction, async (args, { host }) => {
     const ids = conversationIds(args)
     const resumed = await resume(host, ids)
@@ -197,7 +172,7 @@ export const actions = {
     return effectiveSummaryModel(host)
   }),
   setSummaryModel: implementAction(SetSummaryModelAction, async (args, { host }) => {
-    const value = unwrap(args).value
+    const value = args && typeof args === 'object' && !Array.isArray(args) ? args.value : undefined
     if (value !== null && (typeof value !== 'string' || !parseSummaryModel(value)))
       throw new Error('Expected value "provider/id[:thinking]" or null')
     if ((await summaryModelSetting(host)).source === 'project')
@@ -215,66 +190,50 @@ export const actions = {
 async function concludeAndStopOtherTrees(
   host: ExtensionHost,
   ids: ConversationId[],
-  from: ConversationId | undefined,
-  refuseBusy: boolean,
+  from?: ConversationId,
 ) {
   const harness = host.harness()
-  const { concluded, skipped, tree, busy, refused } = await harness.commit(async (tx) => {
-    await validateConclusion(host, tx, ids)
-    const topLevel: ConversationId[] = []
-    const subagents: { id: ConversationId; owner: ConversationId }[] = []
-    for (const id of ids) {
-      const owner = (await tx.conversation(id))?.owner?.conversationId
-      if (owner === undefined) topLevel.push(id)
-      else subagents.push({ id, owner })
-    }
-    const owned = await ownedTree(tx, topLevel)
-    const foreground = await foregroundConversations(tx)
-    const refusedRoots = new Set<ConversationId>()
-    if (refuseBusy) {
-      for (const [id, root] of owned) if (foreground.has(id)) refusedRoots.add(root)
-    }
-    const accepted = topLevel.filter((id) => !refusedRoots.has(id))
-    const acceptedTree = [...owned].filter(([, root]) => !refusedRoots.has(root)).map(([id]) => id)
-    if (accepted.length) await recordConclusion(host, tx, accepted, acceptedTree, from ?? 'user')
-    return {
-      concluded: accepted,
-      skipped: subagents,
-      tree: acceptedTree,
-      busy: foreground,
-      refused: topLevel
-        .filter((id) => refusedRoots.has(id))
-        .map((id) => ({ id, reason: 'busy: pass force: true to stop it' })),
-    }
-  }, context)
-  if (!concluded.length) return { concluded, skipped, stopped: [], previews: [], kept: [], refused }
-
+  const { concluded, skipped, tree, callerWouldWaitForItself } = await harness.commit(
+    async (tx) => {
+      const topLevel: ConversationId[] = []
+      const subagents: { id: ConversationId; owner: ConversationId }[] = []
+      for (const id of ids) {
+        const owner = (await tx.conversation(id))?.owner?.conversationId
+        if (owner === undefined) topLevel.push(id)
+        else subagents.push({ id, owner })
+      }
+      const owned = topLevel.length
+        ? await concludeIn(host, tx, topLevel, from ?? 'user')
+        : new Set<ConversationId>()
+      return {
+        concluded: topLevel,
+        skipped: subagents,
+        tree: owned,
+        callerWouldWaitForItself: from !== undefined && owned.has(from),
+      }
+    },
+    context,
+  )
   const stopped: ConversationId[] = []
-  if (from === undefined || !tree.includes(from)) {
-    stopped.push(...tree.filter((id) => busy.has(id)).toSorted((a, b) => a - b))
+  if (!callerWouldWaitForItself) {
+    const busy = new Set(
+      (await harness.inspect(context)).tasks.flatMap(({ record: task }) =>
+        task.conversationId !== undefined && !task.background ? [task.conversationId] : [],
+      ),
+    )
+    stopped.push(...[...tree].filter((id) => busy.has(id)).toSorted((a, b) => a - b))
+    const includeBackgroundTasks = true
     for (const id of concluded)
-      await (await harness.conversation(id, context))?.abort(context, { background: true })
+      await (
+        await harness.conversation(id, context)
+      )?.abort(context, { background: includeBackgroundTasks })
   }
-  const previews = (await host.want(Previews)?.stop(tree, context)) ?? []
+  const previews = (await host.want(Previews)?.stop([...tree], context)) ?? []
   const kept = (await host.want(Release)?.release(concluded, context)) ?? []
-  return { concluded, skipped, stopped, previews, kept, refused }
+  return { concluded, skipped, stopped, previews, kept }
 }
-
-async function foregroundConversations(tx: Tx) {
-  const busy = new Set<ConversationId>()
-  for (const status of ['pending', 'running', 'waiting', 'sleeping', 'completing'] as const) {
-    let cursor: Cursor | undefined
-    do {
-      const page = await tx.scanTasks({ status, background: false }, 256, cursor)
-      for (const task of page.items) busy.add(task.conversationId)
-      cursor = page.next
-    } while (cursor !== undefined)
-  }
-  return busy
-}
-
 async function ownedTree(tx: Tx, ids: ConversationId[]) {
-  const tree = new Map(ids.map((id) => [id, id]))
+  const tree = new Set(ids)
   const owners = new Map<ConversationId, ConversationId>()
   let cursor: Cursor | undefined
   do {
@@ -285,9 +244,8 @@ async function ownedTree(tx: Tx, ids: ConversationId[]) {
   for (const id of owners.keys()) {
     const chain: ConversationId[] = []
     for (let at: ConversationId | undefined = id; at !== undefined; at = owners.get(at)) {
-      const root = tree.get(at)
-      if (root !== undefined) {
-        for (const below of chain) tree.set(below, root)
+      if (tree.has(at)) {
+        for (const below of chain) tree.add(below)
         break
       }
       chain.push(at)
@@ -296,36 +254,17 @@ async function ownedTree(tx: Tx, ids: ConversationId[]) {
   return tree
 }
 export async function concludeIn(
-  host: Pick<ExtensionHost, 'want' | 'emit' | 'home' | 'chapter'>,
+  host: Pick<ExtensionHost, 'want' | 'emit'>,
   tx: Tx,
   ids: ConversationId[],
   by: ConversationId | 'landing' | 'user',
-) {
-  await validateConclusion(host, tx, ids)
-  const tree = [...(await ownedTree(tx, ids)).keys()]
-  await recordConclusion(host, tx, ids, tree, by)
-  return new Set(tree)
-}
-
-async function validateConclusion(
-  host: Pick<ExtensionHost, 'want' | 'home' | 'chapter'>,
-  tx: Tx,
-  ids: ConversationId[],
 ) {
   for (const id of ids) {
     const found = await tx.conversation(id)
-    if (!found) throw await unknownConversation(host, id, 'concluded')
-    await refuseFixed(host, tx, id, 'concluded')
+    if (!found) throw new Error(`Unknown conversation ${id}`)
+    if (found.owner) throw ownedError(id, found.owner.conversationId)
+    await refuseFixed(tx, id, 'concluded')
   }
-}
-
-async function recordConclusion(
-  host: Pick<ExtensionHost, 'emit'>,
-  tx: Tx,
-  ids: ConversationId[],
-  tree: ConversationId[],
-  by: ConversationId | 'landing' | 'user',
-) {
   const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
   const previous = ui['ext.conversations.concluded']
   ui['ext.conversations.concluded'] = [
@@ -341,13 +280,19 @@ async function recordConclusion(
       : {}),
     ...Object.fromEntries(ids.map((id) => [id, now])),
   }
-  await host.emit(tx, Concluded, { conversations: tree.toSorted((a, b) => a - b), by })
+  const tree = await ownedTree(tx, ids)
+  await host.emit(tx, Concluded, { conversations: [...tree].toSorted((a, b) => a - b), by })
+  return tree
 }
 
 function conversationIds(args: ActionInput<{ ids: number[] }>): ConversationId[] {
-  const ids = unwrap(args).ids
-  if (!isConversationIdList(ids)) throw new Error('Expected conversation ids')
-  return [...new Set(ids.map(parseConversationId))]
+  const ids = args && typeof args === 'object' && !Array.isArray(args) ? args.ids : undefined
+  if (
+    !Array.isArray(ids) ||
+    ids.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
+  )
+    throw new Error('Expected conversation ids')
+  return [...new Set(ids.map((id) => parseConversationId(Number(id))))]
 }
 
 function resume(host: ExtensionHost, ids: ConversationId[]) {
@@ -359,7 +304,9 @@ async function resumeWithAncestorsIn(tx: Tx, ids: ConversationId[]) {
   for (const id of ids) {
     let current: ConversationId | undefined = id
     while (current !== undefined && !ancestors.has(current)) {
-      ancestors.add(current)
+      const closedThreadStaysClosed =
+        current !== id && (await tx.doc(Thread, current)).source !== undefined
+      if (!closedThreadStaysClosed) ancestors.add(current)
       const found = await tx.conversation(current)
       if (!found) throw new Error(`Unknown conversation ${current}`)
       current = found.owner?.conversationId ?? found.parent?.conversationId
@@ -396,36 +343,22 @@ export async function subject(
 }
 
 export default (host: ExtensionHost) => {
-  host.want(Trees)
   host.want(Release)
   host.want(Previews)
-  host.want(SummaryAdmission)
-  const summaryCooling = async (model: ModelRef, caller: Context) => {
-    const admission = host.want(SummaryAdmission)
-    return admission
-      ? host.harness().commit((tx) => admission.cooling(tx, model, Date.now()), caller)
-      : false
-  }
   host.implement(ConversationsApi, {
     subject: (id, caller) => subject(host, id, caller),
     concludeIn: (tx, ids, by) => concludeIn(host, tx, ids, by),
     concludedIn,
+    ownerIn,
     concludedOnceIn,
     summaryModel: () => summaryModel(host),
     summaryModelStatus: () => summaryModelStatus(host),
-    requestSummary: (tx, id, request, model) => requestSummary(tx, host, id, request, model),
     setAutomaticSummaries,
+    featureIn,
+    setFeature,
     setStanding,
     submitAfter,
-    askSummaryModel: async (models, systemPrompt, input, signal, receipt) => {
-      if (receipt.response) return receipt.response
-      const { provider, id } = receipt.model
-      if (await summaryCooling({ provider, modelId: id }, withAbortSignal(signal, context)))
-        return undefined
-      signal.throwIfAborted()
-      return askSummaryModel(models, systemPrompt, input, signal, receipt)
-    },
-    summaryCooling,
+    askSummaryModel,
     accountResponse,
     concluded: async (caller) => {
       const ids = (await host.uiState(caller))['ext.conversations.concluded']
@@ -444,13 +377,15 @@ export default (host: ExtensionHost) => {
   contextBehavior(host)
   const immutableOwnershipIsTopLevel = new Map<ConversationId, boolean>()
   const summaries = summaryBehavior(host)
+  const { Announce, announce } = answers(host)
   return defineExtension({
     name: 'conversations',
     ...summaries,
-    tasks: [...summaries.tasks, SubmitAfter],
+    tasks: [...summaries.tasks, SubmitAfter, Announce],
     hooks: [
       ...summaries.hooks,
-      // Pi upstream: @earendil-works/pi-durable@1.9.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
+      announce,
+      // Pi upstream: @earendil-works/pi-durable@1.10.0 — patched transactional beforeInput hook. Drop when Pi ships input-placement hooks.
       hook(GenerationTask, {
         beforeInput: async (_input, api) => {
           await resumeWithAncestorsIn(api.tx, [api.conversationId])

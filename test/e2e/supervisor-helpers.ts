@@ -16,6 +16,17 @@ import type { Answer, Turn } from './scripted-model.ts'
 function answer(last: Turn): Answer {
   if (last.role === 'user' && last.text === 'restart yourself')
     return { tool: { name: 'restart', args: {} } }
+  if (last.role === 'user' && last.text.startsWith('wait-file ')) {
+    const file = last.text.slice('wait-file '.length)
+    return {
+      tool: {
+        name: 'bash',
+        args: {
+          command: `printf 'before\\n' > scratch.txt; while [ ! -f ${JSON.stringify(file)} ]; do sleep 0.05; done; echo finished`,
+        },
+      },
+    }
+  }
   if (last.role === 'user' && last.text === 'demo')
     return {
       text: 'I will demonstrate a slow shell command and a file edit.',
@@ -60,16 +71,8 @@ afterEach(async () => {
   )
 }, 20_000)
 export const copies = new Map<string, string>()
-/** Run Ultimate for `project` (the clone itself by default) from the clone `ultimateRoot` (a fresh copy by default). */
-export async function launch(
-  home: string,
-  {
-    ultimateRoot: shared,
-    project,
-    prepare,
-  }: { ultimateRoot?: string; project?: string; prepare?: (root: string) => Promise<void> } = {},
-) {
-  const ultimateRoot = shared ?? copies.get(home) ?? (await sourceCopy(home))
+export async function launch(home: string, prepare?: (root: string) => Promise<void>) {
+  const ultimateRoot = copies.get(home) ?? (await sourceCopy(home))
   copies.set(home, ultimateRoot)
   await prepare?.(ultimateRoot)
   model ??= await scriptedModel(answer)
@@ -79,7 +82,7 @@ export async function launch(
   await cp(model.env.PI_CODING_AGENT_DIR, agentDir, { recursive: true, force: false })
   const child = spawn(
     process.execPath,
-    [join(ultimateRoot, 'bin/ultimate.ts'), project ?? ultimateRoot, '--no-open'],
+    [join(ultimateRoot, 'bin/ultimate.ts'), ultimateRoot, '--no-open'],
     {
       cwd: ultimateRoot,
       env: {
@@ -103,9 +106,9 @@ export async function launch(
   })
   return { child, ultimateRoot, output: () => output }
 }
-export async function fixture(options: Parameters<typeof launch>[1] = {}) {
+export async function fixture(prepare?: (root: string) => Promise<void>) {
   const home = await temp('ultimate-supervisor-')
-  const running = await launch(home, options)
+  const running = await launch(home, prepare)
   await until(() => running.output().includes('Ultimate: http://'))
   return { ...running, home, url: /Ultimate: (http:\/\/[^\s]+)/.exec(running.output())![1] }
 }

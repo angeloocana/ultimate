@@ -22,7 +22,7 @@ import { ZoomImage } from '../image-viewer.solid.tsx'
 import { AnsiOutput } from './ansi-output.solid.tsx'
 import { toolIcon } from './tool-icons.solid.tsx'
 
-type ToolState = 'streaming' | 'pending' | 'running' | 'done' | 'error' | 'interrupted'
+export type ToolState = 'streaming' | 'pending' | 'running' | 'done' | 'error' | 'interrupted'
 
 export function Tool(props: ComponentProps<typeof Collapsible> & { class?: string }) {
   const rest = omit(props, 'class')
@@ -30,7 +30,7 @@ export function Tool(props: ComponentProps<typeof Collapsible> & { class?: strin
     <Collapsible
       {...rest}
       class={cn(
-        'group/tool not-prose w-full overflow-hidden rounded-md border border-border/80 bg-card/50 font-mono text-[12px]',
+        'group/tool not-prose w-full overflow-hidden rounded-md border border-border/80 bg-card/50 font-mono text-[0.75rem]',
         props.class,
       )}
       data-ui="tool"
@@ -118,7 +118,7 @@ export function ToolGlyph(props: {
   )
 }
 
-type ToolHeaderProps = Omit<
+export type ToolHeaderProps = Omit<
   ComponentProps<typeof CollapsibleTrigger>,
   'title' | 'children' | 'class'
 > & {
@@ -175,7 +175,7 @@ function ToolTrigger(props: Omit<ToolHeaderProps, 'action'>) {
       <span class="min-w-0 flex-1 truncate text-muted-foreground">{props.title}</span>{' '}
       <Show when={props.meta}>
         {(meta) => (
-          <span class="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+          <span class="flex shrink-0 items-center gap-2 text-[0.6875rem] text-muted-foreground tabular-nums">
             {meta()}
           </span>
         )}

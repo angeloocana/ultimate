@@ -1,10 +1,8 @@
 import { join, resolve } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
-import { errorMessage } from './errors.shared.ts'
 import { mergeFamilies, parseFamilies } from './families.shared.ts'
 import type { Families } from './families.shared.ts'
 import { readJson, updateJson } from './json-file.ts'
-import { isObject } from './object.shared.ts'
 import { decisionRoot, projectSettings } from './project-setup.ts'
 import { readSettings, userSettingsPath } from './settings.ts'
 
@@ -13,7 +11,10 @@ export const familiesPath = (userHome: string) => join(userHome, '.ultimate/mode
 type Stored = { recent?: unknown; projects?: Record<string, unknown> }
 type Layer = ReturnType<typeof parseFamilies>
 
-function projectKey(projectRoot: string) {
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+export function projectKey(projectRoot: string) {
   try {
     return decisionRoot(projectRoot)
   } catch {
@@ -27,9 +28,8 @@ async function readStored(path: string): Promise<Stored> {
   return value
 }
 
-type FamilyLayers = {
+export type FamilyLayers = {
   user: Layer
-  userSettings: JsonObject
   base: Layer
   from: 'project' | 'recent' | 'builtin'
   project: Layer
@@ -46,7 +46,9 @@ export async function readFamilyLayers(
     try {
       return parseFamilies(value)
     } catch (error) {
-      errors.push(`${where}: ${errorMessage(error)}. None of its families apply until it is fixed.`)
+      errors.push(
+        `${where}: ${error instanceof Error ? error.message : String(error)}. None of its families apply until it is fixed.`,
+      )
       return parseFamilies(undefined)
     }
   }
@@ -56,7 +58,7 @@ export async function readFamilyLayers(
   })
   const user = await readSettings(userSettingsPath(userHome)).catch(
     (error: unknown): JsonObject => {
-      errors.push(errorMessage(error))
+      errors.push(`${userSettingsPath(userHome)}: ${String(error)}`)
       return {}
     },
   )
@@ -64,7 +66,6 @@ export async function readFamilyLayers(
   const from = own !== undefined ? 'project' : stored.recent !== undefined ? 'recent' : 'builtin'
   return {
     user: parseLayerOrReportEmpty(user.modelFamilies, 'user settings: modelFamilies'),
-    userSettings: user,
     base: parseLayerOrReportEmpty(own ?? stored.recent, `${familiesPath(userHome)} (${from})`),
     from,
     project: parseLayerOrReportEmpty(

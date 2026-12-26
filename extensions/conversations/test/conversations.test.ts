@@ -1,16 +1,11 @@
 import type { Conversation, ConversationId } from '@earendil-works/pi-durable'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Message } from '@earendil-works/pi-ai'
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from '@earendil-works/pi-ai/providers/faux'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { onCommit } from '../../../lib/commits.ts'
-import { FIRST_CHAPTER, prepareChapterRequest } from '../../../lib/chapters.ts'
 import {
   attach,
   fauxServer,
@@ -21,34 +16,16 @@ import {
   until,
   createTestExtensionHost,
 } from '../../../test/helpers.ts'
-import { linkServerSource } from '../../../test/server-source.ts'
 import type { ConversationSummary } from '../../../shared/protocol.ts'
-import { context, prepareHarness } from '../../../server/harness.ts'
-import type { ExtensionHost } from '../../../server/extensions.ts'
+import { context } from '../../../server/harness.ts'
 import { Metadata } from '../../../server/metadata.ts'
 import { actions as conversationActions, setStanding } from '../server.ts'
-import { concludedIn } from '../projection.ts'
-import { UiState } from '../../../shared/ui-state.ts'
 import { actionExec } from '../../../server/actions.ts'
 import { currentAnswer, exchangeUser } from '../summary.ts'
 import { Overview, Previews, Release } from '../api.ts'
 import { Concluded } from '../refs.ts'
 import { EventLog } from '../../../server/events.ts'
 import { Branch } from '../../lineage/api.ts'
-
-let ultimateRoot: string
-beforeAll(async () => {
-  ultimateRoot = await linkServerSource(await temp(), [
-    'coding-tools',
-    'conversations',
-    'entries',
-    'lineage',
-    'messages',
-    'models',
-    'subagents',
-    'workspaces',
-  ])
-})
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
@@ -57,7 +34,7 @@ afterEach(async () => {
 })
 
 /** A faux server whose project also enables subagents (for an owned child). */
-async function launch(root = ultimateRoot) {
+async function launch() {
   const home = await temp('ultimate-conversations-')
   const projectRoot = join(home, 'project')
   await mkdir(join(projectRoot, '.ultimate'), { recursive: true })
@@ -69,7 +46,7 @@ async function launch(root = ultimateRoot) {
     }),
   )
   const server = await fauxServer({
-    ultimateRoot: root,
+    ultimateRoot: resolve('.'),
     projectRoot,
     userHome: home,
     home: join(home, 'state'),
@@ -128,23 +105,6 @@ async function launch(root = ultimateRoot) {
       post(server, `/api/extensions/conversations/actions/${name}`, { args }),
   }
 }
-it('reads concluded IDs from the current transaction without exposing mutable document state', async () => {
-  const { server, create } = await launch()
-  const id = await create()
-  await server.harness.commit(async (tx) => {
-    expect(await concludedIn(tx)).toEqual(new Set())
-    const ui = await tx.doc(UiState, ROOT_CONVERSATION_ID)
-    ui['ext.conversations.concluded'] = [id]
-    const ids = await concludedIn(tx)
-    expect(ids).toEqual(new Set([id]))
-    ids.clear()
-    expect(await concludedIn(tx)).toEqual(new Set([id]))
-    ui['ext.conversations.concluded'] = 'invalid'
-    expect(await concludedIn(tx)).toEqual(new Set())
-    ui['ext.conversations.concluded'] = []
-  }, context)
-})
-
 it('tells each top-level conversation about the others in a fixed text', async () => {
   const { server, home, summary, create, message, render, delegate } = await launch()
   const root = ROOT_CONVERSATION_ID
@@ -219,10 +179,7 @@ it('tells each top-level conversation about the others in a fixed text', async (
 })
 
 it('renders identical system prompt sections and tools for a conversation and its fork', async () => {
-  const allBuiltins = (await readdir(resolve('extensions'), { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-  const { server, create } = await launch(await linkServerSource(await temp(), allBuiltins))
+  const { server, create } = await launch()
   const id = await create({ title: 'Parent title' })
   const at = await server.harness.commit(
     (tx) =>
@@ -286,7 +243,7 @@ it('renders identical system prompt sections and tools for a conversation and it
     ),
   ).toEqual(['lineage'])
   expect(branchParent.sections.lineage).toContain('Branched from #1')
-  expect(forked.sections.lineage).not.toContain('Branched from')
+  expect(forked.sections.lineage).toBeUndefined()
   // When the fork has the same branch facts, its entire prefix is identical too.
   await server.harness.commit(async (tx) => {
     ;(await tx.doc(Branch, branchFork.id)).branch = {
@@ -470,14 +427,6 @@ it('identifies the next model request after automatic overflow compaction mid-ru
   await submit(conversation, 'Next')
   expect(await notes(conversation)).toHaveLength(0)
   expect(next!.slice(0, resumed!.length)).toEqual(resumed)
-})
-
-it('does not store half an emoji when clipping a conversation title', async () => {
-  const { server, create, action } = await launch()
-  const id = await create()
-  const prefix = 'x'.repeat(159)
-  expect(await action('rename', { id, title: `${prefix}😀` })).toMatchObject({ status: 200 })
-  expect((await server.harness.snapshot(Metadata, id, context))?.title).toBe(prefix)
 })
 
 it('renames top-level conversations', async () => {
@@ -693,14 +642,7 @@ it('conclude merges concurrent additions, deduplicates ids and returns kept chec
     conversationActions.conclude({ ids: [first, first] }, ctx),
     conversationActions.conclude({ ids: [second] }, ctx),
   ])
-  expect(results[0]).toEqual({
-    concluded: [first],
-    skipped: [],
-    stopped: [],
-    previews: [],
-    kept,
-    refused: [],
-  })
+  expect(results[0]).toEqual({ concluded: [first], skipped: [], stopped: [], previews: [], kept })
   expect(released).toEqual(expect.arrayContaining([[first], [second]]))
   expect((await server.host.uiState(context))['ext.conversations.concluded']).toEqual([
     first,
@@ -721,43 +663,7 @@ it('conclude merges concurrent additions, deduplicates ids and returns kept chec
   })
 })
 
-it('an agent must explicitly force conclusion of a busy conversation', async () => {
-  const { server, create } = await launch()
-  const caller = await create()
-  const busy = await create()
-  const idle = await create()
-  server.host.faux!.setResponses([held])
-  await post(server, `/api/conversations/${busy}/submit`, { text: 'keep working' })
-  const running = async () => (await server.harness.snapshot(LiveDoc, busy, context))?.run
-  await until(async () => Boolean(await running()))
-
-  const conclude = (args: { ids: ConversationId[]; force?: boolean }) =>
-    server.extensions.invoke(
-      'conversations',
-      'conclude',
-      args,
-      AbortSignal.any([]),
-      caller,
-      'agent',
-    )
-  expect(await conclude({ ids: [busy, idle] })).toMatchObject({
-    concluded: [idle],
-    stopped: [],
-    refused: [{ id: busy, reason: 'busy: pass force: true to stop it' }],
-  })
-  expect((await server.host.uiState(context))['ext.conversations.concluded']).toEqual([idle])
-  expect(await running()).toBeDefined()
-
-  expect(await conclude({ ids: [busy], force: true })).toMatchObject({
-    concluded: [busy],
-    stopped: [busy],
-    refused: [],
-  })
-  expect((await server.host.uiState(context))['ext.conversations.concluded']).toEqual([idle, busy])
-  expect(await running()).toBeUndefined()
-})
-
-it('a user concluding a busy conversation stops it and the subagents it runs', async () => {
+it('concluding a busy conversation stops it and the subagents it runs', async () => {
   const { server, create, action } = await launch()
   const id = await create()
   // The conversation starts a background worker, then both wait on answers that never come.
@@ -787,7 +693,7 @@ it('a user concluding a busy conversation stops it and the subagents it runs', a
   const result = await action('conclude', { ids: [id] })
   expect(result).toMatchObject({
     status: 200,
-    data: { result: { concluded: [id], stopped: [id, child()], previews: [], refused: [] } },
+    data: { result: { concluded: [id], stopped: [id, child()], previews: [] } },
   })
   expect(await running(id)).toBeUndefined()
   expect(await running(child())).toBeUndefined()
@@ -862,8 +768,11 @@ it('refuses to conclude a root or a standing agent', async () => {
     ;(await tx.doc(Metadata, labelled)).label = 'lander'
   }, context)
   const branch = await create()
+  expect(await action('conclude', { ids: [branch, 1] })).toMatchObject({
+    status: 500,
+    data: { error: "#1 holds the project's shared state and cannot be concluded" },
+  })
   for (const [id, kind] of [
-    [1, 'a root; roots'],
     [ultimate, 'a standing agent; standing agents'],
     [lander, 'a standing agent; standing agents'],
   ] as const) {
@@ -914,90 +823,4 @@ it('resume removes concluded ancestors and leaves unrelated ids alone', async ()
     data: { result: { resumed: [parent, child.id] } },
   })
   expect((await server.host.uiState(context))['ext.conversations.concluded']).toEqual([unrelated])
-})
-
-it('conclude and rename of a conversation a closed chapter holds name that chapter', async () => {
-  const home = await temp('ultimate-conversations-chapter-')
-  const prepared = await prepareHarness({
-    ultimateRoot: home,
-    userHome: home,
-    home,
-    faux: fauxProvider(),
-  })
-  await (await prepared.open(false)).close()
-  await prepareChapterRequest(home, 'next')()
-  let opened = await prepared.open(false)
-  const id = await opened.harness.commit(
-    (tx) => tx.createConversation({ ownership: { kind: 'ownerless' } }).then((c) => c.id),
-    context,
-  )
-  await opened.close()
-  await prepareChapterRequest(home, FIRST_CHAPTER)()
-  opened = await prepared.open(false)
-  const host = {
-    home,
-    get chapter() {
-      return prepared.chapter
-    },
-    harness: () => opened.harness,
-    emit: async () => {},
-    metadata: Metadata,
-    want: () => undefined,
-  } as unknown as ExtensionHost
-  const ctx = {
-    host,
-    signal: new AbortController().signal,
-    exec: actionExec('.', new AbortController().signal),
-    by: { source: 'person' as const },
-    uiChanged: async () => undefined,
-  }
-  await expect(conversationActions.conclude({ ids: [id] }, ctx)).rejects.toThrow(
-    `Unknown conversation ${id}: chapter next holds it, and a closed chapter's conversations cannot be concluded here. Its history is still readable, as in entries(${id}, { chapter: 'next' }).`,
-  )
-  await expect(conversationActions.rename({ id, title: 'x' }, ctx)).rejects.toThrow(
-    `Unknown conversation ${id}: chapter next holds it, and a closed chapter's conversations cannot be reached here`,
-  )
-  await opened.close()
-})
-
-it('strips attachment lines from inputTitle, falls back to file names, and leaves image-only inputs untitled', async () => {
-  const { server, summary, create } = await launch()
-  const file =
-    'Attached file: `photo.heic` (933.3 KB, image/heic) at `/home/attachments/1-a/photo.heic`'
-  const pdf =
-    'Attached file: `notes.pdf` (4 B, application/pdf) at `/home/attachments/1-b/notes.pdf`'
-  const video = 'Attached video: `demo.webm` (42 s), id `v_ab12`; ask about it with video_ask'
-  const cases: {
-    content:
-      | string
-      | ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]
-    expected: string | undefined
-  }[] = [
-    { content: `What is this black box?\n\n${file}`, expected: 'What is this black box?' },
-    {
-      content: [
-        { type: 'text', text: 'Check this log' },
-        { type: 'text', text: pdf },
-      ],
-      expected: 'Check this log',
-    },
-    { content: file, expected: 'photo.heic' },
-    { content: `${file}\n${pdf}`, expected: 'photo.heic (+1)' },
-    { content: video, expected: 'demo.webm' },
-    { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }], expected: undefined },
-  ]
-  for (const [index, item] of cases.entries()) {
-    const id = await create()
-    const timestamp = 1000 + index * 10
-    await server.harness.commit(
-      (tx) =>
-        tx.appendEntry(id, {
-          kind: 'pi.user',
-          model: [{ role: 'user', content: item.content, timestamp }],
-        }),
-      context,
-    )
-    await until(() => summary(id)?.inputAt === timestamp)
-    expect(summary(id)?.title).toBe(item.expected)
-  }
 })

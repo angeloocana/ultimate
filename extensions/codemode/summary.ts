@@ -1,18 +1,35 @@
 import { sliceWhole } from '../../lib/format.shared.ts'
-import { parseJson } from '../../lib/object.shared.ts'
 import type { CallSummary } from './refs.ts'
 
-export type Call = { name: string; args: unknown; status: string; shape?: string }
+export type Call = { name: string; args: unknown; status: string }
 
 const parsedArgs = (args: string) => {
-  const parsed = parseJson(args)
-  return parsed === undefined ? '[arguments cut]' : parsed
+  try {
+    return JSON.parse(args) as unknown
+  } catch {
+    return '[arguments cut]'
+  }
 }
 
 export const summaryCalls = (
   calls: readonly { name: string; args: string; status: string }[],
 ): Call[] =>
-  calls.map((call) => ({ name: call.name, args: parsedArgs(call.args), status: call.status }))
+  calls.map((call) => ({
+    name: call.name,
+    args: call.name === 'action' ? actionNames(parsedArgs(call.args)) : parsedArgs(call.args),
+    status: call.status,
+  }))
+
+const actionNames = (args: unknown) => {
+  const { extension, action } = (args && typeof args === 'object' ? args : {}) as Record<
+    string,
+    unknown
+  >
+  return {
+    ...(typeof extension === 'string' ? { extension } : {}),
+    ...(typeof action === 'string' ? { action } : {}),
+  }
+}
 
 const str = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
@@ -45,26 +62,6 @@ const READ_TOOLS: Record<string, (args: Record<string, unknown>) => string> = {
 const argsOf = (call: Call) => (Array.isArray(call.args) ? call.args : [call.args])
 
 export const SCRIPT_FAILED = 'Script failed'
-
-const typeOf = (value: unknown) =>
-  value === null ? 'null' : Array.isArray(value) ? `Array(${value.length})` : typeof value
-
-const keysOf = (value: unknown) =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? `{${Object.entries(value)
-        .map(([key, item]) => `${key.replace(/\s+/g, ' ')}: ${typeOf(item)}`)
-        .join(', ')}}`
-    : typeOf(value)
-
-export const shapeOf = (value: unknown) =>
-  Array.isArray(value) && value.length ? `${typeOf(value)} of ${keysOf(value[0])}` : keysOf(value)
-
-export function returnedHint(calls: readonly Call[]) {
-  const last = calls.findLast((call) => call.shape !== undefined)
-  if (!last) return undefined
-  const line = `Last ${last.name}(…) returned: ${last.shape}`
-  return line.length > 200 ? `${sliceWhole(line, 199)}…` : line
-}
 
 export function fixedLine(
   calls: readonly Call[],
@@ -178,10 +175,9 @@ export function summaryInput(calls: readonly Call[], error?: string) {
 }
 
 export function parseSummary(text: string): CallSummary {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start === -1 || end < start) throw new Error('No summary object')
-  const parsed = JSON.parse(text.slice(start, end + 1)) as { line?: unknown; effect?: unknown }
+  const json = /\{[^{}]*"line"[^{}]*\}/.exec(text)
+  if (!json) throw new Error('No summary object')
+  const parsed = JSON.parse(json[0]) as { line?: unknown; effect?: unknown }
   if (typeof parsed.line !== 'string' || !parsed.line.trim()) throw new Error('Missing line')
   const line = sliceWhole(parsed.line.trim().replace(/\s+/g, ' '), 120)
   return parsed.effect === true ? { line, effect: true } : { line }

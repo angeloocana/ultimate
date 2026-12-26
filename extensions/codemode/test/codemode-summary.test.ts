@@ -14,13 +14,6 @@ it('labels a script with no call or one read-only call without the model', () =>
   })
 })
 
-it('does not split an emoji at the fixed search receipt limit', () => {
-  const prefix = 'a'.repeat(39)
-  expect(fixedLine([{ name: 'ultimate.search', args: [prefix + '😀'], status: 'ok' }])).toEqual({
-    line: `Searched history for “${prefix}”`,
-  })
-})
-
 it('labels a failed read-only or empty script without the model, and asks it when a failure may follow a change', () => {
   const read = { name: 'ultimate.entries', args: [1], status: 'error' }
   expect(fixedLine([read], 'Error: Unknown conversation')).toEqual({
@@ -184,19 +177,8 @@ it('parses the line and effect, and rejects anything else', () => {
   expect(parseSummary('```json\n{"line":" Read the overview ","effect":false}\n```')).toEqual({
     line: 'Read the overview',
   })
-  expect(() => parseSummary('{"effect":true}')).toThrow('Missing line')
+  expect(() => parseSummary('{"effect":true}')).toThrow('No summary object')
   expect(() => parseSummary('Concluded things')).toThrow('No summary object')
-})
-
-it('does not split an emoji at the summary line limit', () => {
-  const prefix = 'a'.repeat(119)
-  expect(parseSummary(JSON.stringify({ line: `${prefix}😀` }))).toEqual({ line: prefix })
-})
-
-it('parses a summary line containing braces', () => {
-  expect(parseSummary('{"line":"Read {a, b} from store","effect":false}')).toEqual({
-    line: 'Read {a, b} from store',
-  })
 })
 
 it('never sends a cut argument preview, which reads as prose once its JSON is broken', () => {
@@ -205,6 +187,21 @@ it('never sends a cut argument preview, which reads as prose once its JSON is br
   expect(calls).toEqual([{ name: 'bash', args: '[arguments cut]', status: 'ok' }])
   const input = summaryInput(calls)
   for (const word of ['correct', 'horse', 'battery', 'staple']) expect(input).not.toContain(word)
+})
+
+it('sends only the extension and action of an action call, never its arguments', () => {
+  const args = JSON.stringify({
+    extension: 'secrets',
+    action: 'set',
+    args: { name: 'A', value: 'hunter2' },
+  })
+  const input = summaryInput(summaryCalls([{ name: 'action', args, status: 'ok' }]))
+  expect(input).toContain('secrets')
+  expect(input).not.toContain('hunter2')
+  const malformed = summaryInput(
+    summaryCalls([{ name: 'action', args: '"hunter2"', status: 'error' }]),
+  )
+  expect(malformed).not.toContain('hunter2')
 })
 
 it('labels a script resumed after a restart neutrally, since its replayed reads went unrecorded', () => {

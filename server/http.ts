@@ -1,4 +1,4 @@
-// Pi upstream: @earendil-works/pi-coding-agent@1.9.0 src/core/http-dispatcher.ts — copied, not exported; prevents early provider stream termination. Drop when Pi exports configureHttpDispatcher and applyHttpProxySettings.
+// Pi upstream: @earendil-works/pi-coding-agent@1.10.0 src/core/http-dispatcher.ts — copied, not exported; prevents early provider stream termination. Drop when Pi exports configureHttpDispatcher and applyHttpProxySettings.
 /*
 MIT License — Copyright (c) 2025 Mario Zechner
 
@@ -24,10 +24,10 @@ import { EventEmitter } from 'node:events'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import * as undici from 'undici'
 
-const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000
+export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000
 const DEFAULT_AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS = 2_000
 
-function parseHttpIdleTimeoutMs(value: unknown): number | undefined {
+export function parseHttpIdleTimeoutMs(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const trimmed = value.trim()
     if (trimmed.toLowerCase() === 'disabled') {

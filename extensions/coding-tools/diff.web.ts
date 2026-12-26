@@ -1,4 +1,4 @@
-// Pi upstream: @earendil-works/pi-durable@1.9.0 src/tools/edit.ts and src/tools/edit-diff.ts — internal untyped details.patch/details.diff formats drive the diff renderer. Drop when Pi exports structured diff rows for rendering.
+// Pi upstream: @earendil-works/pi-durable@1.10.0 src/tools/edit.ts and src/tools/edit-diff.ts — internal untyped details.patch/details.diff formats drive the diff renderer. Drop when Pi exports structured diff rows for rendering.
 export interface DiffRow {
   type: 'add' | 'del' | 'context' | 'hunk' | 'gap'
   text: string
@@ -27,7 +27,7 @@ export function parsePatch(patch: string): DiffRow[] {
   return rows
 }
 
-function parseDisplayDiff(diff: string): DiffRow[] {
+export function parseDisplayDiff(diff: string): DiffRow[] {
   return diff.split('\n').map((line) => {
     const match = /^([+\- ])\s*(\d*) (.*)$/.exec(line)
     if (!match) return { type: 'context', text: line }

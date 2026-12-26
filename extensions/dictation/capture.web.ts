@@ -1,4 +1,4 @@
-import { createRoot, createSignal, untrack } from 'solid-js'
+import { createRoot, createSignal } from 'solid-js'
 import { errorMessage, writerNow, writingAs } from '@/sdk/solid'
 import type { DictationSink, DictationTake } from '@/sdk/solid'
 import { inProcess } from '../../lib/errors.shared.ts'
@@ -38,6 +38,14 @@ function micFailure(failure: unknown) {
     }
   }
   return `Could not start recording: ${errorMessage(failure)}`
+}
+
+export async function base64(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+  return btoa(binary)
 }
 
 const tap = `registerProcessor('dictation-tap', class extends AudioWorkletProcessor {
@@ -255,7 +263,7 @@ export function createCapture(keepOpen = () => false, wantSamples = () => false)
     }
     async function stop(send: boolean) {
       if (!take.active()) return
-      const recorded = untrack(active) === sink
+      const recorded = active() === sink
       clear()
       if (recorded) told(sink, send ? 'stopping' : 'cancelling')
       const result = await onMic(async () => {

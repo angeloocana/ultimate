@@ -1,9 +1,9 @@
+import { sliceWhole } from '../../lib/format.shared.ts'
 import { parseConversationId, parseTaskId } from '../../lib/ids.shared.ts'
 import type { EntryId, Tx } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { AssistantEntry } from '@earendil-works/pi-durable'
-import { implementAction, unwrap } from '../../lib/actions.ts'
-import { sliceWhole } from '../../lib/format.shared.ts'
+import { implementAction } from '../../lib/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { AutomationsApi } from '../automations/api.ts'
 import type { Message } from '../messages/api.ts'
@@ -52,8 +52,6 @@ async function facts(host: ExtensionHost, tx: Tx, kind: string, input: Input): P
       const a = await host.need(AutomationsApi).read(tx, input?.id as string)
       return a ? { automation: a.name } : {}
     }
-    case 'ultimate.automation-run':
-      return { automation: (input!.automation as { name: string }).name }
     case 'ultimate.automation-delivery':
       return { automation: (input!.sub as { name: string }).name }
     case 'workspaces.lander':
@@ -100,7 +98,7 @@ export const actions = {
     return recent
   }),
   started: implementAction(StartedAction, async (args, { host }) => {
-    const { ids } = unwrap(args)
+    const ids = (args as { ids?: unknown } | null)?.ids
     if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id)))
       throw new Error('Expected task ids')
     return host.harness().commit(async (tx) => {
@@ -113,7 +111,7 @@ export const actions = {
     }, context)
   }),
   describe: implementAction(DescribeAction, async (args, { host }) => {
-    const { ids } = unwrap(args)
+    const ids = (args as { ids?: unknown } | null)?.ids
     if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id)))
       throw new Error('Expected task ids')
     return host.harness().commit(async (tx) => {

@@ -2,8 +2,9 @@ import { request } from 'node:http'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
-import { describe, expect, it, vi } from 'vitest'
-import { notices, prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
+import { describe, expect, it } from 'vitest'
+import { prepareFauxServer as prepareServer, until, post, attach } from './helpers.ts'
 import { context } from '../server/harness.ts'
 import type { ServerEvents } from '../shared/protocol.ts'
 import { fixture, orderedSource } from './server-fixture.ts'
@@ -73,6 +74,43 @@ describe('server reload', () => {
     ])
     await stream.close()
   })
+  it('notes a build change during a running run once, before its next request', async () => {
+    const { server, options } = await fixture(true)
+    await post(server, '/api/conversations/1/submit', { text: 'before' })
+    await server.harness.waitForIdle(context)
+    const first = server.host.build()
+    const requests: string[][] = []
+    const seen = (messages: { role: string; content: unknown }[]) =>
+      requests.push(messages.filter((m) => m.role === 'user').map((m) => JSON.stringify(m.content)))
+    server.host.faux!.setResponses([
+      async () => {
+        await writeFile(
+          join(options.ultimateRoot, 'extensions/counter/value.ts'),
+          "export const value = 'mid-run'",
+        )
+        await until(() => server.host.build().id !== first.id)
+        return fauxAssistantMessage([fauxToolCall('increment', {})], { stopReason: 'toolUse' })
+      },
+      (ctx) => {
+        seen(ctx.messages)
+        return fauxAssistantMessage([fauxToolCall('increment', {})], { stopReason: 'toolUse' })
+      },
+      (ctx) => {
+        seen(ctx.messages)
+        return fauxAssistantMessage('done')
+      },
+    ])
+    await post(server, '/api/conversations/1/submit', { text: 'work' })
+    await server.harness.waitForIdle(context)
+    const second = server.host.build()
+    const notes = (await server.root.context(context)).entries.filter(
+      (entry) => entry.kind === 'prompt.build',
+    )
+    expect(notes.map((entry) => entry.data)).toEqual([{ from: first.id, to: second.id }])
+    const note = JSON.stringify(notes[0].model![0].content)
+    expect(requests.map((users) => users.filter((text) => text === note).length)).toEqual([1, 1])
+    expect(requests[0].at(-1)).toBe(note)
+  })
   it('rejects foreign Hosts on API and Vite and accepts localhost Origin', async () => {
     const { server } = await fixture()
     for (const path of ['/api/events', '/']) {
@@ -102,57 +140,6 @@ describe('server reload', () => {
         })
       ).status,
     ).toBe(200)
-  })
-  it('hot reloads a transitive local import and retains the old extension on a syntax error', async () => {
-    const { server } = await fixture(true)
-    const entry = () => server.extensions.info().find((extension) => extension.name === 'counter')!
-    const loaded = entry().server!.loadedAt
-    const promptLoaded = server.extensions.info().find((extension) => extension.name === 'prompt')!
-      .server!.loadedAt
-    await writeFile(
-      join(server.host.ultimateRoot, 'extensions/counter/value.ts'),
-      "export const value = 'two'",
-    )
-    await until(() => entry().server!.loadedAt !== loaded)
-    const installed = server.host.registry.snapshot().extension('counter')!
-    const section = installed.sections![0]
-    expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('two')
-    expect(
-      server.extensions.info().find((extension) => extension.name === 'prompt')!.server!.loadedAt,
-    ).toBe(promptLoaded)
-    const successful = entry().server!.loadedAt
-    await writeFile(
-      join(server.host.ultimateRoot, 'extensions/counter/value.ts'),
-      'this is not valid TS !!!',
-    )
-    // Chokidar can coalesce consecutive writes to the same path; deliver this change explicitly.
-    server.vite.watcher.emit(
-      'change',
-      join(server.host.ultimateRoot, 'extensions/counter/value.ts'),
-    )
-    await until(() => !!entry().server!.error)
-    expect(entry().server!.loadedAt).toBe(successful)
-    expect(server.host.registry.snapshot().extension('counter')).toBe(installed)
-  })
-  it('publishes a replacement action before closing the old facet', async () => {
-    const source = (version: number) => `
-import { writeFile } from 'node:fs/promises'
-export default (host) => {
-  if (${version} === 1) host.onClose(async () => {
-    const seen = await host.invoke('reload-order', 'version', null, new AbortController().signal)
-    await writeFile(host.home + '/version-on-close.txt', String(seen))
-  })
-  return { name: 'reload-order' }
-}
-export const actions = { version: () => ${version} }
-`
-    const { server } = await fixture(false, { 'reload-order': source(1) })
-    const before = server.host.build().extensions['reload-order']
-    const file = join(server.host.ultimateRoot, 'extensions/reload-order/server.ts')
-    await writeFile(file, source(2))
-    server.vite.watcher.emit('change', file)
-    await until(() => server.host.build().extensions['reload-order'] !== before)
-    expect(await readFile(join(server.host.home, 'version-on-close.txt'), 'utf8')).toBe('2')
   })
   it('closes the rejected resource and runs the corrected shared opener once', async () => {
     const source = (version: string, invalid = false) => `
@@ -311,14 +298,11 @@ export const actions = {
   // new document definition, every read of the stored document threw, and a lander and a subagent reporter faulted.
   it('holds extension reloads once the core changed on disk, until the new core loads them', async () => {
     const { server, options } = await fixture(true, {
-      'reload-probe': `
-export default () => ({ name: 'reload-probe' })
-export const actions = {
-  reload: (_, { host }) => host.reloadExtensions(),
-  trust: (_, { host }) => host.setProjectDecision(true),
-}
-`,
+      probe: `import { defineExtension } from '@earendil-works/pi-durable'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
+export default host => { globalThis.probeHost = host; return defineExtension({ name: 'probe' }) }`,
     })
+    const probe = (globalThis as { probeHost?: { reloadExtensions(): Promise<void> } }).probeHost!
     const loaded = server.host.build().extensions.counter
     const landed = join(options.ultimateRoot, 'shared/landed.ts')
     await writeFile(landed, 'export const landed = 1\n')
@@ -326,20 +310,10 @@ export const actions = {
       join(options.ultimateRoot, 'extensions/counter/value.ts'),
       "export const value = 'new'",
     )
-    await until(async () =>
-      (await notices(server)).some((notice) => notice.message.includes('reloads wait')),
+    await expect(probe.reloadExtensions()).rejects.toThrow(
+      'Saved; it takes effect after the restart to the new core',
     )
-    await expect(
-      server.extensions.invoke('reload-probe', 'reload', null, new AbortController().signal),
-    ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
     expect(server.host.build().extensions.counter).toBe(loaded)
-    const trustFile = join(options.userHome, '.ultimate/trust.json')
-    const trust = () => readFile(trustFile, 'utf8').catch(() => 'missing')
-    const trustBefore = await trust()
-    await expect(
-      server.extensions.invoke('reload-probe', 'trust', null, new AbortController().signal),
-    ).rejects.toThrow('The core changed on disk: decide on project trust after the restart')
-    expect(await trust()).toBe(trustBefore)
     // Removing the file before the watcher tracks it raises no unlink event, leaving the held reload stuck.
     await until(() =>
       server.vite.watcher.getWatched()[join(options.ultimateRoot, 'shared')]?.includes('landed.ts'),
@@ -349,98 +323,13 @@ export const actions = {
     const installed = server.host.registry.snapshot().extension('counter')!
     const section = installed.sections![0]
     expect(await section.render({} as Parameters<typeof section.render>[0], context)).toBe('new')
-
-    await until(() => !!server.vite.watcher.getWatched()[join(options.ultimateRoot, 'shared')])
-    const settled = server.extensions.info().find((e) => e.name === 'reload-probe')!
-      .server!.loadedAt
-    await writeFile(join(options.ultimateRoot, 'shared/brief.ts'), 'export const brief = 1\n')
-    await expect(
-      server.extensions.invoke('reload-probe', 'reload', null, new AbortController().signal),
-    ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
-    await rm(join(options.ultimateRoot, 'shared/brief.ts'))
-    await until(
-      () =>
-        server.extensions.info().find((e) => e.name === 'reload-probe')!.server!.loadedAt !==
-        settled,
-    )
-  })
-  it('refuses to activate a facet and stops the pass if an existing core file changes mid-reload', async () => {
-    const control = {
-      version: 'v1',
-      mutate: false,
-      original: '',
-      loads: [] as string[],
-      disposed: [] as string[],
-    }
-    ;(globalThis as { testMidPassCoreChange?: typeof control }).testMidPassCoreChange = control
-    try {
-      const { server, options } = await fixture(false, {
-        'a-mid': `
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { defineExtension, section } from '@earendil-works/pi-durable'
-export const reloadOnSettings = true
-export default async (host) => {
-  const control = globalThis.testMidPassCoreChange
-  const version = control.version
-  control.loads.push('a-mid:' + version)
-  if (control.mutate) {
-    control.mutate = false
-    const file = join(host.ultimateRoot, 'server/main.ts')
-    control.original = await readFile(file, 'utf8')
-    await writeFile(file, control.original + '\\n// mid-pass edit\\n')
-    host.onClose(async () => { control.disposed.push(version) })
-  }
-  return defineExtension({ name: 'a-mid', sections: [section('a-mid', () => version)] })
-}
-export const actions = {
-  reload: (_, { host }) => host.reloadExtensions(),
-}
-`,
-        'b-after': `
-import { defineExtension, section } from '@earendil-works/pi-durable'
-export const reloadOnSettings = true
-export default () => {
-  const control = globalThis.testMidPassCoreChange
-  const version = control.version
-  control.loads.push('b-after:' + version)
-  return defineExtension({ name: 'b-after', sections: [section('b-after', () => version)] })
-}
-`,
-      })
-      const rendered = async (name: string) =>
-        server.host.registry
-          .snapshot()
-          .extension(name)!
-          .sections![0].render({} as never, context)
-      expect(await rendered('a-mid')).toBe('v1')
-      expect(await rendered('b-after')).toBe('v1')
-      expect(server.host.builds.coreChanged()).toBe(false)
-
-      control.loads = []
-      control.version = 'v2'
-      control.mutate = true
-      await expect(
-        server.extensions.invoke('a-mid', 'reload', null, new AbortController().signal),
-      ).rejects.toThrow('Saved; it takes effect after the restart to the new core')
-      expect(control.loads).toEqual(['a-mid:v2'])
-      expect(control.disposed).toEqual(['v2'])
-      expect(await rendered('a-mid')).toBe('v1')
-      expect(await rendered('b-after')).toBe('v1')
-
-      await writeFile(join(options.ultimateRoot, 'server/main.ts'), control.original)
-      await until(
-        async () => (await rendered('a-mid')) === 'v2' && (await rendered('b-after')) === 'v2',
-      )
-    } finally {
-      delete (globalThis as { testMidPassCoreChange?: typeof control }).testMidPassCoreChange
-    }
   })
   it('loads no extension while an onBeforeLoad callback still waits, such as for an install', async () => {
     const install = { installed: true, waiting: 0, finish: () => {} }
     ;(globalThis as { testInstall?: typeof install }).testInstall = install
     const { server } = await fixture(false, {
       gate: `import { defineExtension } from '@earendil-works/pi-durable'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 export default host => {
   const install = globalThis.testInstall
   host.onBeforeLoad(async () => {
@@ -451,6 +340,7 @@ export default host => {
   return defineExtension({ name: 'gate' })
 }`,
       user: `import { defineExtension } from '@earendil-works/pi-durable'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 if (!globalThis.testInstall.installed) throw new Error('useExchangeTap is not a function')
 export default defineExtension({ name: 'user' })`,
     })
@@ -467,26 +357,5 @@ export default defineExtension({ name: 'user' })`,
     install.finish()
     await until(() => entry().server!.loadedAt !== loaded)
     expect(entry().server!.error).toBeUndefined()
-  })
-  // e6aed0c8: a manual restart during an automatic core swap was refused, so /api/restart never got its generation.
-  it('runs a manual restart approval with an automatic core swap already in flight', async () => {
-    const { server, options } = await fixture()
-    let approve: ((generation: number) => Promise<void>) | undefined
-    let finish: (error: string) => void = () => {}
-    vi.spyOn(server.host, 'restart').mockImplementation((approved) => {
-      approve = approved
-      return new Promise((resolve) => (finish = resolve))
-    })
-    await writeFile(join(options.ultimateRoot, 'shared/landed.ts'), 'export const landed = 1\n')
-    await until(() => approve !== undefined)
-    const generations: number[] = []
-    const manual = server.extensions.restart(async (generation) => {
-      generations.push(generation)
-    })
-    await approve!(7)
-    finish('')
-    expect(await manual).toBe('')
-    expect(generations).toEqual([7])
-    expect(server.host.restart).toHaveBeenCalledTimes(1)
   })
 })

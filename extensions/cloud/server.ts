@@ -4,9 +4,8 @@ import { defineExtension } from '@earendil-works/pi-durable'
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { EventToken } from '../../shared/events.ts'
-import { implementAction, unwrap } from '../../lib/actions.ts'
+import { implementAction } from '../../lib/actions.ts'
 import { cloudConfig, fetchRegister } from '../../lib/cloud.ts'
-import { errorMessage } from '../../lib/errors.shared.ts'
 import { projectIdentity } from '../../lib/project-identity.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { CloudApi } from './api.ts'
@@ -14,7 +13,7 @@ import { AutomationsApi } from '../automations/api.ts'
 import { PauseApi } from '../pause/api.ts'
 import { SecretsApi } from '../secrets/api.ts'
 import { TailscaleApi } from '../tailscale/api.ts'
-import { backUp, chapterKey, classify, Conflict, readBackup } from './backup.ts'
+import { backUp, classify, Conflict, readBackup } from './backup.ts'
 import { join, joinState, saveCloud } from './join.ts'
 import { BackupAction, BackupEvent, JoinAction, JoinStateAction, StateAction } from './refs.ts'
 import type { CloudState } from './types.ts'
@@ -42,14 +41,7 @@ async function setup(host: ExtensionHost) {
   if (config.satellite) return { status: 'satellite' as const, config }
   const identity = await projectIdentity(host.projectRoot)
   if (!identity) return { status: 'local' as const, config }
-  const { chapter } = host
-  return {
-    status: 'on' as const,
-    config,
-    key: chapterKey(identity.key, chapter.name, chapter.number === 1),
-    chapter: { name: chapter.name, number: chapter.number },
-    dir: chapter.dir,
-  }
+  return { status: 'on' as const, config, key: identity.key, dir: host.home }
 }
 
 async function recordBackupEventNonfatally<D extends JsonValue>(
@@ -97,7 +89,6 @@ async function upload(
   ready: {
     config: { url: string; token: string; machine: string }
     key: string
-    chapter: { name: string; number: number }
     dir: string
   },
   force: boolean,
@@ -116,7 +107,6 @@ async function upload(
       ...ready.config,
       secret,
       key: ready.key,
-      chapter: ready.chapter,
       dir: ready.dir,
       projectRoot: host.projectRoot,
       force,
@@ -136,7 +126,7 @@ async function upload(
     })
     return done
   } catch (error) {
-    const message = errorMessage(error)
+    const message = error instanceof Error ? error.message : String(error)
     if (error instanceof Conflict) {
       running.conflict = { error: message, ...(error.latest ? { latest: error.latest } : {}) }
       running.lastError = undefined
@@ -158,18 +148,9 @@ async function upload(
 
 export const actions = {
   state: implementAction(StateAction, async (_args, { host }): Promise<CloudState> => {
-    const name = basename(host.projectRoot)
-    let ready: Awaited<ReturnType<typeof setup>>
-    try {
-      ready = await setup(host)
-    } catch (error) {
-      return {
-        status: 'local',
-        name,
-        lastError: `Cannot read the project's git origin: ${errorMessage(error)}`,
-      }
-    }
+    const ready = await setup(host)
     const running = reloadSharedBackupState(host)
+    const name = basename(host.projectRoot)
     if (ready.status === 'satellite')
       return { status: 'satellite', name, machine: ready.config.machine }
     if (ready.status !== 'on') return { status: ready.status, name }
@@ -177,7 +158,6 @@ export const actions = {
     return {
       status: 'on',
       name,
-      chapter: { name: host.chapter.name, number: host.chapter.number },
       machine: ready.config.machine,
       ...(saved ? { lastBackup: saved.last } : {}),
       ...(running.backup ? { backup: { ...running.backup } } : {}),
@@ -197,11 +177,10 @@ export const actions = {
         setSecret: (name, value) => store.set(name, value),
         saveCloud: saveCloud(host.userHome),
       },
-      unwrap(args),
+      args && typeof args === 'object' && !Array.isArray(args) ? args : {},
     )
   }),
 }
-export const userActions = ['join']
 export const traceSealed = true
 
 export default function cloud(host: ExtensionHost) {

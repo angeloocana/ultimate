@@ -1,3 +1,4 @@
+import { sliceWhole } from '../lib/format.shared.ts'
 import type {
   ConversationId,
   EntryId,
@@ -12,11 +13,10 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { EventContext } from '../shared/events.ts'
 import { batch, every } from '../lib/timers.shared.ts'
-import { errorMessage, meansNone } from '../lib/errors.shared.ts'
-import { sliceWhole } from '../lib/format.shared.ts'
+import { meansNone } from '../lib/errors.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
 
-type TraceContext = EventContext & { traceId: string; parentCall: string }
+export type TraceContext = EventContext & { traceId: string; parentCall: string }
 export type CallKind = 'service' | 'action' | 'reactor' | 'tool' | 'model'
 export interface Call {
   kind: CallKind
@@ -53,13 +53,11 @@ type IsoTimestamp = string
 type EpochMilliseconds = number
 type ExclusiveCallWriteSequence = number
 
-interface TraceQuery {
+export interface TraceQuery {
   trace?: string
   conversation?: ConversationId
   since?: IsoTimestamp
   until?: IsoTimestamp
-  kinds?: CallKind[]
-  errors?: boolean
   limit?: number
 }
 
@@ -80,7 +78,7 @@ const SECRET = /secret|token|password|key|auth/i
 
 function failure(error: unknown, credentials: boolean) {
   if (credentials) return error instanceof Error ? error.name : typeof error
-  return errorMessage(error)
+  return error instanceof Error ? error.message : String(error)
 }
 
 function toolError(result: ToolExecutionResult) {
@@ -114,7 +112,7 @@ export function summary(value: unknown) {
   }
 }
 
-export function callTrace(file: string | (() => string), retention = { rows: 200_000, days: 7 }) {
+export function callTrace(file: string, retention = { rows: 200_000, days: 7 }) {
   let database: DatabaseSync | undefined
   let insert: ReturnType<DatabaseSync['prepare']> | undefined
   let buffer: unknown[][] = []
@@ -309,7 +307,7 @@ export function callTrace(file: string | (() => string), retention = { rows: 200
       written.clear()
       polls.clear()
       try {
-        database = new DatabaseSync(typeof file === 'string' ? file : file())
+        database = new DatabaseSync(file)
         const crashSafeBatchedSchema = `PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
@@ -406,23 +404,16 @@ CREATE INDEX IF NOT EXISTS calls_at ON calls (at);`
           ['trace', query.trace],
           ['conversation', query.conversation],
         ] as const
-        const where: { sql: string; values: (string | number)[] }[] = filters.flatMap(
-          ([column, value]) =>
-            value === undefined ? [] : [{ sql: `${column} = ?`, values: [value] }],
+        const where: { sql: string; value: string | number }[] = filters.flatMap(
+          ([column, value]) => (value === undefined ? [] : [{ sql: `${column} = ?`, value }]),
         )
-        if (since !== undefined) where.push({ sql: 'at > ?', values: [since] })
-        if (until !== undefined) where.push({ sql: 'at < ?', values: [until] })
-        if (query.kinds?.length)
-          where.push({
-            sql: `kind IN (${query.kinds.map(() => '?').join(', ')})`,
-            values: query.kinds,
-          })
-        if (query.errors) where.push({ sql: 'ok = 0', values: [] })
+        if (since !== undefined) where.push({ sql: 'at > ?', value: since })
+        if (until !== undefined) where.push({ sql: 'at < ?', value: until })
         const limit = Math.min(Math.max(1, Math.trunc(Number(query.limit) || 100)), 1000)
         const clause = where.length
           ? 'WHERE ' + where.map((filter) => filter.sql).join(' AND ')
           : ''
-        const values = where.flatMap((filter) => filter.values)
+        const values = where.map((filter) => filter.value)
         if (since !== undefined)
           return select(clause, `at ASC, rowid ASC LIMIT ${limit}`, ...values)
         return select(clause, `at DESC, rowid DESC LIMIT ${limit}`, ...values).toReversed()

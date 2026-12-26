@@ -1,5 +1,3 @@
-import { isObject, parseJson } from '../../lib/object.shared.ts'
-import { dropStored, readStored, writeStored } from '../../lib/storage.web.ts'
 import { pace } from '../../lib/timers.shared.ts'
 import type { Cue } from './cues.web.ts'
 import { linesOf } from './narration.web.ts'
@@ -9,32 +7,16 @@ const cueGatherMs = 1500
 
 const unsaidSessionKey = 'ultimate.sounds.unsaid'
 
-function readUnsaid(): Cue[] {
-  const stored = readStored('sessionStorage', unsaidSessionKey)
-  if (stored === undefined) return []
-  const value = parseJson(stored)
-  if (
-    Array.isArray(value) &&
-    value.every(
-      (cue): cue is Cue =>
-        isObject(cue) &&
-        typeof cue.key === 'string' &&
-        typeof cue.sound === 'string' &&
-        (cue.subject === undefined || typeof cue.subject === 'string'),
-    )
-  )
-    return value
-  dropStored('sessionStorage', unsaidSessionKey)
-  return []
-}
-
-export function speaker(say: (line: Line) => Promise<void>) {
-  let unsaid = readUnsaid()
+export function speaker(
+  say: (line: Line) => Promise<void>,
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+) {
+  let unsaid: Cue[] = JSON.parse(storage.getItem(unsaidSessionKey) ?? '[]')
   let waiting: Cue[] = []
   let busy = false
   const persistUntilSpoken = (cues: Cue[]) => {
     unsaid = cues
-    writeStored('sessionStorage', unsaidSessionKey, JSON.stringify(cues))
+    storage.setItem(unsaidSessionKey, JSON.stringify(cues))
   }
   const speakSerialBatches = async () => {
     busy = true

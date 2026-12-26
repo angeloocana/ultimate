@@ -27,17 +27,9 @@
     </style>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script>
-      {
-        let theme
-        try {
-          theme = localStorage.getItem('ultimate.theme')
-        } catch {
-          theme = 'dark'
-        }
-        if (theme === 'light') {
-          document.documentElement.classList.remove('dark')
-          document.querySelector('meta[name=theme-color]').content = '#f2f3f5'
-        }
+      if (localStorage.getItem('ultimate.theme') === 'light') {
+        document.documentElement.classList.remove('dark')
+        document.querySelector('meta[name=theme-color]').content = '#f2f3f5'
       }
     </script>
   </head>
@@ -46,14 +38,7 @@
     <script>
       // A reload paints the page as it last looked until the app has rendered again (web/src/sdk/resume.ts).
       {
-        const navigation = performance.getEntriesByType('navigation')[0]?.type
-        let resume
-        try {
-          if (navigation === 'reload' || navigation === 'back_forward')
-            resume = JSON.parse(sessionStorage.getItem('ultimate.resume') ?? 'null')
-        } catch {
-          resume = null
-        }
+        const resume = JSON.parse(sessionStorage.getItem('ultimate.resume') ?? 'null')
         if (resume && Date.now() - resume.at < 30000) {
           const view = document.createElement('div')
           view.id = 'resume'
