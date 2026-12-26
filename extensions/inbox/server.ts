@@ -192,9 +192,15 @@ export async function mark(tx: Tx, id: unknown) {
   const item = inbox.items.find((candidate) => candidate.id === id)
   if (!item) throw new Error(`No inbox item ${String(id)}`)
   item.done ??= Date.now()
+  const isTodo = item.kind === 'todo'
   const olderDoneIds = new Set(
     inbox.items
-      .filter((candidate) => candidate.id !== id && candidate.done !== undefined)
+      .filter(
+        (candidate) =>
+          candidate.id !== id &&
+          candidate.done !== undefined &&
+          (candidate.kind === 'todo') === isTodo,
+      )
       .toSorted((a, b) => b.done! - a.done!)
       .slice(DONE_LIMIT - 1)
       .map((candidate) => candidate.id),

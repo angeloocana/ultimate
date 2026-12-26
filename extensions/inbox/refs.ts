@@ -24,7 +24,7 @@ export type Item = {
   /** Local calendar date (YYYY-MM-DD), without a time or zone. */
   due?: string
 }
-/** `{ next, items }` on conversation 1: every open item and the last 50 done ones, oldest first. */
+/** `{ next, items }` on conversation 1: every open item, the last 50 done to-dos and the last 50 dismissed notices and failures, oldest first. */
 export const InboxDoc = docRef<{ next: number; items: Item[] }>('todos')
 
 type Details = Pick<Item, 'priority' | 'due' | 'conversation'>

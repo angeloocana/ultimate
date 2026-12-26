@@ -57,7 +57,7 @@ export { TodoReferences } from './points.web.ts'
 /**
  * An item's own prompt box: sends `context` and what the user writes to `to` as a follow-up, then shows where it went
  * and whether a reply arrived. `item` is the item's key and `at` its time, which name the draft; with `ask` the box
- * stays behind a button of that label.
+ * stays behind a button of that label, and with `focus` it takes the keyboard focus when shown.
  */
 export { FollowUp } from './follow-up.solid.tsx'
 /** A question's title as plain text, as its inbox row shows it. */

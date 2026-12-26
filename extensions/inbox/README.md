@@ -9,7 +9,8 @@ The Inbox: everything that waits on the user, most urgent first, answered in pla
   latest history, initial on fork). The document holds
   `{ next, items: [{ id, kind: 'todo' | 'notice' | 'failure', text, owner: 'user' | 'ultimate', at, conversation?, done?, priority?, due? }] }`,
   oldest first. Version 2 added `kind`; a stored version 1 list reads as to-dos. Text is trimmed, nonempty and at most
-  300 characters. Ticking keeps the newest 50 done items and drops older ones; open items are never dropped.
+  300 characters. Ticking keeps the newest 50 done to-dos, and apart from them the newest 50
+  dismissed notices and failures; open items are never dropped.
   - A **to-do** is an item without a card: `todo` adds it, and the user adds one in the inbox's field. `priority` is
     `high`, `normal` (the default) or `low`; `due` is a calendar day (`YYYY-MM-DD`) in the reader's time zone;
     `conversation` is the branch that carries its work, never read from its text. A done one can be reopened.
@@ -81,7 +82,7 @@ Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos'
   @ultimate's completed to-dos show only under To-dos, its failures nowhere. An item opens read-only in the reading
   pane, the answer above the original message; a completed to-do offers **Reopen**. Replaced questions and those closed with their branch are left out, and
   provided items leave no history. The history is recent only: what the Messages log (300 messages) and the 50 done
-  items still hold. The history selection and open sections belong to the page, so reading never moves
+  to-dos and 50 dismissed items still hold. The history selection and open sections belong to the page, so reading never moves
   `ext.board.selected`; `j`/`k` return to the open item, and `inbox:open` leaves the history.
 - **Zero**: "Nothing waits on you" (or the filter's own words) and **Back to @ultimate**.
 
@@ -94,7 +95,7 @@ A question's key is `message:<id>`, an inbox item's `<kind>:<id>`. A link to a q
 ## Follow-ups
 
 `FollowUp` (`ui.solid.tsx`) is an item's own prompt box, for other extensions' items too:
-`{ item, at, context, to, label, placeholder, ask? }`. It sends `context` and what the user writes, attachments included,
+`{ item, at, context, to, label, placeholder, ask?, focus? }`. It sends `context` and what the user writes, attachments included,
 to the conversation `to` names, as a follow-up. `inbox.follow-ups` on conversation 1 keeps the latest receipt per item,
 `{ to, submissionId, at }`, written in the commit that admits the prompt. The box shows it with the reply's state, and a
 refused send keeps the draft. Drafts belong to the item. On a phone the box makes room for the keyboard.

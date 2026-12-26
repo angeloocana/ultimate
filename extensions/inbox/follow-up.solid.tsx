@@ -55,6 +55,7 @@ type FollowUpProps = {
   to: () => ConversationId | Promise<ConversationId>
   context: string
   ask?: string
+  focus?: boolean
 }
 
 export function FollowUp(props: FollowUpProps) {
@@ -109,7 +110,7 @@ export function FollowUp(props: FollowUpProps) {
           {(path) => (
             <Composer
               draftKey={`inbox.${path}.${props.item}.${props.at}`}
-              focus={!!props.ask}
+              focus={!!props.ask || !!props.focus}
               label={props.label}
               onSend={send}
               placeholder={props.placeholder}

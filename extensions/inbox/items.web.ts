@@ -155,7 +155,7 @@ export const late = (look: Look | undefined, at: number, now: number) =>
   now - at > WAIT_WARNING_AFTER_MS
 
 export const filterFor = (key: string): Filter =>
-  key.startsWith('message:') ? 'question' : key.startsWith('todo:') ? 'todo' : 'all'
+  /^message:\d+$/.test(key) ? 'question' : /^todo:\d+$/.test(key) ? 'todo' : 'all'
 
 export const filtered = (entries: readonly Entry[], filter: Filter) =>
   filter === 'all'

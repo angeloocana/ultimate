@@ -357,6 +357,7 @@ it('shows a provided item’s heading, references and follow-up box from v1’s 
                 <FollowUp
                   at={1}
                   context="About mail a1"
+                  focus
                   item="mail:a1"
                   label="@ultimate"
                   placeholder="Ask…"
@@ -376,6 +377,7 @@ it('shows a provided item’s heading, references and follow-up box from v1’s 
   const { pane, row } = await open([todo(3)])
   expect(row('mail:a1').textContent).toContain('overdue')
   expect(pane().querySelector('h2')?.textContent).toBe('Invoice from the bank')
+  expect(document.activeElement).toBe(pane().querySelector('textarea'))
   await set('Prompt for @ultimate', 'Pay it')
   await press('Send prompt to @ultimate')
   expect(harness.actions.at(-1)).toMatchObject({

@@ -165,6 +165,15 @@ it('sets, changes and clears priority, due date and work link, and refuses bad o
   await expect(reopen(tx, 2)).rejects.toThrow('No to-do 2')
 })
 
+it('keeps every completed to-do when a notice is dismissed', async () => {
+  const { tx } = fakeTx()
+  for (let i = 0; i < DONE_LIMIT; i++) await mark(tx, (await add(tx, `t${i}`, 'user')).id)
+  await notice(tx, 'Missing KEY')
+  await mark(tx, DONE_LIMIT + 1)
+  expect((await list(tx)).filter((item) => item.kind === 'todo')).toHaveLength(DONE_LIMIT)
+  expect((await reopen(tx, 1)).done).toBeUndefined()
+})
+
 it('keeps the to-do just ticked when the whole history has the same time', async () => {
   const { tx } = fakeTx()
   const clock = vi.spyOn(Date, 'now').mockReturnValue(12345)
