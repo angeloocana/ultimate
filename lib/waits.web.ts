@@ -16,7 +16,17 @@ export type WaitFacts = {
 export function waitsOn(id: number, facts: WaitFacts): Wait | undefined {
   if (facts.working) return { on: 'work' }
   if (facts.messages.some((m) => m.from === id && openQuestion(m))) return { on: 'user' }
-  const timer = facts.automations?.find((a) => a.nextAt !== undefined && a.subscribers.includes(id))
-  if (timer?.nextAt !== undefined) return { on: 'timer', name: timer.name, at: timer.nextAt }
+  const timer = nextTimer(id, facts.automations)
+  if (timer) return { on: 'timer', name: timer.name, at: timer.nextAt }
   return undefined
+}
+
+type Timer = NonNullable<WaitFacts['automations']>[number]
+
+export function nextTimer<T extends Timer>(id: number, automations: readonly T[] | undefined) {
+  return (automations ?? [])
+    .flatMap((a) =>
+      a.nextAt !== undefined && a.subscribers.includes(id) ? [{ ...a, nextAt: a.nextAt }] : [],
+    )
+    .toSorted((a, b) => a.nextAt - b.nextAt)[0]
 }

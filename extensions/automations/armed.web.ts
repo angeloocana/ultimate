@@ -29,3 +29,10 @@ export function timerWaits(
     .filter((a) => a.enabled && a.schedule?.kind === 'at')
     .map((a) => ({ name: a.name, nextAt: a.nextAt, subscribers: recipients(a, standing) }))
 }
+
+export const scheduledRuns = (automations: readonly AutomationListItem[], standing: Standing) =>
+  automations.flatMap((a) =>
+    a.enabled && a.nextAt !== undefined
+      ? [{ id: a.id, name: a.name, nextAt: a.nextAt, subscribers: recipients(a, standing) }]
+      : [],
+  )

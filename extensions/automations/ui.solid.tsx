@@ -1,4 +1,6 @@
-/** Automations' shared UI: the armed glyph for a conversation, the automation dialog and their reads. */
+/**
+ * Automations' shared UI: the armed glyph for a conversation, the automation dialog and how to open it, and their reads.
+ */
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { Play, Timer, Trash2 } from '@lucide/solid'
 import type { JSX } from '@solidjs/web'
@@ -33,7 +35,7 @@ import {
 } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { StandingDoc } from '../subagents/refs.ts'
-import { armedFor, recipients } from './armed.web.ts'
+import { armedFor, recipients, scheduledRuns } from './armed.web.ts'
 import { author, firedText, NUDGE, nudgePrompt } from './describe.shared.ts'
 import {
   DeleteAction,
@@ -50,8 +52,19 @@ export const useAutomations = () =>
 
 const useStanding = () => useDocOf(() => ROOT, StandingDoc)
 
+/** Every enabled automation with a next run, recurring ones too, and who it wakes; undefined until the list has loaded. */
+export function useScheduledRuns() {
+  const list = useAutomations()
+  const standing = useStanding()
+  return createMemo(() => {
+    const automations = list.data()
+    return automations && scheduledRuns(automations, standing())
+  })
+}
+
 const openKey = 'ext.automations.open'
 
+/** Opens an automation's dialog over the current surface, by its id. */
 export function useOpenAutomation() {
   const [, setOpen] = useUiState<string | null>(openKey, null)
   return (id: string) => setOpen(id)
