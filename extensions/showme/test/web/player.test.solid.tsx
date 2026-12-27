@@ -42,8 +42,10 @@ vi.mock('@/sdk/solid', async (original) => {
     useStore: () => () => 'agent',
   }
 })
+const unlock = vi.hoisted(() => vi.fn<() => void>())
 vi.mock('../../../read-aloud/ui.solid.tsx', () => ({
   speech: {
+    unlock,
     load() {},
     play() {},
     stop() {},
@@ -188,7 +190,9 @@ it('the walkthrough page has no Close, and Stop then Play runs it again from ste
   expect(primeReplay(parseConversationId(7), 6, script)).toBe(true)
   flush()
   expect(labels()).toEqual(['Play the walkthrough from step 1'])
+  unlock.mockClear()
   press('Play the walkthrough from step 1')
+  expect(unlock).toHaveBeenCalledOnce()
   await vi.advanceTimersByTimeAsync(1000)
   flush()
   expect(ran).toEqual(['One.'])

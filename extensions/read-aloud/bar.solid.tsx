@@ -62,7 +62,10 @@ export function PlaybackBar(props: {
       aria-label={named(label)}
       class={rowButton}
       disabled={!progress() || !!props.error}
-      onClick={() => run()}
+      onClick={() => {
+        speech.unlock()
+        run()
+      }}
       size={null}
       title={label}
       variant={null}

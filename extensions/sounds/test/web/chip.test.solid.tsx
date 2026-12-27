@@ -7,6 +7,7 @@ import type { UiUpdateRequest } from '../../../../shared/protocol.ts'
 import { FakeSource } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { store, uiState } from '../../../../web/src/sdk/client.ts'
+import { speech } from '../../../read-aloud/ui.solid.tsx'
 import { Control } from '../../chip.solid.tsx'
 
 const harness = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createApi } = await import('../../../../web/src/sdk/api.ts')
   const { createUiState } = await import('../../../../web/src/sdk/ui-state.ts')
   const { createRegistry } = await import('../../../../web/src/sdk/registry.ts')
+  const { createReads } = await import('../../../../web/src/sdk/reads.ts')
   const fetch = async (path: RequestInfo | URL, init?: RequestInit) => {
     if (path !== '/api/ui') return Response.json({ ok: true, refused: {} })
     const { ops } = JSON.parse(init!.body as string) as UiUpdateRequest
@@ -34,6 +36,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     store: clientStore,
     api,
     registry: createRegistry(),
+    reads: createReads(api, clientStore),
     uiState: createUiState(api.updateUi),
   }
 })
@@ -92,4 +95,24 @@ it('lets an agent open Sounds, set the variant and volume, and turn sounds off',
   expect(changes).toHaveBeenCalledWith(
     expect.objectContaining({ label: 'Volume', key: 'value', value: 0.45, source: 'agent' }),
   )
+})
+
+it('turning the Narrator on unlocks speech, turning it off does not', async () => {
+  const unlock = vi.spyOn(speech, 'unlock')
+  renderSolid(() => (
+    <ExtensionName value="sounds">
+      <Control />
+    </ExtensionName>
+  ))
+  const set = async (label: string, component: string, action: string, on: boolean) => {
+    const steps = [{ ref: control(label, component).ref, action, args: [on] }]
+    expect(await agent.act({ steps })).toMatchObject({ ok: true })
+    flush()
+  }
+  await set('Sound settings', 'popover', 'setOpen', true)
+  await set('Sounds', 'switch', 'setChecked', true)
+  await set('Narrator', 'switch', 'setChecked', true)
+  expect(unlock).toHaveBeenCalledOnce()
+  await set('Narrator', 'switch', 'setChecked', false)
+  expect(unlock).toHaveBeenCalledOnce()
 })

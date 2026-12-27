@@ -395,6 +395,7 @@ export function jumpToStep(index: number) {
   if (!jump) return
   resumed = undefined
   update({ paused: false })
+  speech.unlock()
   jump(index)
 }
 
@@ -405,6 +406,7 @@ export function pauseReplay() {
 
 export function resumeReplay() {
   update({ paused: false })
+  speech.unlock()
   speech.resume()
   resumed?.()
   resumed = undefined
@@ -494,8 +496,9 @@ export function walkthroughOfPage(search = location.search) {
 
 export function replayFromStart() {
   const now = replayState.get()
-  if (now && now.script.status === 'ready')
-    void startReplay(now.conversation, now.message, now.script)
+  if (!now || now.script.status !== 'ready') return
+  void startReplay(now.conversation, now.message, now.script)
+  speech.unlock()
 }
 
 function closeReplay() {

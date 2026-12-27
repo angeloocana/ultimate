@@ -38,6 +38,7 @@ export const speech = createRoot(() => {
     const chosen = voices.chosen()
     return !serverVoice() && !voiced() && chosen?.provider !== SYSTEM
   }
+  const audio = new Audio()
   const engines = new Map<string, SpeechEngine>()
   const engineFor = (provider: string) => {
     const info = () => voices.providers().find((each) => each.id === provider)
@@ -51,7 +52,7 @@ export const speech = createRoot(() => {
         if (voice?.provider !== provider) throw new Error('The voice changed')
         return voices.speak(text, voice, signal)
       },
-      audio: new Audio(),
+      audio,
       slots,
       failed: (error) => {
         failure.set({
@@ -83,17 +84,12 @@ export const speech = createRoot(() => {
     },
     () => player.switched(),
   )
-  for (const type of ['pointerdown', 'pointerup', 'keydown'] as const)
-    addEventListener(
-      type,
-      () => {
-        for (const engine of engines.values()) engine.unlock?.()
-        system.unlock?.()
-      },
-      { capture: true },
-    )
   return {
     ...player,
+    unlock() {
+      engineFor(serverVoice()?.provider ?? SYSTEM).unlock?.()
+      system.unlock?.()
+    },
     load(
       key: string,
       sentences: readonly Sentence[],

@@ -1,9 +1,14 @@
 import { flush } from 'solid-js'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { parseConversationId } from '../../../../lib/ids.shared.ts'
 
 const harness = vi.hoisted(() => ({
   spoken: [] as { text: string; voice: unknown }[],
   said: [] as string[],
+  clips: [] as string[],
+  gesture: false,
+  audio: undefined as string | undefined,
+  loadVoices: (_slots?: number) => {},
   chosen: null as unknown,
   system: undefined as unknown,
   notices: [] as unknown[],
@@ -24,17 +29,24 @@ vi.mock('@/sdk/solid', async () => {
           ])
         if (ref.name === 'speak' && args.text)
           harness.spoken.push({ text: args.text, voice: args.voice })
+        if (ref.name === 'speak' && harness.audio)
+          return Promise.resolve({ mime: 'audio/wav', audio: harness.audio })
         return new Promise(() => undefined)
       },
     },
     errorMessage: String,
     ROOT: 1,
-    useAction: () => ({
-      data: () => [
-        { id: 'openai', label: 'OpenAI', voices: [{ id: 'cedar', label: 'cedar' }], ready: true },
-      ],
-      refetch: async () => undefined,
-    }),
+    useAction: () => {
+      const openai = {
+        id: 'openai',
+        label: 'OpenAI',
+        voices: [{ id: 'cedar', label: 'cedar' }],
+        ready: true,
+      }
+      const [data, setData] = createSignal<unknown[] | undefined>([openai])
+      harness.loadVoices = (slots) => setData(slots ? [{ ...openai, slots }] : undefined)
+      return { data, refetch: async () => undefined }
+    },
     useEvent: () => undefined,
     useSystem: () => () => harness.system,
     notify: (notice: unknown) => harness.notices.push(notice),
@@ -56,6 +68,8 @@ beforeEach(() => {
   vi.resetModules()
   harness.spoken.length = 0
   harness.said.length = 0
+  harness.clips.length = 0
+  harness.audio = undefined
   harness.notices.length = 0
   harness.system = undefined
   vi.stubGlobal(
@@ -76,7 +90,14 @@ const speakWith = async (synth: FakeSynth, chosen: unknown) => {
   vi.stubGlobal(
     'Audio',
     class {
+      src = ''
+      unlocked = false
       addEventListener() {}
+      async play() {
+        this.unlocked ||= harness.gesture
+        if (!this.unlocked) throw new Error('Needs a gesture')
+        harness.clips.push(this.src)
+      }
     },
   )
   const { speech } = await import('../../voice.solid.tsx')
@@ -151,4 +172,31 @@ it('lists no providers and raises no error while speech is off', async () => {
   expect(harness.said).toEqual(['Hello there.'])
   expect(harness.spoken).toEqual([])
   expect(harness.notices).toEqual([])
+})
+
+it('Read aloud unlocks a provider voice that has not played yet, and the taps before it play nothing', async () => {
+  const synth = new FakeSynth()
+  synth.voices = [{ name: 'Voice' }]
+  await speakWith(synth, { provider: 'openai', id: 'cedar' })
+  const { read } = await import('../../player.solid.tsx')
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) dispatchEvent(new Event(type))
+  expect(harness.clips).toEqual([])
+  harness.gesture = true
+  read(parseConversationId(5), 1, 'Hello.')
+  harness.gesture = false
+  expect(harness.clips).toEqual([expect.stringMatching(/^data:audio\/wav;base64,/)])
+})
+
+it('a voice list that loads after the tap still plays through the audio element that tap unlocked', async () => {
+  const { speech, say } = await speakWith(new FakeSynth(), { provider: 'openai', id: 'cedar' })
+  harness.loadVoices()
+  flush()
+  harness.audio = 'c3Bva2Vu'
+  harness.gesture = true
+  speech.unlock()
+  harness.gesture = false
+  harness.loadVoices(3)
+  flush()
+  say()
+  await vi.waitFor(() => expect(harness.clips.at(-1)).toBe('data:audio/wav;base64,c3Bva2Vu'))
 })

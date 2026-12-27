@@ -8,6 +8,9 @@ lightly rewritten for listening.
   streams, keeps a word clock, learns how fast each speed really speaks, waits until idle, steps by sentence or
   paragraph. A source can pass a `hold` function: while it returns true, the next sentence waits for that source to
   resume playback. ShowMe uses the same player through `ui.solid.tsx`.
+- **Unlocking sound:** Safari plays a clip that finished loading after the tap only if that tap already played something.
+  `speech.unlock()` plays silence for that, which stops other apps' audio on a phone, so only actions that ask for speech
+  call it: Read aloud, resume and skip, ShowMe's play, resume and skip, and turning the Narrator on.
 - **The voices** come from the `speech` extension: the browser's `speechSynthesis` (System) or any registered
   provider (`openai-voice`, `gemini-voice`, or your own; see `extensions/speech/README.md`). The player fetches each
   sentence clause by clause through speech's `speak` action and the next sentence while one plays, up to the
