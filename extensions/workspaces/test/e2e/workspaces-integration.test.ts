@@ -3441,6 +3441,44 @@ it.concurrent('info answers while Git is still adding the checkout', async () =>
   })
 })
 
+/** A conversation whose conclusion was saved, then a crash cut its background removal short and left `gone` missing. */
+async function removalCutShort(gone: (path: string) => string) {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!
+  await rm(gone(workspace.path), { recursive: true })
+  await f.opened.harness.commit(async (tx) => {
+    ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
+  }, context)
+  f.host.implement(ConversationsApi, conversations({ concluded: async () => new Set([id]) }))
+  await f.reopen()
+  return { f, id, workspace }
+}
+
+// Conclude reported success, but the next start dropped why the removal could not finish: the conversation could not be
+// resumed and nothing had said so.
+it.concurrent('a start that cannot finish a removal cut short says how to, and deletes nothing', async () => {
+  const { f, id, workspace } = await removalCutShort((path) => join(path, '.git'))
+  await until(() => f.notices.length > 0)
+  expect(f.notices).toEqual([expect.stringContaining(`Cleaning up the checkout of #${id}`)])
+  expect(JSON.stringify(await f.call(id, 'write_commit'))).toContain('worktree remove')
+  expect(f.writes).toBe(0)
+  await access(join(workspace.path, 'base.txt'))
+  await rename(workspace.path, join(f.directory, 'aside'))
+  await exec('sh', ['-c', f.notices[0].split('then run: ')[1]])
+  await f.call(id, 'write_commit')
+  expect(f.writes).toBe(1)
+})
+
+it.concurrent('a start finishes a removal cut short after its folder was gone', async () => {
+  const { f, id, workspace } = await removalCutShort((path) => path)
+  await until(async () => !(await git(f.projectRoot, 'branch', '--list', workspace.branch)))
+  expect(f.notices).toEqual([])
+  await f.call(id, 'write_commit')
+  expect(f.writes).toBe(1)
+})
+
 it.concurrent('conclude returns promptly while release runs in the background and skips resumed conversations', async () => {
   const f = await fixture()
   f.host.implement(

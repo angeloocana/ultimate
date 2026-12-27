@@ -45,9 +45,10 @@ tool except `message` and `ask` is blocked with the reason, so the model can sti
 call retries checkout and setup, so fixing the cause takes effect in the same conversation.
 
 A crash can stop Git halfway through removing the checkout of a failed setup: Git still lists it, but its `.git` and
-tracked files are gone. The resumed preparation rebuilds it only when its branch is where the preparation put it and
-the folder holds nothing but ignored files (`node_modules`); otherwise it deletes nothing and its error names the
-command that clears the way. A crash while `git worktree add` still writes files is not repaired.
+tracked files are gone. The resumed preparation rebuilds it only when the whole folder is gone. Without its `.git`
+nothing proves that a folder there is still Ultimate's, so it deletes nothing and its error names the command that
+clears the way. A release a crash interrupted follows the same rule, and a start that cannot finish it says so in a
+notice. A crash while `git worktree add` still writes files is not repaired.
 
 ### Recreation and release
 

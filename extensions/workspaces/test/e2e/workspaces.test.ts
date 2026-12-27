@@ -290,6 +290,7 @@ exec /usr/bin/git "$@"
 }
 it('rebuilds a checkout whose removal after a failed setup a crash interrupted', async () => {
   const f = await interruptedRemoval()
+  await rm(f.path, { recursive: true })
   const service = await f.recover()
   expect((await service.get(f.id, context))!.state).toBe('ready')
   expect(await git(f.path, 'status', '--porcelain')).toBe('')
@@ -297,22 +298,23 @@ it('rebuilds a checkout whose removal after a failed setup a crash interrupted',
   expect(await f.listed()).toContain(f.other)
   expect(await readFile(join(f.other, 'base.txt'), 'utf8')).toBe('base')
 })
-it.each(['holds files Git does not ignore', 'has moved'])(
-  'keeps a checkout whose interrupted removal %s, and its error names the way out',
-  async (reason) => {
+// Only ignored files once counted as proof that the folder was still the checkout, so a restart deleted another one put there.
+it.each(['ignored files', 'files Git does not ignore', 'a moved branch'])(
+  'deletes nothing where a removal was interrupted and a folder is there: %s',
+  async (left) => {
     const f = await interruptedRemoval()
-    if (reason === 'has moved') {
+    if (left === 'a moved branch') {
       const args = ['commit-tree', 'main^{tree}', '-p', 'main', '-m', 'moved']
       const moved = await git(f.projectRoot, ...args)
       await git(f.projectRoot, 'update-ref', `refs/heads/${f.branch}`, moved)
-    } else await writeFile(join(f.path, 'notes.txt'), 'mine')
+    } else if (left !== 'ignored files') await writeFile(join(f.path, 'notes.txt'), 'mine')
     const tip = await git(f.projectRoot, 'rev-parse', f.branch)
-    const left = await readdir(f.path)
+    const files = await readdir(f.path)
     const service = await f.recover()
     const failed = (await service.get(f.id, context))!
     expect(failed.state).toBe('failed')
-    expect(failed.error).toContain(reason)
-    expect(await readdir(f.path)).toEqual(left)
+    expect(failed.error).toContain('not a registered checkout')
+    expect(await readdir(f.path)).toEqual(files)
     expect(await git(f.projectRoot, 'rev-parse', f.branch)).toBe(tip)
 
     const aside = join(f.directory, 'aside')
@@ -320,7 +322,7 @@ it.each(['holds files Git does not ignore', 'has moved'])(
     await exec('sh', ['-c', failed.error!.split('then run: ')[1]])
     expect(await service.unavailable(f.id, context)).toBeUndefined()
     expect(await git(f.path, 'rev-parse', 'HEAD')).toBe(tip)
-    expect(await readdir(aside)).toEqual(left)
+    expect(await readdir(aside)).toEqual(files)
     expect(await f.listed()).toContain(f.other)
   },
 )

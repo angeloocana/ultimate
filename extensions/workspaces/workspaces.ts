@@ -200,15 +200,11 @@ async function onlyIgnored(workspace: WorkspaceIndex['items'][string]) {
   const matched = new Set(ignored?.split('\n'))
   return paths.every((path) => matched.has(path))
 }
-async function clearInterruptedRemoval(workspace: WorkspaceIndex['items'][string]) {
-  const { source, path, branch, base } = workspace
-  const holdsOnlyIgnoredFiles = !(await onDisk(path)) || (await onlyIgnored(workspace))
-  if (!holdsOnlyIgnoredFiles || (await git(source, 'rev-parse', `refs/heads/${branch}`)) !== base)
-    throw new Error(
-      `The checkout at ${path} lost its .git file, and ${holdsOnlyIgnoredFiles ? `its branch ${branch} has moved` : 'it holds files Git does not ignore'}, so nothing was deleted. Move that folder away, then run: git -C ${shellWord(source)} worktree remove ${shellWord(path)}`,
-    )
-  await rm(path, { recursive: true, force: true })
-  await git(source, 'worktree', 'remove', path)
+const notRegistered = ({ source, path }: WorkspaceIndex['items'][string], listed: boolean) =>
+  `Workspace path is not a registered checkout: ${path}. Nothing was deleted. Move what is there away${listed ? `, then run: git -C ${shellWord(source)} worktree remove ${shellWord(path)}` : ''}`
+async function finishInterruptedRemoval(workspace: WorkspaceIndex['items'][string]) {
+  if (await onDisk(workspace.path)) throw new Error(notRegistered(workspace, true))
+  await git(workspace.source, 'worktree', 'remove', workspace.path)
 }
 type Registration =
   | { state: 'registered' }
@@ -427,7 +423,7 @@ export function workspaces(host: Host) {
               registered?.branch === workspace.branch &&
               !(await onDisk(join(workspace.path, '.git')))
             if (removalInterrupted) {
-              await clearInterruptedRemoval(workspace)
+              await finishInterruptedRemoval(workspace)
               registered = undefined
             }
             if (registered) {
@@ -612,8 +608,13 @@ export function workspaces(host: Host) {
         )
       } else if (await onDisk(workspace.path)) {
         if (found.listed || !(await onlyIgnored(workspace)))
-          throw new Error(`Workspace path is not a registered checkout: ${workspace.path}`)
+          throw new Error(notRegistered(workspace, found.listed))
         await rm(workspace.path, { recursive: true, force: true })
+      } else if (found.listed) {
+        const tree = (await listWorktrees(workspace.source)).find(
+          ({ branch }) => branch === workspace.branch,
+        )
+        if (tree?.path === workspace.path) await finishInterruptedRemoval(workspace)
       }
       if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
         if (await contains(workspace.source, workspace.branch, workspace.target))
@@ -671,7 +672,7 @@ export function workspaces(host: Host) {
           found?.state === 'unknown'
             ? `Workspace checkout registration is unknown: ${found.error}`
             : foreign
-              ? `Workspace path is not a registered checkout: ${workspace.path}`
+              ? notRegistered(workspace, found.listed)
               : undefined
         const item: KeptWork = unusable
           ? { id, uncommitted: 0, unlanded: 0, reason: unusable }
@@ -719,8 +720,12 @@ export function workspaces(host: Host) {
     }
     return kept
   }
+  async function releaseReporting(...args: Parameters<typeof release>) {
+    for (const { id, reason } of await release(...args))
+      if (reason) host.notice(`Cleaning up the checkout of #${id} failed: ${reason}`)
+  }
   const releaseOwnHome = (ids: ConversationId[], context: Context, signal?: AbortSignal) =>
-    release(ids, context, signal, true)
+    releaseReporting(ids, context, signal, true)
   async function sweep(context: Context, signal?: AbortSignal) {
     const directory = join(host.home, 'worktrees')
     const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
@@ -1028,6 +1033,7 @@ export function workspaces(host: Host) {
     pending,
     progress,
     release,
+    releaseReporting,
     releaseOwnHome,
     settleLanded,
     sweep,
@@ -1108,7 +1114,7 @@ export function workspaces(host: Host) {
               treeName(workspace.branch),
             )
           else if (await onDisk(workspace.path))
-            throw new Error(`Workspace path is not a registered checkout: ${workspace.path}`)
+            throw new Error(notRegistered(workspace, found.listed))
           await host.harness().commit(async (tx) => {
             ;(await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)].state = 'removed'
           }, context)

@@ -208,11 +208,7 @@ export default function workspaceExtension(host: ExtensionHost) {
           const concluded = await conversations.concluded(context)
           const pending = ids.filter((id) => concluded.has(id))
           if (!pending.length) return
-          for (const { id, reason } of await service.release(pending, context, signal))
-            if (reason)
-              host.notice(
-                `Cleaning up the checkout of #${id} failed, retried on the next start: ${reason}`,
-              )
+          await service.releaseReporting(pending, context, signal)
         })
         .catch((error: unknown) => {
           host.notice(`Workspace release failed: ${String(error)}`)
