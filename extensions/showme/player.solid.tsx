@@ -334,8 +334,6 @@ export async function startReplay(
     const frame = await frameReady(active, target.url)
     signal.throwIfAborted()
     unwatch = watchFrame(active, frame)
-    update({ phase: 'playing' })
-    await pace(STAGE_MS, signal)
     let next = 0
     let requested = false
     let sent = 0
@@ -345,6 +343,8 @@ export async function startReplay(
       requested = true
       skip.abort()
     }
+    update({ phase: 'playing' })
+    await pace(STAGE_MS, signal)
     while (next < steps.length) {
       if (!requested) await unpaused(signal, skip.signal)
       signal.throwIfAborted()

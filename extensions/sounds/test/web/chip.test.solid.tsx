@@ -96,7 +96,7 @@ it('lets an agent open Sounds, set the variant and volume, and turn sounds off',
   )
 })
 
-it('turning the Narrator on unlocks speech in that action, and nothing else in Sounds does', async () => {
+it('only the switches that make the Narrator speak unlock speech, each in its own action', async () => {
   uiState.receive({ 'ext.sounds.muted': false, 'ext.sounds.narrator': false })
   renderSolid(() => (
     <ExtensionName value="sounds">
@@ -117,4 +117,13 @@ it('turning the Narrator on unlocks speech in that action, and nothing else in S
   expect(uiState.get('ext.sounds.narrator')).toBe(true)
   await set('Narrator', 'switch', 'setChecked', false)
   expect(unlock).toHaveBeenCalledTimes(1)
+
+  await set('Narrator', 'switch', 'setChecked', true)
+  unlock.mockClear()
+  await set('Announce new branches', 'checkbox', 'setChecked', true)
+  expect(unlock).toHaveBeenCalledTimes(1)
+  await set('Sounds', 'switch', 'setChecked', false)
+  expect(unlock).toHaveBeenCalledTimes(1)
+  await set('Sounds', 'switch', 'setChecked', true)
+  expect(unlock).toHaveBeenCalledTimes(2)
 })

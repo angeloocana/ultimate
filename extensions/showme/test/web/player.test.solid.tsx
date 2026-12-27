@@ -166,6 +166,36 @@ it('back runs the previous step again and forward runs the next one, without und
   expect(currentReplay()).toMatchObject({ phase: 'done' })
 })
 
+it('forward pressed as soon as the walkthrough shows its controls unlocks speech and skips step 1', async () => {
+  running = preview
+  frame.src = `${preview.url}?shell=`
+  const origin = new URL(preview.url).origin
+  const window = frame.contentWindow!
+  const ran: string[] = []
+  window.postMessage = ((message: ToFrame) => {
+    const reply = (data: FromFrame) =>
+      dispatchEvent(new MessageEvent('message', { data, origin, source: window }))
+    if (message.showme === 'hello') reply({ showme: 'ready', replay: message.replay })
+    else if (message.showme === 'step') {
+      ran.push(message.step.say)
+      reply({ showme: 'done', replay: message.replay, id: message.id, ok: true })
+    }
+  }) as Window['postMessage']
+  vi.useFakeTimers()
+  const replay = startReplay(parseConversationId(7), 5, {
+    status: 'ready',
+    previewUrl: preview.url,
+    steps: ['One.', 'Two.'].map((say) => ({ say })),
+  })
+  await vi.waitUntil(() => currentReplay()?.phase === 'playing', { interval: 10 })
+  expect(ran).toEqual([])
+  jumpToStep(1)
+  expect(unlocked).toHaveBeenCalledTimes(1)
+  await vi.runAllTimersAsync()
+  await replay
+  expect(ran).toEqual(['Two.'])
+})
+
 it('the walkthrough page has no Close, and Stop then Play runs it again from step 1', async () => {
   running = preview
   frame.src = `${preview.url}?shell=`

@@ -12,7 +12,8 @@ lightly rewritten for listening.
   on the same audio element. `speech.unlock()` plays silence for that, on the one element every provider voice plays
   through, and primes the System voice, so a voice list that loads later or a voice change still plays. The silence
   stops other apps' audio on a phone, so only actions that ask for speech call it: Read aloud with its resume, skip
-  and section clicks, ShowMe's play, resume and skip, and turning the Narrator on.
+  and section clicks, ShowMe's play, resume and skip, and turning on the
+  Narrator, its branch announcements, or Sounds while the Narrator is on.
 - **The voices** come from the `speech` extension: the browser's `speechSynthesis` (System) or any registered
   provider (`openai-voice`, `gemini-voice`, or your own; see `extensions/speech/README.md`). The player fetches each
   sentence clause by clause through speech's `speak` action and the next sentence while one plays, up to the
