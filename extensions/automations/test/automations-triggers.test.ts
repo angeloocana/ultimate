@@ -494,10 +494,13 @@ async function lagging(f: Awaited<ReturnType<typeof fixture>>, measurements: num
   const reached = Promise.withResolvers<void>()
   const { promise: held, resolve: release } = Promise.withResolvers<void>()
   const snapshot = f.harness.snapshot.bind(f.harness)
-  vi.spyOn(f.harness, 'snapshot').mockImplementationOnce(
+  vi.spyOn(f.harness, 'snapshot').mockImplementation(
     async (...args: Parameters<typeof snapshot>) => {
-      reached.resolve()
-      await held
+      const token: unknown = args[0]
+      if (token === Automations) {
+        reached.resolve()
+        await held
+      }
       return snapshot(...args)
     },
   )
