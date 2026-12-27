@@ -489,13 +489,8 @@ it('sees a re-arm and the crossing after it even when both commit before evaluat
   expect((await f.record(a.id)).condition?.armed).toBe(false)
 })
 
-it('fires once when a changed condition is evaluated before the measurements it already covers', async () => {
-  const f = await fixture()
-  const of = `#${f.target}`
-  const { id } = (await f.action('create', {
-    name: 'Lowered',
-    condition: { metric: 'context', of, above: 90 },
-  })) as Automation
+/** Commit `measurements` while the watcher is held before the first; `release` lets it go on. */
+async function lagging(f: Awaited<ReturnType<typeof fixture>>, measurements: number[]) {
   const reached = Promise.withResolvers<void>()
   const { promise: held, resolve: release } = Promise.withResolvers<void>()
   const snapshot = f.harness.snapshot.bind(f.harness)
@@ -506,15 +501,42 @@ it('fires once when a changed condition is evaluated before the measurements it 
       return snapshot(...args)
     },
   )
-  await f.usage(45)
+  const [first, ...rest] = measurements
+  await f.usage(first)
   await reached.promise
-  await f.usage(55)
+  for (const percent of rest) await f.usage(percent)
+  return { release }
+}
+
+// An edit was evaluated at once on the newest measurement, beside the queued ones: a lowered line fired twice.
+it('fires once when its line is lowered while measurements are queued', async () => {
+  const f = await fixture()
+  const of = `#${f.target}`
+  const { id } = (await f.action('create', {
+    name: 'Lowered',
+    condition: { metric: 'context', of, above: 90 },
+  })) as Automation
+  const { release } = await lagging(f, [45, 55])
   await f.action('update', { id, condition: { metric: 'context', of, above: 50 } })
-  expect((await f.record(id)).fires).toBe(1)
   release()
   await f.usage(56)
   await until(async () => (await f.record(id)).condition?.value === 56)
   expect((await f.record(id)).fires).toBe(1)
+})
+
+// Skipping the measurements an edit had covered lost a drop and the crossing after it.
+it('fires for a crossing that was queued when the unchanged condition was saved', async () => {
+  const f = await fixture()
+  const condition = { metric: 'context', of: `#${f.target}`, above: 80 }
+  await f.usage(85)
+  const { id } = (await f.action('create', { name: 'Saved again', condition })) as Automation
+  expect((await f.record(id)).fires).toBe(1)
+  const { release } = await lagging(f, [79, 81])
+  await f.action('update', { id, condition })
+  release()
+  await f.usage(82)
+  await until(async () => (await f.record(id)).condition?.value === 82)
+  expect((await f.record(id)).fires).toBe(2)
 })
 
 it('evaluates on create and resume, including a numeric conversation target', async () => {
@@ -663,7 +685,7 @@ it('nudges only the standing @ultimate, not a coordinator or another standing ag
   expect(record.condition?.nudged).toEqual([f.target])
 })
 
-it('re-arms a context condition below its line and evaluates a changed one at once', async () => {
+it('re-arms a context condition below its line and applies a changed one from the next measurement', async () => {
   const f = await fixture()
   await f.standing('ultimate', f.target)
   const { id } = (await f.action('create', {
@@ -686,6 +708,8 @@ it('re-arms a context condition below its line and evaluates a changed one at on
   await f.settle()
   expect(await measure(40)).toBe(2)
   expect(await save(10)).toBe(2)
+  expect(await save(22)).toBe(2)
+  expect(await measure(41)).toBe(3)
   expect(await save(22)).toBe(3)
-  expect(await save(22)).toBe(3)
+  expect(await measure(42)).toBe(3)
 })

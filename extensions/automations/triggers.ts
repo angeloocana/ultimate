@@ -154,8 +154,6 @@ export function triggers(
   async function evaluate(tx: Tx, a: Automation, id?: ConversationId, measured?: ContextUsage) {
     if (!a.enabled || !a.condition || a.id === NUDGE || !id) return
     const usage = measured ?? (await tx.doc(ContextUsageDoc, id))
-    if (!measured)
-      evaluatedThrough.set(a.id, { conversation: id, measurement: measurements.get(id) ?? 0 })
     if (usage.percent === undefined) return
     const condition = a.condition
     condition.value = usage.percent
@@ -173,12 +171,8 @@ export function triggers(
   }
   let stop: (() => void) | undefined
   let measurementsInCommitOrder = Promise.resolve()
-  const measurements = new Map<ConversationId, number>()
-  const evaluatedThrough = new Map<string, { conversation: ConversationId; measurement: number }>()
   let closed = false
-  async function check(
-    changed?: Map<ConversationId, { usage: ContextUsage; measurement: number }>,
-  ) {
+  async function check(changed?: Map<ConversationId, ContextUsage>) {
     const state = await host.harness().snapshot(Automations, BACKGROUND_CONTEXT)
     const conditions = Object.values(state?.automations ?? {}).filter(
       (a) => a.enabled && a.condition,
@@ -193,7 +187,7 @@ export function triggers(
           await host.harness().commit(async (tx) => {
             const current = (await tx.doc(Automations)).automations[NUDGE]
             const { ultimate } = await tx.doc(Standing, ROOT_CONVERSATION_ID)
-            const usage = changed.get(ultimate)?.usage
+            const usage = changed.get(ultimate)
             if (current?.enabled && current.condition && usage)
               await nudge(tx, current, ultimate, usage)
           }, BACKGROUND_CONTEXT)
@@ -204,13 +198,8 @@ export function triggers(
         if (current?.condition?.of !== a.condition!.of) return
         const target = await recorded(tx, current.condition.of, standing)
         if (target === undefined) return
-        const change = changed?.get(target)
-        if (changed && !change) return
-        const through = evaluatedThrough.get(a.id)
-        const alreadyEvaluated =
-          change && through?.conversation === target && change.measurement <= through.measurement
-        if (alreadyEvaluated) return
-        await evaluate(tx, current, target, change?.usage)
+        if (changed && !changed.has(target)) return
+        await evaluate(tx, current, target, changed?.get(target))
       }, BACKGROUND_CONTEXT)
     }
   }
@@ -264,19 +253,15 @@ export function triggers(
     closed = false
     stop?.()
     stop = onCommit(host.harness(), (publication) => {
-      const changed = new Map<ConversationId, { usage: ContextUsage; measurement: number }>()
+      const changed = new Map<ConversationId, ContextUsage>()
       for (const change of publication.changes)
         if (
           change.type === 'document' &&
           change.kind === 'change' &&
           change.record.kind === ContextUsageDoc.definition.kind &&
           change.conversationId !== undefined
-        ) {
-          const measurement = (measurements.get(change.conversationId) ?? 0) + 1
-          measurements.set(change.conversationId, measurement)
-          const usage = structuredClone(change.value as ContextUsage)
-          changed.set(change.conversationId, { usage, measurement })
-        }
+        )
+          changed.set(change.conversationId, structuredClone(change.value as ContextUsage))
       if (changed.size)
         measurementsInCommitOrder = measurementsInCommitOrder
           .then(() => check(changed))

@@ -323,7 +323,8 @@ function backend(host: ExtensionHost) {
       a.enabled = true
       if (a.event) a.event.sinceEvent = await eventActivationCursor(tx)
     }
-    await trigger.evaluate(tx, a, prepared.target)
+    if (args.action === 'create' || args.action === 'resume')
+      await trigger.evaluate(tx, a, prepared.target)
     a.updatedAt = now
     const abort = await plan(tx, a, oldSchedule, wasOn)
     return { result: json(a), ...(abort ? { abort } : {}) }
