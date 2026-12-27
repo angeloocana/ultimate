@@ -96,34 +96,52 @@ it('lets an agent open Sounds, set the variant and volume, and turn sounds off',
   )
 })
 
-it('only the switches that make the Narrator speak unlock speech, each in its own action', async () => {
-  uiState.receive({ 'ext.sounds.muted': false, 'ext.sounds.narrator': false })
-  renderSolid(() => (
+it('after a reload, only switching on what the Narrator speaks unlocks its voice', async ({
+  onTestFinished,
+}) => {
+  store.start()
+  onTestFinished(() => store.stop())
+  harness.stream!.open()
+  uiState.receive({
+    'ext.sounds.muted': true,
+    'ext.sounds.narrator': true,
+    'ext.sounds.narrateBranches': false,
+  })
+  const container = renderSolid(() => (
     <ExtensionName value="sounds">
       <Control />
     </ExtensionName>
   ))
-  const set = async (label: string, component: string, action: string, value: boolean) => {
-    const steps = [{ ref: control(label, component).ref, action, args: [value] }]
-    expect(await agent.act({ steps })).toMatchObject({ ok: true })
+  for (const type of ['pointerdown', 'pointerup'])
+    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true }))
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  document.body.click()
+  container.querySelector<HTMLButtonElement>('[aria-label="Sound settings"]')!.click()
+  flush()
+  const press = (label: string) => {
+    const row = [...document.querySelectorAll('label')].find(
+      (item) => item.textContent.trim() === label,
+    )
+    row!.querySelector<HTMLElement>('[role="switch"], [role="checkbox"], input')!.click()
+    const unlocks = unlock.mock.calls.length
+    unlock.mockClear()
     flush()
+    return unlocks
   }
-  await set('Sound settings', 'popover', 'setOpen', true)
-  await set('Sounds', 'switch', 'setChecked', false)
-  await set('Sounds', 'switch', 'setChecked', true)
   expect(unlock).not.toHaveBeenCalled()
-  await set('Narrator', 'switch', 'setChecked', true)
-  expect(unlock).toHaveBeenCalledTimes(1)
-  expect(uiState.get('ext.sounds.narrator')).toBe(true)
-  await set('Narrator', 'switch', 'setChecked', false)
-  expect(unlock).toHaveBeenCalledTimes(1)
 
-  await set('Narrator', 'switch', 'setChecked', true)
-  unlock.mockClear()
-  await set('Announce new branches', 'checkbox', 'setChecked', true)
-  expect(unlock).toHaveBeenCalledTimes(1)
-  await set('Sounds', 'switch', 'setChecked', false)
-  expect(unlock).toHaveBeenCalledTimes(1)
-  await set('Sounds', 'switch', 'setChecked', true)
-  expect(unlock).toHaveBeenCalledTimes(2)
+  expect(press('Sounds'), 'Sounds on').toBe(1)
+  expect(press('Announce new branches'), 'branches on').toBe(1)
+  expect(press('Announce new branches'), 'branches off').toBe(0)
+  expect(press('Sounds'), 'Sounds off').toBe(0)
+  expect(press('Sounds'), 'Sounds on again').toBe(1)
+  expect(press('Narrator'), 'Narrator off').toBe(0)
+  expect(press('Sounds'), 'Sounds off').toBe(0)
+  expect(press('Sounds'), 'Sounds on without Narrator').toBe(0)
+  expect(press('Narrator'), 'Narrator on').toBe(1)
+  expect(uiState.snapshot()).toMatchObject({
+    'ext.sounds.muted': false,
+    'ext.sounds.narrator': true,
+    'ext.sounds.narrateBranches': false,
+  })
 })
