@@ -7,6 +7,7 @@ import type { UiUpdateRequest } from '../../../../shared/protocol.ts'
 import { FakeSource } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { store, uiState } from '../../../../web/src/sdk/client.ts'
+import { speech } from '../../../read-aloud/ui.solid.tsx'
 import { Control } from '../../chip.solid.tsx'
 
 const harness = vi.hoisted(() => ({
@@ -92,4 +93,55 @@ it('lets an agent open Sounds, set the variant and volume, and turn sounds off',
   expect(changes).toHaveBeenCalledWith(
     expect.objectContaining({ label: 'Volume', key: 'value', value: 0.45, source: 'agent' }),
   )
+})
+
+it('after a reload, only switching on what the Narrator speaks unlocks its voice', async ({
+  onTestFinished,
+}) => {
+  const unlock = vi.spyOn(speech, 'unlock').mockImplementation(() => {})
+  onTestFinished(() => unlock.mockRestore())
+  store.start()
+  onTestFinished(() => store.stop())
+  harness.stream!.open()
+  uiState.receive({
+    'ext.sounds.muted': true,
+    'ext.sounds.narrator': true,
+    'ext.sounds.narrateBranches': false,
+  })
+  const container = renderSolid(() => (
+    <ExtensionName value="sounds">
+      <Control />
+    </ExtensionName>
+  ))
+  for (const type of ['pointerdown', 'pointerup'])
+    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true }))
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  document.body.click()
+  container.querySelector<HTMLButtonElement>('[aria-label="Sound settings"]')!.click()
+  flush()
+  const press = (label: string) => {
+    const row = [...document.querySelectorAll('label')].find(
+      (item) => item.textContent.trim() === label,
+    )
+    row!.querySelector<HTMLElement>('[role="switch"], [role="checkbox"], input')!.click()
+    const unlocks = unlock.mock.calls.length
+    unlock.mockClear()
+    flush()
+    return unlocks
+  }
+  expect(unlock).not.toHaveBeenCalled()
+
+  expect(press('Sounds'), 'Sounds on').toBe(1)
+  expect(press('Announce new branches'), 'branches on').toBe(1)
+  expect(press('Announce new branches'), 'branches off').toBe(0)
+  expect(press('Sounds'), 'Sounds off').toBe(0)
+  expect(press('Sounds'), 'Sounds on again').toBe(1)
+  expect(press('Narrator'), 'Narrator off').toBe(0)
+  expect(press('Sounds'), 'Sounds off').toBe(0)
+  expect(press('Sounds'), 'Sounds on without Narrator').toBe(0)
+  expect(uiState.snapshot()).toMatchObject({
+    'ext.sounds.muted': false,
+    'ext.sounds.narrator': false,
+    'ext.sounds.narrateBranches': false,
+  })
 })

@@ -31,7 +31,15 @@ export function Control() {
     if (on) speech.unlock()
     setNarrating(on)
   }
-  const branches = useExtensionUiState('narrateBranches', false)
+  const [branches, setBranches] = useExtensionUiState('narrateBranches', false)
+  const announceBranches = (on: boolean) => {
+    if (on) speech.unlock()
+    setBranches(on)
+  }
+  const hear = (on: boolean) => {
+    if (on && narrating()) speech.unlock()
+    setMuted(!on)
+  }
   const variant = createMemo(() => variantOf(stored()))
   const playing = () => !!variant() && !muted()
   const stage = useExternal(conductor.current, conductor.subscribe)
@@ -61,7 +69,7 @@ export function Control() {
       <PopoverContent align="end" class="w-64 p-1 font-mono" side="top">
         <label class={row}>
           Sounds
-          <Switch bind={[() => !muted(), (on) => setMuted(!on)]} />
+          <Switch bind={[() => !muted(), hear]} />
         </label>
         <label class={cn(row, muted() && 'opacity-50')}>
           <span class="text-muted-foreground">Volume</span>
@@ -81,7 +89,7 @@ export function Control() {
           </label>
           <Show when={narrating()}>
             <label class="flex h-7 items-center gap-2 px-2 text-[12px]">
-              <Checkbox bind={branches} disabled={muted()} />
+              <Checkbox bind={[branches, announceBranches]} disabled={muted()} />
               Announce new branches
             </label>
             <div class="px-2 pt-0.5 pb-1 text-[11px] leading-4 text-muted-foreground">
