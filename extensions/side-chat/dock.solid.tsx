@@ -114,7 +114,10 @@ export const dock = createRoot(() => {
   })
   return {
     conversation,
-    setConversation,
+    setConversation: (on: boolean) => {
+      if (on) speech.unlock()
+      setConversation(on)
+    },
     cuesOn,
     setCuesOn,
     open,
@@ -146,6 +149,15 @@ type Waiter = {
 }
 const waiting = new Map<string, Set<Waiter>>()
 capture.setKeepOpen(() => session().id !== undefined)
+const unlockReply = () => {
+  if (dock.conversation()) speech.unlock()
+}
+const unlockOnLift = () => {
+  if (capture.talking(sideChatSink)) unlockReply()
+}
+capture.onTake((sink, event) => {
+  if (sink === sideChatSink && event === 'stopping') unlockReply()
+})
 export const coldDraft = (source: ConversationId) => `side-chat.cold.${source}`
 export const coldHolds = (cold: { text: string; images: readonly unknown[]; files: number }) =>
   !!cold.text.trim() || cold.images.length > 0 || cold.files > 0
@@ -270,6 +282,8 @@ export const sideChatSink: Sink = {
     dock.setError(undefined)
     const busy = cuttingIn()
     dock.player.pause()
+    unlockReply()
+    addEventListener('pointerup', unlockOnLift, { capture: true, once: true })
     dispatch({ type: 'press', busy })
   },
   recording() {
@@ -463,6 +477,7 @@ async function sendTurn(input: {
     draining = undefined
   }
   if (dock.conversation()) speech.warm()
+  unlockReply()
   let delivered = false
   const key = crypto.randomUUID()
   if (input.recorded) voiceSends.add(input)

@@ -52,7 +52,7 @@ vi.mock('@/sdk/solid', async () => {
 const said: string[] = []
 vi.stubGlobal('speechSynthesis', {
   cancel() {},
-  speak: (utterance: { text: string }) => said.push(utterance.text),
+  speak: ({ text }: { text: string }) => void (text.trim() && said.push(text)),
   getVoices: () => [{ name: 'Test voice' }],
   addEventListener() {},
 })

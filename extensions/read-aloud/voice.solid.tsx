@@ -89,18 +89,13 @@ export const speech = createRoot(() => {
     },
     (engine) => player.switched(engine),
   )
-  for (const type of ['pointerdown', 'pointerup', 'keydown'] as const)
-    addEventListener(
-      type,
-      () => {
-        openai.unlock?.()
-        gemini.unlock?.()
-        system.unlock?.()
-      },
-      { capture: true },
-    )
   return {
     ...player,
+    unlock() {
+      openai.unlock?.()
+      gemini.unlock?.()
+      system.unlock?.()
+    },
     load(
       key: string,
       sentences: readonly Sentence[],

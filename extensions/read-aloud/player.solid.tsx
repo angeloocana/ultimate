@@ -79,6 +79,7 @@ export function read(conversation: ConversationId, entry: number, text: string, 
   source = { key, conversation, entry, text, preparing: new AbortController(), sections: [] }
   speech.warm()
   speech.load(key, [], true)
+  speech.unlock()
   setUpMediaSession()
   void prepare(source, from)
 }

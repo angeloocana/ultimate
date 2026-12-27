@@ -9,6 +9,10 @@ lightly rewritten for listening.
   paragraph. A source can pass a hold (Side chat holds playback while it records): a sentence that would start then waits,
   paused, for that source to resume it. Side chat and the speaker both play through it;
   `ui.solid.tsx` is the contract other extensions use.
+- **Unlocking sound:** Safari plays a clip that finished loading after the tap only if that tap already played something.
+  `speech.unlock()` plays silence for that, which stops other apps' audio on a phone, so only actions that ask for speech
+  call it: Read aloud, a Side chat turn in Conversation mode, ShowMe's play, resume and
+  skip, and turning the Narrator on.
 - **The voices:** the browser's `speechSynthesis`; OpenAI's Realtime `gpt-realtime-2.1-mini` (`openai-voice.ts`), with
   the `OPENAI_API_KEY` secret or an API key Pi's `openai` provider holds; or Gemini's `gemini-3.8-flash-tts`
   (`gemini-voice.ts`), one request per clause with the `GEMINI_API_KEY` secret. Both server voices go through the

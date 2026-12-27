@@ -22,6 +22,7 @@ Element.prototype.getClientRects = () => [] as unknown as DOMRectList
 document.elementFromPoint = () => null
 HTMLMediaElement.prototype.play = () => Promise.resolve()
 HTMLMediaElement.prototype.pause = () => {}
+globalThis.SpeechSynthesisUtterance ??= EventTarget as typeof SpeechSynthesisUtterance
 document.elementsFromPoint = () => []
 globalThis.ResizeObserver ??= class {
   observe() {}

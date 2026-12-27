@@ -8,6 +8,7 @@ import { Slider } from '@/components/ui/slider.solid.tsx'
 import { StatusPopoverTrigger } from '@/components/ui/status-trigger.solid.tsx'
 import { Switch } from '@/components/ui/switch.solid.tsx'
 import { cn, useExtensionUiState, useExternal, useNow } from '@/sdk/solid'
+import { speech } from '../read-aloud/ui.solid.tsx'
 import * as conductor from './conductor.web.ts'
 import { sounds } from './cues.web.ts'
 import type { Sound } from './cues.web.ts'
@@ -25,7 +26,11 @@ export function Control() {
   const [off, setOff] = useExtensionUiState<Sound[]>('off', [])
   const volume = useExtensionUiState('volume', 0.8)
   const [stored, setAgents] = useExtensionUiState('agents', 'off')
-  const narrator = useExtensionUiState('narrator', false)
+  const [narrating, setNarrating] = useExtensionUiState('narrator', false)
+  const narrate = (on: boolean) => {
+    if (on) speech.unlock()
+    setNarrating(on)
+  }
   const branches = useExtensionUiState('narrateBranches', false)
   const variant = createMemo(() => variantOf(stored()))
   const playing = () => !!variant() && !muted()
@@ -72,9 +77,9 @@ export function Control() {
         <div class={cn(section, muted() && 'opacity-50')}>
           <label class={row}>
             Narrator
-            <Switch bind={narrator} disabled={muted()} />
+            <Switch bind={[narrating, narrate]} disabled={muted()} />
           </label>
-          <Show when={narrator[0]()}>
+          <Show when={narrating()}>
             <label class="flex h-7 items-center gap-2 px-2 text-[12px]">
               <Checkbox bind={branches} disabled={muted()} />
               Announce new branches

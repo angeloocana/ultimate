@@ -47,6 +47,7 @@ vi.mock('../../../read-aloud/ui.solid.tsx', () => ({
     load() {},
     play() {},
     stop() {},
+    unlock() {},
     idle: () => Promise.resolve(),
     state: { get: () => ({}) },
   },

@@ -1,9 +1,11 @@
+import { flush } from 'solid-js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import { serverEndedSession } from './session.ts'
 import { capture } from '../../../dictation/ui.solid.tsx'
 import {
   composeIn,
+  dock,
   sendTyped,
   setSideChatSource,
   settleTranscripts,
@@ -114,6 +116,42 @@ beforeEach(async () => {
 
 const session = parseConversationId(40)
 const shot = { data: 'cG5n', mimeType: 'image/png' }
+
+it('talking and sending unlock the spoken reply in their own gesture, and nothing else plays a sound', async () => {
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, 'play')
+    .mockRejectedValue(new DOMException('Needs a gesture', 'NotAllowedError'))
+  const attempts = () => play.mock.calls.splice(0).length
+  const lift = () => dispatchEvent(new Event('pointerup'))
+  lift()
+  expect(attempts()).toBe(0)
+
+  const take = capture.press(sideChatSink)
+  expect(attempts()).toBeGreaterThan(0)
+  lift()
+  expect(attempts()).toBeGreaterThan(0)
+  await take?.started
+  attempts()
+  const released = take?.release()
+  expect(attempts()).toBeGreaterThan(0)
+  await released
+  attempts()
+  lift()
+  expect(attempts()).toBe(0)
+
+  const sent = sendTyped('hello')
+  expect(attempts()).toBeGreaterThan(0)
+  await sent
+
+  dock.setConversation(false)
+  flush()
+  await sendTyped('quietly')
+  expect(attempts()).toBe(0)
+  dock.setConversation(true)
+  expect(attempts()).toBeGreaterThan(0)
+  flush()
+  play.mockRestore()
+})
 
 it('Enter during a recording stops it and sends the typed text, the image and its transcript as one turn', async () => {
   await capture.press(sideChatSink)?.started
