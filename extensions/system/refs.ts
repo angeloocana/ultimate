@@ -77,9 +77,10 @@ export type LaneRun = { start: string; end?: string; ok: boolean; calls: LaneCal
  */
 export type LaneSpawn = { call?: string; at: string; inferred?: true }
 /**
- * One conversation's runs, oldest first; agent, model and kind from its `subagents.started` event, if any. `parent` is
- * the conversation that started it: the one whose tool call emitted that event, else the event's parent, else its
- * owner or the conversation it branched from. Titles are the browser's to resolve (`ConversationRef`).
+ * One conversation's runs, oldest first. `model` is the conversation's currently configured model; `agent` and
+ * `kind` come from its `subagents.started` event, if any. `parent` is the conversation that started it: the one
+ * whose tool call emitted that event, else the event's parent, else its owner or the conversation it branched from.
+ * Titles are the browser's to resolve (`ConversationRef`).
  */
 export type Lane = {
   conversation: ConversationId

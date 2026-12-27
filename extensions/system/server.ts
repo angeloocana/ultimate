@@ -3,7 +3,8 @@ import { offsetEntryId, parseEntryId, parseTaskId } from '../../lib/ids.shared.t
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { parseConversationId } from '../../lib/ids.shared.ts'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
-import { defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { AgentDoc, defineDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { refName } from '../../lib/families.shared.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { defineEvent, NavigatedEvent } from '../../shared/events.ts'
 import type { EventRecord } from '../../shared/events.ts'
@@ -289,7 +290,7 @@ const RUN_QUIET_GAP_MS = 20_000
 const MAX_LANES_WITH_PARENTS = 40
 const MAX_CALLS_PER_RUN = 200
 
-type Fact = Omit<Lane, 'conversation' | 'runs' | 'spawn'> & {
+type Fact = Pick<Lane, 'agent' | 'kind' | 'parent'> & {
   event: EntryId
   at: string
   context?: EventRecord['context']
@@ -330,7 +331,6 @@ async function newestSpawnFactsByConversation(host: ExtensionHost) {
         at,
         ...(context ? { context } : {}),
         ...(typeof data.agent === 'string' ? { agent: data.agent } : {}),
-        ...(typeof data.model === 'string' ? { model: data.model } : {}),
         ...(kind === 'standing' || kind === 'branch' || kind === 'child' ? { kind } : {}),
         ...(parent === undefined ? {} : { parent }),
       })
@@ -498,23 +498,27 @@ export async function lanes(
   const trees = new Map<string, Map<string, CallRow>>()
   const toolCall = (conversation: ConversationId, id: string, trace: string | undefined) =>
     ownToolCall(host, byId, trees, conversation, id, trace)
-  const lanesOut = [...listed.values()].map((lane): Lane => {
-    const fact = facts.get(lane.conversation)
-    const parent = parentOf(lane.conversation)
-    const spawn =
-      parent !== undefined && listed.has(parent)
-        ? recordedOrInferredSpawn(lane, parent, fact)
-        : undefined
-    return {
-      conversation: lane.conversation,
-      ...(fact?.agent === undefined ? {} : { agent: fact.agent }),
-      ...(fact?.model === undefined ? {} : { model: fact.model }),
-      ...(fact?.kind === undefined ? {} : { kind: fact.kind }),
-      ...(parent !== undefined && listed.has(parent) ? { parent } : {}),
-      ...(spawn ? { spawn } : {}),
-      runs: lane.runs,
-    }
-  })
+  const harness = host.harness()
+  const lanesOut = await Promise.all(
+    [...listed.values()].map(async (lane): Promise<Lane> => {
+      const fact = facts.get(lane.conversation)
+      const parent = parentOf(lane.conversation)
+      const spawn =
+        parent !== undefined && listed.has(parent)
+          ? recordedOrInferredSpawn(lane, parent, fact)
+          : undefined
+      const agent = await harness.snapshot(AgentDoc, lane.conversation, BACKGROUND_CONTEXT)
+      return {
+        conversation: lane.conversation,
+        ...(fact?.agent === undefined ? {} : { agent: fact.agent }),
+        ...(agent?.model ? { model: refName(agent.model) } : {}),
+        ...(fact?.kind === undefined ? {} : { kind: fact.kind }),
+        ...(parent !== undefined && listed.has(parent) ? { parent } : {}),
+        ...(spawn ? { spawn } : {}),
+        runs: lane.runs,
+      }
+    }),
+  )
   const links: LaneLink[] = []
   if (listed.size)
     for (const event of await messages(host, since, until)) {
