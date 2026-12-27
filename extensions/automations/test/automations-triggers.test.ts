@@ -489,6 +489,34 @@ it('sees a re-arm and the crossing after it even when both commit before evaluat
   expect((await f.record(a.id)).condition?.armed).toBe(false)
 })
 
+it('fires once when a changed condition is evaluated before the measurements it already covers', async () => {
+  const f = await fixture()
+  const of = `#${f.target}`
+  const { id } = (await f.action('create', {
+    name: 'Lowered',
+    condition: { metric: 'context', of, above: 90 },
+  })) as Automation
+  const reached = Promise.withResolvers<void>()
+  const { promise: held, resolve: release } = Promise.withResolvers<void>()
+  const snapshot = f.harness.snapshot.bind(f.harness)
+  vi.spyOn(f.harness, 'snapshot').mockImplementationOnce(
+    async (...args: Parameters<typeof snapshot>) => {
+      reached.resolve()
+      await held
+      return snapshot(...args)
+    },
+  )
+  await f.usage(45)
+  await reached.promise
+  await f.usage(55)
+  await f.action('update', { id, condition: { metric: 'context', of, above: 50 } })
+  expect((await f.record(id)).fires).toBe(1)
+  release()
+  await f.usage(56)
+  await until(async () => (await f.record(id)).condition?.value === 56)
+  expect((await f.record(id)).fires).toBe(1)
+})
+
 it('evaluates on create and resume, including a numeric conversation target', async () => {
   const f = await fixture()
   await f.usage(81)
