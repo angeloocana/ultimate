@@ -157,8 +157,7 @@ export function triggers(
     if (usage.percent === undefined) return
     const condition = a.condition
     condition.value = usage.percent
-    const rearmBelowPercent = condition.above - 10
-    if (usage.percent < rearmBelowPercent) condition.armed = true
+    if (usage.percent < condition.above) condition.armed = true
     if (usage.percent < condition.above || !condition.armed) return
     const count = (n: number) =>
       Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n)

@@ -59,9 +59,10 @@ Called from the browser with `api.action`, or from codemode with `tools.action({
   and left alone unless their owner is listed too, since they conclude with their owner. It adds the other ids to `ext.conversations.concluded` in one
   transaction. Then it stops them: `abort({ background: true })` ends every task they own, subagents included, and
   withdraws queued inputs, unless an agent concludes its own tree, since it would wait for itself. It then stops the
-  tree's previews (`conversations.previews` point, instance provides it) and frees checkouts
-  (`conversations.release`, workspaces provides it; unlanded or uncommitted work is kept). Returns
-  `{ concluded, skipped, stopped, previews, kept, refused }`. An agent's call without `force: true` leaves a conversation
+  tree's previews (`conversations.previews` point, instance provides it) and schedules freeing checkouts in the
+  background (`conversations.release`, workspaces provides it; one with uncommitted changes or detached commits stays,
+  and commits on its branch stay with the branch). Returns
+  `{ concluded, skipped, stopped, previews, refused }`. An agent's call without `force: true` leaves a conversation
   alone while it or one of its subagents is working, and lists it in `refused`; the user needs no `force`. Processes started by hand (`nohup`, `systemd-run`) keep running. Only this
   action stops work: the automatic conclude of a landed branch or a closed thread calls `concludeIn` once the
   conversation is idle.

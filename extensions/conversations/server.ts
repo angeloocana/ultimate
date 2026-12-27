@@ -237,8 +237,8 @@ async function concludeAndStopOtherTrees(
       )?.abort(context, { background: includeBackgroundTasks })
   }
   const previews = (await host.want(Previews)?.stop([...tree], context)) ?? []
-  const kept = (await host.want(Release)?.release(concluded, context)) ?? []
-  return { concluded, skipped, stopped, previews, kept, refused }
+  if (concluded.length) host.want(Release)?.release(concluded)
+  return { concluded, skipped, stopped, previews, refused }
 }
 
 async function foregroundConversations(tx: Tx) {

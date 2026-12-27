@@ -609,11 +609,10 @@ it('keeps unmarked Pi input history and makes no metadata writes on an unchanged
   stop?.()
 })
 
-it('conclude merges concurrent additions, deduplicates ids and returns kept checkouts', async () => {
+it('conclude merges concurrent additions, deduplicates ids and schedules release', async () => {
   const { server, create, action } = await launch()
   const first = await create()
   const second = await create()
-  const kept = [{ id: first, uncommitted: 2, unlanded: 1 }]
   const released: number[][] = []
   const host = createTestExtensionHost({
     harness: () => server.harness,
@@ -623,9 +622,8 @@ it('conclude merges concurrent additions, deduplicates ids and returns kept chec
       if (api.name === Previews.name) return { stop: async () => [] }
       if (api.name === Release.name)
         return {
-          release: async (ids: number[]) => {
+          release: (ids: number[]) => {
             released.push(ids)
-            return kept
           },
         }
       return undefined
@@ -647,7 +645,6 @@ it('conclude merges concurrent additions, deduplicates ids and returns kept chec
     skipped: [],
     stopped: [],
     previews: [],
-    kept,
     refused: [],
   })
   expect(released).toEqual(expect.arrayContaining([[first], [second]]))
