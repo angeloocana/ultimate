@@ -3409,6 +3409,38 @@ it.concurrent('a landed core path with a non-ASCII character, tab or quote needs
   expect(landed.needsRestart).toBe(true)
 })
 
+// `git worktree add` writes the checkout's .git file before the repository it names is usable, so info failed with
+// "gitfile does not point to a valid repository" when it was read in that moment.
+it.concurrent('info answers while Git is still adding the checkout', async () => {
+  const f = await fixture()
+  const started = join(f.directory, 'add-started')
+  const gate = join(f.directory, 'add-go')
+  f.host.projectSettings = async () => ({
+    isolates: {
+      worktree: {
+        add: `mkdir -p {path} && echo 'gitdir: ${join(f.directory, 'not-yet')}' > {path}/.git && touch '${started}' && while [ ! -f '${gate}' ]; do sleep 0.05; done; rm -r {path} && git worktree add --detach {path} HEAD`,
+      },
+    },
+  })
+  const id = await f.create()
+  const ready = f.service.ready(id, context)
+  await until(() =>
+    access(started).then(
+      () => true,
+      () => false,
+    ),
+  )
+  const adding = await f.service.info(id, context).finally(() => writeFile(gate, 'go'))
+  expect(adding).toMatchObject({ state: 'preparing', tip: null, currentBranch: null })
+  await ready
+  const { base, branch } = (await f.service.get(id, context))!
+  expect(await f.service.info(id, context)).toMatchObject({
+    state: 'ready',
+    tip: base,
+    currentBranch: branch,
+  })
+})
+
 it.concurrent('conclude returns promptly while release runs in the background and skips resumed conversations', async () => {
   const f = await fixture()
   f.host.implement(
