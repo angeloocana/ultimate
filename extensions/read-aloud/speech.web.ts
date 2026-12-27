@@ -91,7 +91,6 @@ export type SpeechEvents = {
 export type SpeechEngine = {
   say: (text: string, rate: number, events: SpeechEvents) => void
   prefetch?: (text: string) => void
-  unlock?: () => void
   halt: () => void
   reset: () => void
 }
@@ -138,7 +137,7 @@ export function speakSystem(text: string): Promise<void> {
   return new Promise((resolve) => queueSystemSpeech(text, { end: resolve, error: () => resolve() }))
 }
 
-export function systemVoice(): SpeechEngine {
+export function systemVoice(): SpeechEngine & { unlock: () => void } {
   let primed = false
   return {
     say(text, rate, events) {
@@ -163,6 +162,7 @@ export type AudioLike = {
   src: string
   playbackRate: number
   readonly duration: number
+  readonly paused: boolean
   play: () => Promise<void>
   pause: () => void
   addEventListener: (type: 'playing' | 'ended' | 'error', listener: () => void) => void
@@ -198,6 +198,18 @@ function atMost(text: string) {
 
 const SILENCE =
   'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='
+
+export function silentUnlock(audio: AudioLike) {
+  let unlocked = false
+  return () => {
+    if (unlocked || !audio.paused) return
+    audio.src = SILENCE
+    void audio
+      .play()
+      .then(() => (unlocked = true))
+      .catch(overshadowed)
+  }
+}
 
 export function fetchedVoice(options: {
   load: (text: string, signal: AbortSignal) => Promise<string>
@@ -235,7 +247,6 @@ export function fetchedVoice(options: {
     slot(signal).then(() => options.load(part, signal).finally(release))
   const fetched = new Map<string, { controller: AbortController; parts: Promise<string>[] }>()
   let turn = 0
-  let unlocked = false
   let clipEvents: Partial<Record<'playing' | 'ended' | 'error', () => void>> = {}
   for (const type of ['playing', 'ended', 'error'] as const)
     audio.addEventListener(type, () => clipEvents[type]?.())
@@ -280,7 +291,6 @@ export function fetchedVoice(options: {
       audio.playbackRate = rate
       void audio
         .play()
-        .then(() => (unlocked = true))
         .catch((error: unknown) => clipEvents === events && (settle(), reject(error)))
     })
   async function play(text: string, rate: number, events: SpeechEvents, mine: number) {
@@ -313,14 +323,6 @@ export function fetchedVoice(options: {
       inProcess('a sentence plays only on this open page', play(text, rate, events, turn))
     },
     prefetch: (text) => void request(text),
-    unlock() {
-      if (unlocked || clipEvents.ended) return
-      audio.src = SILENCE
-      void audio
-        .play()
-        .then(() => (unlocked = true))
-        .catch(overshadowed)
-    },
     halt,
     reset() {
       halt()

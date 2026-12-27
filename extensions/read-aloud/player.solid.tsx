@@ -79,6 +79,7 @@ export function read(conversation: ConversationId, entry: number, text: string, 
   source = { key, conversation, entry, text, preparing: new AbortController(), sections: [] }
   speech.warm()
   speech.load(key, [], true)
+  speech.unlock()
   setUpMediaSession()
   void prepare(source, from)
 }
@@ -95,8 +96,9 @@ export function playSection(
       ? reading.conversation === conversation && source
       : undefined
   const item = ours ? ours.sections.indexOf(section) : -1
-  if (ours && item >= 0) speech.play(item)
-  else read(conversation, entry, text, section)
+  if (!ours || item < 0) return read(conversation, entry, text, section)
+  speech.unlock()
+  speech.play(item)
 }
 
 async function prepare({ key, text, preparing, sections: owners }: Source, from: number) {
@@ -135,8 +137,9 @@ export function pause() {
 export function resume() {
   const reading = current()
   if (!reading || !source) return
-  if (reading.error) read(source.conversation, source.entry, source.text)
-  else speech.resume()
+  if (reading.error) return read(source.conversation, source.entry, source.text)
+  speech.unlock()
+  speech.resume()
 }
 
 export function stop() {

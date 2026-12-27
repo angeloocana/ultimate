@@ -11,7 +11,9 @@
  * pass `hold` to `load`: while it returns true, a sentence that would start waits paused for that source's `resume`. `rate` and
  * `setRate` are the speed; the voice is speech's chosen voice (`speech/ui.solid.tsx`): `serverVoice()`
  * is the provider voice the player uses, undefined for the system voice; `local()` is true unless a known remote provider speaks, so Read aloud rewrites only then;
- * `warm()` lets that provider get ready early; `failure` holds the last error with the key it stopped.
+ * `warm()` lets that provider get ready early; `unlock()` lets speech that is still loading play later: call it synchronously in the
+ * tap or key that asks for speech, and only there, since it plays a silent clip that stops other apps' audio on phones;
+ * `failure` holds the last error with the key it stopped.
  */
 export { speech } from './voice.solid.tsx'
 /** What to show while `state().blocked`: the browser refused to play sound before a tap; the player waits paused for `resume` or `toggle`. */

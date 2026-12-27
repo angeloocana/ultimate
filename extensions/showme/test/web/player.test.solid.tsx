@@ -42,11 +42,15 @@ vi.mock('@/sdk/solid', async (original) => {
     useStore: () => () => 'agent',
   }
 })
+const unlocked = vi.hoisted(() => vi.fn<() => void>())
 vi.mock('../../../read-aloud/ui.solid.tsx', () => ({
   speech: {
     load() {},
     play() {},
     stop() {},
+    pause() {},
+    resume() {},
+    unlock: unlocked,
     idle: () => Promise.resolve(),
     state: { get: () => ({}) },
   },
@@ -65,7 +69,10 @@ const {
 } = await import('../../player.solid.tsx')
 const { Walkthrough } = await import('../../walkthrough.solid.tsx')
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  unlocked.mockClear()
+})
 
 it('refuses another preview on the same branch even if it reuses the recorded tailnet address', () => {
   const recorded = { status: 'ready' as const, previewUrl: preview.url }
@@ -143,7 +150,9 @@ it('back runs the previous step again and forward runs the next one, without und
     }
   }
   await acted(0)
+  expect(unlocked).not.toHaveBeenCalled()
   jumpToStep(1)
+  expect(unlocked).toHaveBeenCalledTimes(1)
   await acted(1)
   jumpToStep(0)
   await acted(0)
@@ -188,12 +197,21 @@ it('the walkthrough page has no Close, and Stop then Play runs it again from ste
   expect(primeReplay(parseConversationId(7), 6, script)).toBe(true)
   flush()
   expect(labels()).toEqual(['Play the walkthrough from step 1'])
+  expect(unlocked).not.toHaveBeenCalled()
   press('Play the walkthrough from step 1')
+  expect(unlocked).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1000)
   flush()
   expect(ran).toEqual(['One.'])
   expect(labels()).not.toContainEqual(expect.stringMatching(/close/i))
+  press('Pause the walkthrough')
+  flush()
+  expect(unlocked).toHaveBeenCalledTimes(1)
+  press('Resume the walkthrough')
+  flush()
+  expect(unlocked).toHaveBeenCalledTimes(2)
   press('Stop the walkthrough')
+  expect(unlocked).toHaveBeenCalledTimes(2)
   await vi.runAllTimersAsync()
   flush()
   expect(cancelled).toHaveLength(1)

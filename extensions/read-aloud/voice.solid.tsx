@@ -5,7 +5,13 @@ import type { VoiceRef } from '../speech/ui.solid.tsx'
 import { animationFrames } from '../../lib/timers.shared.ts'
 import { cell } from '../../lib/cell.web.ts'
 import { overshadowed } from '../../lib/errors.shared.ts'
-import { createPlayer, fetchedVoice, systemVoice, systemVoices } from './speech.web.ts'
+import {
+  createPlayer,
+  fetchedVoice,
+  silentUnlock,
+  systemVoice,
+  systemVoices,
+} from './speech.web.ts'
 import type { Sentence, SpeechEngine } from './speech.web.ts'
 
 export const BLOCKED = 'Tap ▶ to let this page play sound'
@@ -39,6 +45,8 @@ export const speech = createRoot(() => {
     return !serverVoice() && !voiced() && chosen?.provider !== SYSTEM
   }
   const engines = new Map<string, SpeechEngine>()
+  const audioOfEveryProvider = new Audio()
+  const unlockAudio = silentUnlock(audioOfEveryProvider)
   const engineFor = (provider: string) => {
     const info = () => voices.providers().find((each) => each.id === provider)
     const slots = info()?.slots
@@ -51,7 +59,7 @@ export const speech = createRoot(() => {
         if (voice?.provider !== provider) throw new Error('The voice changed')
         return voices.speak(text, voice, signal)
       },
-      audio: new Audio(),
+      audio: audioOfEveryProvider,
       slots,
       failed: (error) => {
         failure.set({
@@ -83,17 +91,12 @@ export const speech = createRoot(() => {
     },
     () => player.switched(),
   )
-  for (const type of ['pointerdown', 'pointerup', 'keydown'] as const)
-    addEventListener(
-      type,
-      () => {
-        for (const engine of engines.values()) engine.unlock?.()
-        system.unlock?.()
-      },
-      { capture: true },
-    )
   return {
     ...player,
+    unlock() {
+      unlockAudio()
+      system.unlock()
+    },
     load(
       key: string,
       sentences: readonly Sentence[],

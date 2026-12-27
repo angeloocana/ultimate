@@ -30,13 +30,14 @@ vi.mock('@/sdk/solid', async () => {
       createSignal<unknown>(key === 'ext.read-aloud.voice' ? 'system' : initial),
   }
 })
+const clips = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
 const said: string[] = []
-const utterances: { listeners: Map<string, (event: unknown) => void> }[] = []
+const utterances: { text: string; listeners: Map<string, (event: unknown) => void> }[] = []
 vi.stubGlobal('speechSynthesis', {
   speaking: false,
   cancel() {},
   speak: (utterance: { text: string; listeners: Map<string, (event: unknown) => void> }) => {
-    said.push(utterance.text)
+    if (utterance.text.trim()) said.push(utterance.text)
     utterances.push(utterance)
   },
   getVoices: () => [{ name: 'Test voice' }],
@@ -56,10 +57,25 @@ vi.stubGlobal(
   },
 )
 
+const primed = () => utterances.filter(({ text }) => !text.trim()).length
+
 const { read, resume, stop, current, playSection, sectionOf } =
   await import('../../player.solid.tsx')
 const { speech } = await import('../../voice.solid.tsx')
 const conversation = 5 as ConversationId
+
+it('taps and keys that ask for no speech play nothing, and Read aloud unlocks every voice in its own tap', () => {
+  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown'])
+    dispatchEvent(new Event(type))
+  expect(clips).not.toHaveBeenCalled()
+  expect(primed()).toBe(0)
+
+  read(conversation, 9, 'Hello.')
+  expect(clips).toHaveBeenCalledTimes(1)
+  expect(primed()).toBe(1)
+  stop()
+  prepares.length = 0
+})
 
 it('a section prepared after Stop, or for an earlier read of the same message, never plays', async () => {
   read(conversation, 1, 'Hello.')
@@ -115,12 +131,10 @@ it('a click on a section plays it: from where it was read, or preparing from tha
   stop()
 })
 
-it('a tap primes the system voice, and a voice the browser refuses waits paused for ▶', async () => {
+it('a voice the browser refuses waits paused for ▶', async () => {
   stop()
   said.length = 0
   prepares.length = 0
-  dispatchEvent(new Event('pointerdown'))
-  expect(said).toEqual([' '])
   read(conversation, 4, 'Blocked.')
   prepares[0].resolve({ sections: 1, spoken: 'Blocked here.' })
   await vi.waitFor(() => expect(said.at(-1)).toBe('Blocked here.'))

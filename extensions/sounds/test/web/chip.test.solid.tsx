@@ -9,6 +9,8 @@ import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { store, uiState } from '../../../../web/src/sdk/client.ts'
 import { Control } from '../../chip.solid.tsx'
 
+const unlock = vi.hoisted(() => vi.fn<() => void>())
+vi.mock('../../../read-aloud/ui.solid.tsx', () => ({ speech: { unlock } }))
 const harness = vi.hoisted(() => ({
   stream: undefined as FakeSource | undefined,
   writes: [] as { key: string; value: unknown; source: string | null }[],
@@ -92,4 +94,27 @@ it('lets an agent open Sounds, set the variant and volume, and turn sounds off',
   expect(changes).toHaveBeenCalledWith(
     expect.objectContaining({ label: 'Volume', key: 'value', value: 0.45, source: 'agent' }),
   )
+})
+
+it('turning the Narrator on unlocks speech in that action, and nothing else in Sounds does', async () => {
+  uiState.receive({ 'ext.sounds.muted': false, 'ext.sounds.narrator': false })
+  renderSolid(() => (
+    <ExtensionName value="sounds">
+      <Control />
+    </ExtensionName>
+  ))
+  const set = async (label: string, component: string, action: string, value: boolean) => {
+    const steps = [{ ref: control(label, component).ref, action, args: [value] }]
+    expect(await agent.act({ steps })).toMatchObject({ ok: true })
+    flush()
+  }
+  await set('Sound settings', 'popover', 'setOpen', true)
+  await set('Sounds', 'switch', 'setChecked', false)
+  await set('Sounds', 'switch', 'setChecked', true)
+  expect(unlock).not.toHaveBeenCalled()
+  await set('Narrator', 'switch', 'setChecked', true)
+  expect(unlock).toHaveBeenCalledTimes(1)
+  expect(uiState.get('ext.sounds.narrator')).toBe(true)
+  await set('Narrator', 'switch', 'setChecked', false)
+  expect(unlock).toHaveBeenCalledTimes(1)
 })

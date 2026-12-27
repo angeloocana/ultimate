@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { clauses, createPlayer, fetchedVoice, splitReply } from '../speech.web.ts'
+import { clauses, createPlayer, fetchedVoice, silentUnlock, splitReply } from '../speech.web.ts'
 import { until } from '../../../test/helpers.ts'
 
 function fakeVoice(options: { refuse?: () => Error | undefined; slots?: number } = {}) {
@@ -58,7 +58,7 @@ function fakeVoice(options: { refuse?: () => Error | undefined; slots?: number }
     selected = to
     player.switched()
   }
-  return { player, engine, requests, request, audio, failures, select, spoken }
+  return { player, requests, request, audio, failures, select, spoken }
 }
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve))
@@ -241,8 +241,9 @@ it('a refusal from a sentence that was cut off never pauses the one playing now'
 })
 
 it('a tap unlocks the one audio element that later sentences play through, without cutting off a clip', async () => {
-  const { player, engine, request, audio } = fakeVoice()
-  engine.unlock!()
+  const { player, request, audio } = fakeVoice()
+  const unlock = silentUnlock(audio)
+  unlock()
   expect(audio.played).toEqual([[expect.stringMatching(/^data:audio\/wav;base64,/), 1]])
   audio.end()
   player.load('turn', [], true)
@@ -251,7 +252,8 @@ it('a tap unlocks the one audio element that later sentences play through, witho
   await flush()
   request('One.').resolve('data:one')
   await until(() => audio.played.length === 2)
-  engine.unlock!()
+  unlock()
+  silentUnlock(audio)()
   expect(audio.src).toBe('data:one')
   request(' Two.').resolve('data:two')
   audio.end()
