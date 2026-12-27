@@ -433,11 +433,16 @@ export function workspaces(host: Host) {
               if (await onDisk(workspace.path))
                 throw new Error(`Workspace path already exists: ${workspace.path}`)
               if (await git(workspace.source, 'branch', '--list', workspace.branch)) {
-                if (
-                  !task.input.reset &&
-                  (!pathReservedBeforeCrash ||
-                    (await git(workspace.source, 'rev-parse', workspace.branch)) !== workspace.base)
-                )
+                const movedSincePrepared =
+                  pathReservedBeforeCrash &&
+                  !task.input.preserve &&
+                  (await git(workspace.source, 'rev-parse', `refs/heads/${workspace.branch}`)) !==
+                    workspace.base
+                if (movedSincePrepared)
+                  throw new Error(
+                    `Workspace branch ${workspace.branch} has commits made since its checkout was prepared, so it was not reset. Call a tool again to check it out with them`,
+                  )
+                if (!task.input.reset && !pathReservedBeforeCrash)
                   throw new Error(`Workspace branch already exists: ${workspace.branch}`)
                 if (!task.input.reset) await git(workspace.source, 'branch', '-D', workspace.branch)
               }

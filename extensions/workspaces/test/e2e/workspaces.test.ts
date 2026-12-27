@@ -96,10 +96,12 @@ function startServer(
   worktree: Record<string, unknown>,
   idFile: string,
   gitWrapperFolder?: string,
+  retrySetup = false,
 ) {
   const script = `
     import { writeFile } from 'node:fs/promises';
-    import { prepareHarness } from './server/harness.ts';
+    import { context, prepareHarness } from './server/harness.ts';
+    import { workspaces } from './extensions/workspaces/workspaces.ts';
     import extension, { actions } from './extensions/workspaces/server.ts';
     const paths = ${JSON.stringify(paths)};
     const prepared = await prepareHarness({ ...paths, ultimateRoot: paths.projectRoot, userHome: paths.directory });
@@ -113,8 +115,13 @@ function startServer(
       onOpen: () => {}, onClose: () => {} };
     prepared.registry.install(extension(host));
     opened = await prepared.open();
-    await writeFile(${JSON.stringify(idFile)}, String((await actions.create({}, { host })).id));
+    const { id } = await actions.create({}, { host });
+    await writeFile(${JSON.stringify(idFile)}, String(id));
     setInterval(() => {}, 1000);
+    if (${retrySetup}) {
+      await workspaces(host).ready(id, context);
+      await workspaces(host).ready(id, context, true);
+    }
   `
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
     cwd: process.cwd(),
@@ -226,8 +233,11 @@ exec /usr/bin/git "$@"
   },
 )
 
-/** A server killed while Git removed the checkout of its failed setup: `node_modules`, the listing and the branch are left. */
-async function interruptedRemoval() {
+/**
+ * A server killed while Git removed the checkout of its failed setup: `node_modules`, the listing and the branch are
+ * left. With `retryCommits`, that setup was a retry that recreated the branch and committed to it before it failed.
+ */
+async function interruptedRemoval(retryCommits = false) {
   const paths = await repository()
   await writeFile(join(paths.projectRoot, '.gitignore'), 'node_modules/\n')
   await git(paths.projectRoot, 'add', '.')
@@ -236,15 +246,21 @@ async function interruptedRemoval() {
   const fixed = join(paths.directory, 'fixed')
   const idFile = join(paths.directory, 'id')
   const trees = { path: join(paths.directory, 'trees', '{name}') }
+  const failed = join(paths.directory, 'failed')
+  const hang = join(paths.directory, 'hang')
+  if (!retryCommits) await writeFile(hang, '')
+  const failing = retryCommits
+    ? `{ test ! -f '${failed}' || { git commit -q --allow-empty -m 'setup work' && touch '${hang}'; }; touch '${failed}'; false; }`
+    : 'false'
   const commands = [
-    `test -f base.txt && mkdir -p node_modules && touch node_modules/installed && test -f '${fixed}'`,
+    `test -f base.txt && mkdir -p node_modules && touch node_modules/installed && { test -f '${fixed}' || ${failing}; }`,
   ]
   const bin = join(paths.directory, 'bin')
   await mkdir(bin)
   await writeFile(
     join(bin, 'git'),
     `#!/bin/sh
-if [ "$1 $2" = "worktree remove" ]; then
+if [ "$1 $2" = "worktree remove" ] && [ -f '${hang}' ]; then
   rm "$3/.git" "$3/.gitignore" "$3/base.txt" && echo removing > '${started}'
   while :; do sleep 0.05; done
 fi
@@ -256,7 +272,13 @@ exec /usr/bin/git "$@"
   const other = join(paths.directory, 'other')
   await git(paths.projectRoot, 'worktree', 'add', other, '-b', 'other')
   await rm(join(other, '.git'))
-  const { child, errors } = startServer(paths, { ...trees, setup: commands }, idFile, bin)
+  const { child, errors } = startServer(
+    paths,
+    { ...trees, setup: commands },
+    idFile,
+    bin,
+    retryCommits,
+  )
   try {
     await until(async () => {
       if (child.exitCode !== null) throw new Error(errors())
@@ -298,6 +320,23 @@ it('rebuilds a checkout whose removal after a failed setup a crash interrupted',
   expect(await f.listed()).toContain(f.other)
   expect(await readFile(join(f.other, 'base.txt'), 'utf8')).toBe('base')
 })
+// The resumed preparation reset the branch to its base with `git worktree add -B`, and the commit was on no branch.
+it.each(['still lists the checkout', 'no longer lists it'])(
+  'keeps a commit of the setup whose checkout a crash removed while Git %s',
+  async (listing) => {
+    const f = await interruptedRemoval(true)
+    const tip = await git(f.projectRoot, 'rev-parse', f.branch)
+    expect(await git(f.projectRoot, 'log', '-1', '--format=%s', f.branch)).toBe('setup work')
+    await rm(f.path, { recursive: true })
+    if (listing === 'no longer lists it') await git(f.projectRoot, 'worktree', 'remove', f.path)
+    const service = await f.recover()
+    expect(await git(f.projectRoot, 'rev-parse', f.branch)).toBe(tip)
+    expect(await service.unavailable(f.id, context)).toBeUndefined()
+    expect(await git(f.path, 'rev-parse', 'HEAD')).toBe(tip)
+    expect(await git(f.path, 'branch', '--show-current')).toBe(f.branch)
+    expect(await f.listed()).toContain(f.other)
+  },
+)
 // Only ignored files once counted as proof that the folder was still the checkout, so a restart deleted another one put there.
 it.each(['ignored files', 'files Git does not ignore', 'a moved branch'])(
   'deletes nothing where a removal was interrupted and a folder is there: %s',

@@ -47,7 +47,8 @@ call retries checkout and setup, so fixing the cause takes effect in the same co
 A crash can stop Git halfway through removing the checkout of a failed setup: Git still lists it, but its `.git` and
 tracked files are gone. The resumed preparation rebuilds it only when the whole folder is gone. Without its `.git`
 nothing proves that a folder there is still Ultimate's, so it deletes nothing and its error names the command that
-clears the way. A release a crash interrupted follows the same rule, and a start that cannot finish it says so in a
+clears the way. A branch that gained commits since is never reset: the preparation fails, and the next tool call checks
+it out with them. A release a crash interrupted follows the same rule, and a start that cannot finish it says so in a
 notice. A crash while `git worktree add` still writes files is not repaired.
 
 ### Recreation and release
