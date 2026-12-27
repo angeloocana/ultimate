@@ -1,4 +1,5 @@
-import type { EntryId, ConversationId } from '@earendil-works/pi-durable'
+import { AgentDoc } from '@earendil-works/pi-durable'
+import type { EntryId, ConversationId, ModelRef } from '@earendil-works/pi-durable'
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, expect, it, vi } from 'vitest'
@@ -109,7 +110,10 @@ async function fixture(events: EventRecord[] = [], summaries: ConversationSummar
   const log = eventLog(events)
   /** Conversations with a live foreground task. */
   const running = new Set<number>()
+  const models = new Map<number, ModelRef>()
   const harness = {
+    snapshot: async (token: typeof AgentDoc, id: ConversationId) =>
+      token === AgentDoc ? { model: models.get(id) } : undefined,
     watchTaskGraph: async () => ({
       value: {
         tasks: Object.fromEntries(
@@ -139,7 +143,7 @@ async function fixture(events: EventRecord[] = [], summaries: ConversationSummar
   /** The id of the call named `name` (the first, or the `nth`). */
   const idOf = (name: string, nth = 0) =>
     trace.reader.query({ limit: 1000 }).filter((row) => row.name === name)[nth].id
-  return { trace, call, events, stream, tree, running, lanesAt, idOf, ctx }
+  return { trace, call, events, stream, tree, running, models, lanesAt, idOf, ctx }
 }
 const names = (rows: SystemRow[]) => rows.map((row) => row.name)
 
@@ -304,6 +308,7 @@ it("groups each conversation's tool and model calls into runs split by quiet, op
       parent: 7,
     }),
   ])
+  f.models.set(9, { provider: 'anthropic', modelId: 'opus' })
   // Conversation 7: a run at 100–112 s, 30 s of quiet, then a run from 142 s that is still going at 150 s.
   f.call('read', 100, { kind: 'tool', conversation: 7, ms: 2000 })
   f.call('anthropic/opus', 105, { kind: 'model', conversation: 7, ms: 7000 })
@@ -362,6 +367,29 @@ it("groups each conversation's tool and model calls into runs split by quiet, op
     [9, [new Date(T0 + 61_000).toISOString()]],
   ])
   await expect(f.lanesAt(0, { since: 'soon' })).rejects.toThrow('since')
+})
+
+it('refreshes the lane model after an idle conversation is reconfigured, without relabeling past calls', async () => {
+  const f = await fixture([
+    event(1, 'subagents.started', 0, { id: 9, model: 'anthropic/opus', kind: 'child', parent: 7 }),
+  ])
+  try {
+    f.models.set(7, { provider: 'openai-codex', modelId: 'parent' })
+    f.models.set(9, { provider: 'anthropic', modelId: 'opus' })
+    f.call('anthropic/opus', 10, { kind: 'model', conversation: 9 })
+    f.call('openai-codex/summary', 11, { kind: 'model', conversation: 9 })
+    const [before] = (await f.lanesAt(150)).lanes
+    expect(before.model).toBe('anthropic/opus')
+
+    f.models.set(9, { provider: 'openai-codex', modelId: 'sol' })
+    const [after, parent] = (await f.lanesAt(150)).lanes
+    expect(after.model).toBe('openai-codex/sol')
+    expect(after.parent).toBe(7)
+    expect(after.runs).toEqual(before.runs)
+    expect(parent).toEqual({ conversation: 7, model: 'openai-codex/parent', runs: [] })
+  } finally {
+    f.trace.close()
+  }
 })
 
 it('links each lane to its parent and the call that spawned it, exact or inferred', async () => {
