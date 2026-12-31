@@ -35,8 +35,10 @@ failing selector means a fresh run, with its reason in the result. Only passes a
 `tester.cache` on the root.
 
 The extension also provides `workspaces.check-cache` (`CheckCache` in `extensions/workspaces/api.ts`), so lander checks
-on a clean integration checkout reuse exact-tree passes whose snapshot descends from the landing's `base` commit (preventing
-revert false hits), and clean lander passes are recorded back into `tester.cache` for later `test` runs and retries.
+that are one test command on its own (what the `test` tool accepts) on a clean integration checkout reuse exact-tree passes whose snapshot descends from the landing's `base` commit (preventing
+revert false hits), and clean lander passes are recorded back into `tester.cache` for later `test` runs and retries. Every
+other check runs in each landing attempt: an approval, build or reservation depends on more than the files, such as the
+exact commit.
 
 ## Bash refusal and overrides
 

@@ -75,7 +75,8 @@ export type RecordedCheckPass = {
 export type CheckCacheService = {
   /**
    * Find a cached passing run of `command` on the clean checkout at `cwd` whose snapshot descends from `base`
-   * (rejecting pre-`base` commits that happen to share the same tree SHA). Returns undefined on a miss or dirty tree.
+   * (rejecting pre-`base` commits that happen to share the same tree SHA). Returns undefined on a miss or dirty tree, and
+   * for anything but one test command on its own: a gate, build or reservation depends on more than the tree.
    */
   lookup(
     cwd: string,
@@ -85,7 +86,7 @@ export type CheckCacheService = {
   ): Promise<CachedCheckPass | undefined>
   /**
    * Record a passing run of `command` on the clean checkout at `cwd`, only when `HEAD` still matches
-   * `result.expectedHead` and the working tree is clean.
+   * `result.expectedHead` and the working tree is clean. Ignores what `lookup` never returns.
    */
   record(cwd: string, command: string, result: RecordedCheckPass, ctx: Context): Promise<void>
 }

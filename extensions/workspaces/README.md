@@ -91,7 +91,7 @@ below.
 fast-forwards a worker's source to its clean tip for `subagent land`; it refuses moved or diverged targets and never
 rebases or pushes. When the project's lander runs checks or pushes, it also refuses the project's own checkout, which
 takes code only through `workspace submit`; a coordinator's worktree still takes its children's tips. Workspaces provides `conversations.release` and wants `workspaces.branches` (messages provides it):
-`starter` and `working`, for the starter's landing wake, and `workspaces.check-cache` (tester provides it): `lookup` and `record`, for reusing and populating cached passing checks.
+`starter` and `working`, for the starter's landing wake, and `workspaces.check-cache` (tester provides it): `lookup` and `record`, for reusing and populating cached passing test commands.
 
 ## Lander
 
@@ -114,16 +114,17 @@ For each submission it:
    the remote branch and merges it when ahead, unless the submission already contains it.
 2. Merges the submitted tip; a conflict reports the conflicting paths. Setup then runs on the merged revision.
 3. Runs `lander.checks` in order. An entry is a check or an array of checks run concurrently; a check is a command or
-   `{ "command": "pnpm test", "timeout": 180 }`. When `workspaces.check-cache` is provided (by `tester`), each check on a
-   clean integration checkout first looks up a cached pass matching the exact tree (`HEAD^{tree}`), command and Node
+   `{ "command": "pnpm test", "timeout": 180 }`. When `workspaces.check-cache` is provided (by `tester`), a check that
+   is one test command on its own first looks up, on a clean integration checkout, a cached pass matching the exact tree (`HEAD^{tree}`), command and Node
    version whose snapshot descends from the landing's `base` (rejecting pre-`base` commits that happen to share a tree
-   SHA on reverts); a hit skips `checking:` and logs `checked: <command>` with a `cached (<age>)` summary. Otherwise a
+   SHA on reverts); a hit skips `checking:` and logs `checked: <command>` with a `cached (<age>)` summary. Any other
+   check (an approval, a build, a reservation) runs in every attempt; only a crash inside one attempt keeps its result. A
    watchdog kills the process group after 2 minutes without output or 10 minutes in total (or the check's own `timeout`,
    which also caps the silence limit), naming the limit, the failed test lines seen so far and the output tail. Time
    spent queued behind another whole test run does not count toward the total: from a line starting with `Waiting for
    the whole test run` (`test/whole-suite-lock.ts` prints one at once and every 30 s while it waits) until the next
    other line, `Took the whole test run lock.` once it has it. A passed check records its last output line as `summary`
-   and writes the pass back to `workspaces.check-cache` once the checkout is verified clean and unchanged; a failed run
+   and, for a test command, writes the pass back to `workspaces.check-cache` once the checkout is verified clean and unchanged; a failed run
    keeps its output tail in the log.
    Then it looks for stale references (below) and keeps those the landing touched as warnings.
 4. Fast-forwards the target in the source checkout under the landing lock (below). If the target moved meanwhile, also

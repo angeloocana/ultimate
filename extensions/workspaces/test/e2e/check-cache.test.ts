@@ -228,6 +228,44 @@ it.concurrent('records a clean lander pass into tester.cache so later test runs 
   expect(await f.runCount()).toBe(1)
 })
 
+// The lander once reused any passed check by its tree: after a later check failed, another commit with the same files
+// landed on the approval given to the first.
+it.concurrent('asks an approval check again in every attempt, and reuses only the test beside it', async () => {
+  const approved = 'test "$(git config review.approved)" = "$(git rev-parse HEAD)"'
+  const released = 'test "$(git config review.released)" = yes'
+  const f = await setup({ checks: [approved, command, released] })
+  const revision = async () => {
+    const { id, path } = await f.createBranch()
+    await writeFile(join(path, 'feature.txt'), 'same\n')
+    f.git(path, 'commit', '-qam', `revision ${id}`)
+    return {
+      id,
+      tip: f.git(path, 'rev-parse', 'HEAD'),
+      tree: f.git(path, 'rev-parse', 'HEAD^{tree}'),
+    }
+  }
+  const submit = async (id: ConversationId) => {
+    const { result, log } = await f.submitBranch(id)
+    return { outcome: result.outcome, ran: log.flatMap((row) => row.runs ?? []) }
+  }
+  const first = await revision()
+  const second = await revision()
+  expect(second.tree).toBe(first.tree)
+  expect(second.tip).not.toBe(first.tip)
+  const base = f.git(f.project, 'rev-parse', 'main')
+
+  f.git(f.project, 'config', 'review.approved', first.tip)
+  expect(await submit(first.id)).toEqual({ outcome: 'failed', ran: [approved, command, released] })
+  f.git(f.project, 'config', 'review.released', 'yes')
+  expect(await submit(second.id)).toEqual({ outcome: 'failed', ran: [approved] })
+  expect(f.git(f.project, 'rev-parse', 'main')).toBe(base)
+
+  f.git(f.project, 'config', 'review.approved', second.tip)
+  expect(await submit(second.id)).toEqual({ outcome: 'landed', ran: [approved, released] })
+  expect(f.git(f.project, 'rev-parse', 'main')).toBe(second.tip)
+  expect(await f.runCount()).toBe(1)
+})
+
 it.concurrent('runs lander checks normally when tester is disabled', async () => {
   const f = await setup({ checks: [command], disable: ['tester'] })
   expect(f.server.extensions.info().find((entry) => entry.name === 'tester')?.enabled).toBe(false)

@@ -231,6 +231,7 @@ export default function tester(
 ) {
   host.implement(CheckCache, {
     async lookup(cwd, command, base, ctx) {
+      if (!testCommand(command.trim())?.alone) return undefined
       const head = await cleanHead(cwd, ctx.abortSignal)
       if (!head) return undefined
       const key = cacheKey(head.tree, head.prefix, command.trim())
@@ -245,6 +246,7 @@ export default function tester(
       return undefined
     },
     async record(cwd, command, result, ctx) {
+      if (!testCommand(command.trim())?.alone) return
       const head = await cleanHead(cwd, ctx.abortSignal)
       if (!head || head.commit !== result.expectedHead) return
       const trimmed = command.trim()
