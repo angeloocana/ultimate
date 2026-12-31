@@ -1,12 +1,12 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { InboxDoc } from '@earendil-works/pi-durable'
-import { fauxAssistantMessage } from '@earendil-works/pi-ai/providers/faux'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import { resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { context } from '../../../server/harness.ts'
 import { fauxServer, post, temp } from '../../../test/helpers.ts'
-import { add, LastOpenListCommittedWithInput as Seen, mark, update } from '../server.ts'
+import { add, LastOpenListCommittedWithInput as Seen, mark, reopen, update } from '../server.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
 const servers: Server[] = []
@@ -55,6 +55,17 @@ async function launch(home?: string) {
     (await conversation.context(context)).entries
       .filter((entry) => entry.kind === 'todos.note')
       .map((entry) => entry.model![0].content)
+  /** The `todo` tool's own list, as @ultimate gets it. */
+  const list = async (): Promise<string> => {
+    server.host.faux!.setResponses([
+      fauxAssistantMessage(fauxToolCall('todo', { action: 'list' }), { stopReason: 'toolUse' }),
+      answer,
+    ])
+    await say('List')
+    const { entries } = await conversation.context(context)
+    const result = entries.findLast((entry) => entry.model?.[0]?.role === 'toolResult')!
+    return (result.model![0].content as { text: string }[])[0].text
+  }
   /** Enough history for Pi to summarize rather than skip a short context. */
   const fill = () =>
     server.harness.commit(async (tx) => {
@@ -81,6 +92,7 @@ async function launch(home?: string) {
     notes,
     inContext,
     fill,
+    list,
     compact,
     marker,
     queuedWrites,
@@ -91,7 +103,7 @@ async function launch(home?: string) {
 
 const CHANGED = 'To-dos changed (2 open; those not listed here are as before):'
 
-it('tells the whole list once per context, then only changes, across compaction, reset and reopening', async () => {
+it('tells the to-dos once per context, then only changes, across compaction, reset and reopening', async () => {
   const first = await launch()
   await first.say('One')
   await first.say('Two')
@@ -103,7 +115,7 @@ it('tells the whole list once per context, then only changes, across compaction,
   expect((await first.marker())?.kind).toBe('pi.compaction')
   await first.say('After compaction')
   await first.say('Again')
-  expect(await first.notes()).toEqual([WHOLE, WHOLE])
+  expect(await first.notes()).toEqual([WHOLE, `${HEADER}\n${omittedLine(2)}`])
 
   await first.conversation.reset(undefined, context)
   await first.say('After reset')
@@ -121,9 +133,12 @@ it('tells the whole list once per context, then only changes, across compaction,
 })
 
 it.each(['compaction', 'reset'] as const)(
-  'tells the whole list once when a %s was queued before the input',
+  'tells the to-dos once when a %s was queued before the input',
   async (kind) => {
     const f = await launch()
+    await addDetailed(f)
+    const whole = `${HEADER}\n${FULL}`
+    const told = [whole, kind === 'compaction' ? SHORT : whole]
     await f.say('First')
     await f.fill()
     const before = (await f.marker())?.id
@@ -140,14 +155,93 @@ it.each(['compaction', 'reset'] as const)(
     const marker = await f.marker()
     expect(marker?.kind).toBe(`pi.${kind}`)
     expect(marker?.id).not.toBe(before)
-    expect(await f.notes()).toEqual([WHOLE, WHOLE])
+    expect(await f.notes()).toEqual(told)
     await f.say('Later')
-    expect(await f.notes()).toEqual([WHOLE, WHOLE])
+    expect(await f.notes()).toEqual(told)
     await f.server.harness.commit((tx) => mark(tx, 1), context)
     await f.say('Changed')
-    expect((await f.notes()).slice(2)).toEqual([`${CHANGED.replace('2', '1')}\nDone: 1`])
+    expect((await f.notes()).slice(2)).toEqual([`${CHANGED.replace('2', '6')}\nDone: 1`])
   },
 )
+
+const omittedLine = (count: number) =>
+  `${count} more open, not listed: not high priority, due or linked to a conversation. todo {action: 'list'} shows all.`
+const HEADER = 'Open to-dos (todo tool: done when finished):'
+
+/** Adds 3 to 7 to the plain 1 and 2: 3 to 5 each important for one reason, 6 for all, 7 low. */
+const addDetailed = (f: Awaited<ReturnType<typeof launch>>) =>
+  f.server.harness.commit(async (tx) => {
+    await add(tx, 'High', 'user', undefined, { priority: 'high' })
+    await add(tx, 'Due', 'ultimate', undefined, { due: '2099-01-01' })
+    await add(tx, 'Linked', 'user', undefined, { priority: 'low', conversation: 40 })
+    await add(tx, 'All', 'ultimate', undefined, {
+      priority: 'high',
+      due: '2099-01-01',
+      conversation: 41,
+    })
+    await add(tx, 'Low', 'user', undefined, { priority: 'low' })
+  }, context)
+const DETAILED = {
+  mine: '- 4 [due 2099-01-01]: Due\n- 6 [high, due 2099-01-01, work #41]: All',
+  theirs: '- 3 [high]: High\n- 5 [low, work #40]: Linked',
+}
+const FULL = `Yours:\n- 1: Mine\n${DETAILED.mine}\nThe user's:\n- 2: Theirs\n${DETAILED.theirs}\n- 7 [low]: Low`
+const SHORT = `${HEADER}\nYours:\n${DETAILED.mine}\nThe user's:\n${DETAILED.theirs}\n${omittedLine(3)}`
+
+it('tells only the important to-dos after a compaction, then changes to the others too', async () => {
+  const f = await launch()
+  await addDetailed(f)
+  await f.say('First')
+  await f.fill()
+  await f.compact()
+  await f.server.harness.waitForIdle(context)
+  await f.say('After compaction')
+  await f.say('Again')
+  expect(await f.notes()).toEqual([`${HEADER}\n${FULL}`, SHORT])
+  expect(await f.list()).toBe(FULL)
+
+  const changed = (open: number) => CHANGED.replace('2', String(open))
+  await f.server.harness.commit((tx) => update(tx, 1, 'Mine, reworded'), context)
+  await f.say('Updated')
+  await f.server.harness.commit((tx) => mark(tx, 2), context)
+  await f.say('Done')
+  await f.server.harness.commit((tx) => reopen(tx, 2), context)
+  await f.say('Reopened')
+  const added = await f.server.harness.commit((tx) => add(tx, 'New', 'user'), context)
+  await f.say('Added')
+  expect((await f.notes()).slice(2)).toEqual([
+    `${changed(7)}\nYours:\n- 1: Mine, reworded`,
+    `${changed(6)}\nDone: 2`,
+    `${changed(7)}\nThe user's:\n- 2: Theirs\nReopened: 2`,
+    `${changed(8)}\nThe user's:\n- ${added.id}: New`,
+  ])
+
+  await f.conversation.reset(undefined, context)
+  await f.say('After reset')
+  expect((await f.notes()).at(-1)).toBe(`${HEADER}\n${await f.list()}`)
+})
+
+it('still tells what changed between the last note and the compaction', async () => {
+  const f = await launch()
+  await f.server.harness.commit((tx) => add(tx, 'Third', 'user'), context)
+  await f.say('First')
+  await f.fill()
+  await f.compact()
+  await f.server.harness.waitForIdle(context)
+  const added = await f.server.harness.commit(async (tx) => {
+    await mark(tx, 2)
+    return add(tx, 'New', 'user')
+  }, context)
+  await f.say('After compaction')
+  await f.fill()
+  await f.compact()
+  await f.server.harness.waitForIdle(context)
+  await f.say('After another')
+  expect((await f.notes()).slice(1)).toEqual([
+    `${HEADER}\nThe user's:\n- ${added.id}: New\n${omittedLine(2)}\nDone: 2`,
+    `${HEADER}\n${omittedLine(3)}`,
+  ])
+})
 
 it('tells the whole list once over a state that only kept the text last told', async () => {
   const f = await launch()

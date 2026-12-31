@@ -4,6 +4,6 @@ import type { ConversationId, Tx } from '@earendil-works/pi-durable'
 export const queuedHeadWrites = async (tx: Tx, id: ConversationId) =>
   (await tx.doc(InboxDoc, id)).items.flatMap((item) =>
     item.mode === 'write' && item.entry.head !== undefined
-      ? [{ id: item.id, head: item.entry.head }]
+      ? [{ id: item.id, kind: item.entry.kind, head: item.entry.head }]
       : [],
   )

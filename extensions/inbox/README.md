@@ -43,12 +43,14 @@ wants something on the list asks @ultimate. `update` changes an open to-do in pl
 conversation.
 
 The input that starts @ultimate's next run goes in after a `todos.note` entry when the open to-dos are news to it. Each
-context (a new conversation or thread, or what follows a compaction or reset) gets the whole list once: its open to-dos
-and the user's, by id. After that a note holds only what changed: added and changed to-dos, `Reopened:` and `Done:` with
-their ids, and how many are open (`No to-dos are open.` once the last one is ticked). `todos.seen` keeps, per
-conversation, the list last told and the context it was told in. A line names
-priority (unless normal), due date and conversation: `- 12 [high, due 2027-03-04 (today), work #40]: …`; `(today)` and
-`(overdue)` follow the host's calendar. The note is never part of the system prompt, so the
+context (a new conversation or thread, or what follows a reset) gets the whole list once: its open to-dos and the
+user's, by id. What follows a compaction gets a short list once instead: the open to-dos of either owner that are high
+priority, due or linked to a conversation, those added or changed since the last note, and how many more are open (`todo
+{action: 'list'}` shows all), with the ids done since the last note when some are left out. After that a note holds only
+what changed: added and changed to-dos, `Reopened:` and `Done:` with their ids, and how many are open (`No to-dos are
+open.` once the last one is ticked). `todos.seen` keeps, per conversation, the list last told and the context it was
+told in. A line names priority (unless normal), due date and conversation: `- 12 [high, due 2027-03-04 (today), work
+#40]: …`; `(today)` and `(overdue)` follow the host's calendar. The note is never part of the system prompt, so the
 prompt cache holds.
 
 Another project's @ultimate reads this inbox with codemode `ultimate.doc('todos', 1, { project })` (see

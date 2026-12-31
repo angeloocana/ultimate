@@ -3,6 +3,7 @@ import { Thread } from '../conversations/api.ts'
 import { queuedHeadWrites } from '../../lib/context-head.ts'
 import { strEnum } from '../../lib/schema.ts'
 import {
+  CompactionEntry,
   defineDoc,
   defineExtension,
   defineTool,
@@ -237,6 +238,9 @@ export async function reopen(tx: Tx, id: unknown) {
 const openTodos = (items: readonly Item[]) =>
   items.filter((item) => item.kind === 'todo' && item.done === undefined)
 
+const isImportant = ({ priority, due, conversation }: Item) =>
+  priority === 'high' || due !== undefined || conversation !== undefined
+
 function detailsText({ priority, due, conversation }: Item, today: string) {
   const status = dueStatus(due, today)
   const parts = [
@@ -268,14 +272,29 @@ function noteText(
   told: readonly Told[],
   toldInThisContext: boolean,
   nextWhenTold: number | undefined,
+  keptAfterCompaction: ReadonlySet<number> | undefined,
 ) {
   const closed = told.filter((before) => !open.some((item) => item.id === before.id))
   const done = closed.length ? [`Done: ${closed.map((item) => item.id).join(', ')}`] : []
   if (!open.length) return [...done, 'No to-dos are open.'].join('\n')
-  if (!toldInThisContext || !told.length)
-    return `Open to-dos (todo tool: done when finished):\n${listText(open)}`
   const lineTold = new Map(told.map((item) => [item.id, line(item)]))
   const changed = open.filter((item) => lineTold.get(item.id) !== line(item))
+  if (!toldInThisContext || !told.length) {
+    const listed = keptAfterCompaction
+      ? open.filter((item) => keptAfterCompaction.has(item.id) || changed.includes(item))
+      : open
+    const omitted = open.length - listed.length
+    return [
+      'Open to-dos (todo tool: done when finished):',
+      ...(listed.length ? [listText(listed)] : []),
+      ...(omitted
+        ? [
+            `${omitted} more open, not listed: not high priority, due or linked to a conversation. todo {action: 'list'} shows all.`,
+            ...done,
+          ]
+        : []),
+    ].join('\n')
+  }
   const reopened = changed.filter(
     ({ id }) => !lineTold.has(id) && nextWhenTold !== undefined && id < nextWhenTold,
   )
@@ -290,16 +309,21 @@ function noteText(
 export async function noteFor(tx: Tx, conversationId: ConversationId, now: number) {
   const { items, next } = await tx.doc(Inbox, ROOT_CONVERSATION_ID)
   const today = localDay(now)
-  const open = openTodos(items).map((item) => asTold(item, today))
+  const openItems = openTodos(items)
+  const open = openItems.map((item) => asTold(item, today))
   const key = listText(open)
   const seen = await tx.doc(LastOpenListCommittedWithInput, conversationId)
   const seenKey = seen.key ?? ''
   if (!key && !seenKey) return undefined
   const marker = await tx.latestHeadMarker(conversationId)
   const head = marker?.id ?? 0
-  const queuedHeads = (await queuedHeadWrites(tx, conversationId))
-    .filter(({ head: start }) => typeof start !== 'number' || start >= (marker?.head ?? 0))
-    .map((write) => write.id)
+  const queuedWrites = (await queuedHeadWrites(tx, conversationId)).filter(
+    ({ head: start }) => typeof start !== 'number' || start >= (marker?.head ?? 0),
+  )
+  const queuedHeads = queuedWrites.map((write) => write.id)
+  const startsAfterCompaction = queuedWrites.length
+    ? queuedWrites.every((write) => write.kind === CompactionEntry.kind)
+    : marker?.kind === CompactionEntry.kind
   const placedWithLastNote = await Promise.all(
     (seen.queuedHeads ?? []).map(async (id) => (await tx.submission(id))?.entry),
   )
@@ -309,7 +333,10 @@ export async function noteFor(tx: Tx, conversationId: ConversationId, now: numbe
     (seen.head === head || placedWithLastNote.some((entry) => entry === head)) &&
     listText(told) === seenKey
   if (toldInThisContext && seenKey === key) return undefined
-  const content = noteText(open, told, toldInThisContext, seen.next)
+  const keptAfterCompaction = startsAfterCompaction
+    ? new Set(openItems.filter(isImportant).map((item) => item.id))
+    : undefined
+  const content = noteText(open, told, toldInThisContext, seen.next, keptAfterCompaction)
   Object.assign(seen, {
     key,
     told: open,
