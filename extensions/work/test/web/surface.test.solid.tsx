@@ -1,5 +1,6 @@
 import type { ConversationId, EntryId } from '@earendil-works/pi-durable'
 import { settle } from '@ui-sdk/core/testing'
+import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import { ROOT } from '@/sdk/solid'
@@ -68,6 +69,8 @@ vi.mock('@/sdk/solid', async (importOriginal) => {
 import { store } from '../../../../web/src/sdk/client.ts'
 import { Work } from '../../surface.solid.tsx'
 
+const agent = createAgent()
+
 it('joins open branches, Inbox to-dos, questions and recurring automations once all have loaded', async ({
   onTestFinished,
 }) => {
@@ -123,10 +126,12 @@ it('joins open branches, Inbox to-dos, questions and recurring automations once 
   root.send('doc', {
     kind: InboxDoc.kind,
     value: {
-      next: 4,
+      next: 5,
       items: [
         todo(1, { conversation: branch, priority: 'high' }),
         todo(2, { approved: { conversation: 2, entry: 12 } }),
+        todo(3, { approved: { conversation: 2, entry: 13 }, priority: 'high' }),
+        todo(4, {}),
       ],
     },
   })
@@ -138,11 +143,29 @@ it('joins open branches, Inbox to-dos, questions and recurring automations once 
     ),
   ])
   expect(sections).toEqual([
-    ['next', ['todo:2']],
+    ['next', ['todo:3', 'todo:2']],
+    ['ideas', []],
     ['approval', ['questions:2']],
     ['scheduled', ['automation:A1']],
     ['idle', ['conversation:40']],
   ])
   const row = container.querySelector('[data-work-row="conversation:40"]')!
   expect(row.textContent).toMatch(/to-do 1.*high.*Fix the build/)
+  const next = [...container.querySelectorAll('[data-work-section="next"] [data-work-row]')]
+  expect(next.map((item) => item.getAttribute('aria-label'))).toEqual([
+    'Open 1. To-do 3 (to-do 3)',
+    'Open 2. To-do 2 (to-do 2)',
+  ])
+  const ideas = 'Ideas and unapproved · 1'
+  for (const open of [true, false]) {
+    const result = await agent.act({ steps: [{ ref: ideas, action: 'setOpen', args: [open] }] })
+    expect(result.ok).toBe(true)
+    await applied()
+    expect(container.querySelector('[data-work-row="todo:4"]') !== null).toBe(open)
+  }
+  root.send('doc', { kind: InboxDoc.kind, value: { next: 5, items: [todo(4, {})] } })
+  await applied()
+  expect(container.querySelector('[data-work-section="next"]')!.textContent).toContain(
+    'No approved outcomes in Next.',
+  )
 })

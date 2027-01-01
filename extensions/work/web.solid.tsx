@@ -9,7 +9,7 @@ export default defineWebExtension({
       id: SURFACE,
       title: 'Work',
       icon: Briefcase,
-      description: 'Running, scheduled, blocked and pending work, priority first',
+      description: 'Approved work in order, what is on hold, ideas and live activity',
       order: 11,
       component: Work,
     },

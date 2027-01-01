@@ -1,6 +1,11 @@
-import { Briefcase } from '@lucide/solid'
+import { Briefcase, ChevronRight } from '@lucide/solid'
 import { For, Show, createMemo } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible.solid.tsx'
 import { Header, Sidebar, cn, formatAgo, formatTime, useNow } from '@/sdk/solid'
 import { ConversationRef } from '../conversations/ui.solid.tsx'
 import { useWork } from './data.solid.tsx'
@@ -31,11 +36,14 @@ const target = (item: Item) =>
         ? `#${item.conversation}`
         : `to-do ${item.todos[0]}`
 
-function Row(props: { item: Item; now: number; open: (item: Item) => void }) {
+function Row(props: { item: Item; now: number; open: (item: Item) => void; place?: number }) {
   return (
     <Button
-      aria-label={`Open ${props.item.title} (${target(props.item)})`}
-      class="flex w-full flex-col items-stretch gap-1 px-3 py-2.5 text-left font-normal hover:bg-accent/40 focus-visible:ring-1"
+      aria-label={`Open ${props.place ? `${props.place}. ` : ''}${props.item.title} (${target(props.item)})`}
+      class={cn(
+        'flex w-full flex-col items-stretch gap-1 px-3 py-2.5 text-left font-normal hover:bg-accent/40 focus-visible:ring-1',
+        props.place && 'pl-9',
+      )}
       data-work-row={props.item.key}
       onClick={() => props.open(props.item)}
       size={null}
@@ -70,11 +78,21 @@ function Row(props: { item: Item; now: number; open: (item: Item) => void }) {
           )}
         </Show>
       </span>
-      <span class="line-clamp-2 text-[0.8125rem] font-medium break-words whitespace-normal text-foreground">
-        {props.item.title}
+      <span class="relative text-[0.8125rem] font-medium break-words whitespace-normal text-foreground">
+        <Show when={props.place}>
+          <span class="absolute -left-6 font-mono font-normal text-muted-foreground tabular-nums">
+            {props.place}
+          </span>
+        </Show>
+        <span class="line-clamp-3">{props.item.title}</span>
       </span>
       <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[0.75rem] font-normal text-muted-foreground">
-        <span class={cn(props.item.reason.includes('No scheduled check') && amber)}>
+        <span
+          class={cn(
+            'min-w-0 wrap-anywhere whitespace-normal',
+            props.item.reason.includes('No scheduled check') && amber,
+          )}
+        >
           {props.item.reason}
         </span>
         <Show
@@ -105,14 +123,48 @@ function Group(props: {
   now: number
   open: (item: Item) => void
 }) {
+  const heading = () => `${sectionTitle[props.section]} · ${props.items.length}`
+  const rows = () => (
+    <For
+      each={props.items}
+      fallback={
+        <p class="px-3 py-2 text-[0.8125rem] text-muted-foreground">
+          No approved outcomes in Next.
+        </p>
+      }
+      keyed={(item) => item.key}
+    >
+      {(item, index) => (
+        <Row
+          item={item()}
+          now={props.now}
+          open={props.open}
+          place={props.section === 'next' ? index() + 1 : undefined}
+        />
+      )}
+    </For>
+  )
   return (
     <section aria-label={sectionTitle[props.section]} data-work-section={props.section}>
-      <h2 class="section-label px-3 pt-4 pb-1">
-        {sectionTitle[props.section]} · {props.items.length}
-      </h2>
-      <For each={props.items} keyed={(item) => item.key}>
-        {(item) => <Row item={item()} now={props.now} open={props.open} />}
-      </For>
+      <Show
+        when={props.section === 'ideas'}
+        fallback={
+          <>
+            <h2 class="section-label px-3 pt-4 pb-1">{heading()}</h2>
+            {rows()}
+          </>
+        }
+      >
+        <Collapsible>
+          <h2 class="pt-2">
+            <CollapsibleTrigger class="group/ideas flex w-full items-center gap-1.5 px-3 py-2 section-label outline-none hover:text-foreground focus-visible:ring-1 max-md:min-h-11">
+              {heading()}
+              <ChevronRight class="size-3 transition-transform group-data-open/ideas:rotate-90" />
+            </CollapsibleTrigger>
+          </h2>
+          <CollapsibleContent>{rows()}</CollapsibleContent>
+        </Collapsible>
+      </Show>
     </section>
   )
 }
@@ -125,7 +177,9 @@ export function Work() {
     SECTIONS.map((section) => ({
       section,
       items: work.items().filter((item) => item.section === section),
-    })).filter((group) => group.items.length > 0),
+    })).filter(
+      (group) => group.items.length > 0 || (group.section === 'next' && work.items().length > 0),
+    ),
   )
   return (
     <div class="flex min-h-0 flex-1">
