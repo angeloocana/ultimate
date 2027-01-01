@@ -1,5 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import type { Item as InboxItem, Priority } from '../inbox/refs.ts'
+import type { ProjectPlan } from './plans.web.ts'
+import type { PlanProject, PlanTodo } from './refs.ts'
 
 export const SURFACE = 'work'
 
@@ -59,6 +61,8 @@ export type Item = {
   question?: number
   automation?: string
   todos: number[]
+  project?: PlanProject
+  place?: number
 }
 
 const rank = (priority: Priority | undefined) =>
@@ -94,10 +98,28 @@ function branchState(facts: Facts): BranchItem {
   return { section: 'idle', reason: 'Idle · No scheduled check found' }
 }
 
-const approval = ({ approved }: InboxItem) =>
+const approval = ({ approved }: Pick<InboxItem, 'approved'>) =>
   approved ? `Approved #${approved.conversation}/${approved.entry}` : 'Not approved'
 
+function outcome(todo: PlanTodo | InboxItem, link?: string, project?: PlanProject): Item {
+  return {
+    key: `${project ? project.url + '/' : ''}todo:${todo.id}`,
+    project,
+    kind: 'todo',
+    section: todo.hold ? 'hold' : todo.approved ? 'next' : 'ideas',
+    title: todo.text,
+    reason: [todo.hold && `Waits for ${todo.hold}`, approval(todo), link]
+      .filter(Boolean)
+      .join(' · '),
+    at: todo.at,
+    priority: todo.priority ?? 'normal',
+    todos: [todo.id],
+  }
+}
+
 export function workItems(input: {
+  here?: string
+  plans?: readonly ProjectPlan[]
   branches: readonly ConversationId[]
   facts: (id: ConversationId) => Facts
   todos: readonly InboxItem[]
@@ -117,22 +139,16 @@ export function workItems(input: {
       continue
     }
     if (todo.owner === 'user') continue
-    items.push({
-      key: `todo:${todo.id}`,
-      kind: 'todo',
-      section: todo.hold ? 'hold' : todo.approved ? 'next' : 'ideas',
-      title: todo.text,
-      reason: [
-        todo.hold && `Waits for ${todo.hold}`,
-        approval(todo),
-        link !== undefined && (branch ? `Linked to #${link}` : `#${link} is not an open branch`),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      at: todo.at,
-      priority: todo.priority ?? 'normal',
-      todos: [todo.id],
-    })
+    items.push(
+      outcome(
+        todo,
+        link === undefined
+          ? undefined
+          : branch
+            ? `Linked to #${link}`
+            : `#${link} is not an open branch`,
+      ),
+    )
   }
   for (const [id, state] of open) {
     const facts = input.facts(id)
@@ -185,11 +201,22 @@ export function workItems(input: {
       todos: [],
     })
   }
-  return items.toSorted(
+  for (const plan of input.plans ?? []) {
+    if ('todos' in plan)
+      for (const todo of plan.todos) items.push(outcome(todo, undefined, plan.project))
+  }
+  const name = (item: Item) => item.project?.name ?? input.here ?? ''
+  const sorted = items.toSorted(
     (a, b) =>
       SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) ||
       rank(a.priority) - rank(b.priority) ||
       a.at - b.at ||
+      name(a).localeCompare(name(b)) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   )
+  for (const [index, item] of sorted.entries()) {
+    if (item.section !== 'next') break
+    item.place = index + 1
+  }
+  return sorted
 }

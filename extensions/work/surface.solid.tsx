@@ -191,7 +191,7 @@ export function Work() {
             Work
           </span>
         </Header>
-        <div class="min-h-0 flex-1 overflow-y-auto" data-work-list>
+        <div class="min-h-0 flex-1 overflow-y-auto" data-private data-work-list>
           <div class="mx-auto w-full max-w-3xl px-2 pb-6">
             <div class="flex items-center justify-between px-3 pt-4">
               <span class="section-label">Read-only · from live state</span>

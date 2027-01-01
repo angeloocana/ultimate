@@ -6,7 +6,9 @@ import {
   RunWaitLabel,
   useConversationsById,
   useDocOf,
+  useEnabled,
   useProvided,
+  useSystem,
 } from '@/sdk/solid'
 import { nextTimer } from '../../lib/waits.web.ts'
 import { useScheduledRuns } from '../automations/ui.solid.tsx'
@@ -25,8 +27,13 @@ import { PreviewUp, useOpenBranches } from '../sidebar/ui.solid.tsx'
 import { WorkspacesDoc } from '../workspaces/refs.ts'
 import { workItems } from './items.web.ts'
 import type { Facts } from './items.web.ts'
+import { usePlans } from './plans.web.ts'
 
 export function useWork() {
+  const enabled = useEnabled('projects')
+  const other = createMemo(() => (enabled() ? usePlans() : undefined))
+  const system = useSystem()
+  const here = () => system()?.project.name ?? 'This project'
   const branches = useOpenBranches()
   const byId = useConversationsById()
   const overview = useDocOf(() => ROOT, OverviewDoc)
@@ -84,6 +91,8 @@ export function useWork() {
   const items = createMemo(() => {
     const facts = new Map(perBranch().map((row) => [row.id, factsOf(row.id, row)]))
     return workItems({
+      plans: other()?.plans(),
+      here: here(),
       branches: branches(),
       facts: (id) => facts.get(id)!,
       todos: todos()?.items ?? [],
@@ -93,5 +102,5 @@ export function useWork() {
       timers: timers() ?? [],
     })
   })
-  return { ready, items }
+  return { ready, items, other, here }
 }

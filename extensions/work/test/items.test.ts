@@ -171,3 +171,28 @@ it('orders only approved outcomes, keeps holds and idle links visible, and shows
   expect(items[3].reason).toBe('Waits for feedback · Not approved')
   expect(items[5].todos).toEqual([5])
 })
+
+it('ranks outcomes across projects without conflating equal names or project-local ids', () => {
+  const approved = { conversation: 3, entry: 9 }
+  const outcome = { id: 1, priority: 'normal' as const, text: 'Remote plan', at: 1, approved }
+  const project = { name: 'app', url: 'http://localhost:1001' }
+  const items = workItems({
+    branches: [],
+    questions: [],
+    timers: [],
+    facts: () => idle(''),
+    here: 'beta',
+    todos: [todo(1, { approved }), todo(2, { approved, priority: 'high' })],
+    plans: [
+      { project, todos: [outcome, { ...outcome, id: 2, hold: 'supplies' }] },
+      { project: { ...project, url: 'http://localhost:1002' }, todos: [outcome] },
+    ],
+  })
+  expect(items.map(({ key, place }) => [key, place])).toEqual([
+    ['todo:2', 1],
+    ['http://localhost:1001/todo:1', 2],
+    ['http://localhost:1002/todo:1', 3],
+    ['todo:1', 4],
+    ['http://localhost:1001/todo:2', undefined],
+  ])
+})

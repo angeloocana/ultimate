@@ -10,6 +10,7 @@ const sdk = vi.hoisted(() => ({
   openAutomation: vi.fn<(id: string) => void>(),
 }))
 vi.mock('@/sdk/solid', () => ({
+  definePoint: () => null,
   events: { emit: sdk.emit },
   showSurface: sdk.showSurface,
   switchConversation: sdk.switchConversation,
