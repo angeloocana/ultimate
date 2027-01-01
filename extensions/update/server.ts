@@ -24,6 +24,7 @@ import {
 } from '../../lib/packages.ts'
 import { fastForward, Refusal } from '../../lib/fast-forward.ts'
 import type { Git, Standing } from '../../lib/fast-forward.ts'
+import { projectHome } from '../../lib/project-paths.ts'
 import { githubRepo } from '../../lib/project-identity.ts'
 import { readSettings, updateSettings, userSettingsPath } from '../../lib/settings.ts'
 import { BackgroundGroups } from '../coding-tools/api.ts'
@@ -46,6 +47,7 @@ import {
   updateMessages,
   withLock,
 } from './clone.ts'
+import { followDurable, unrelatedRefusal } from './durable.ts'
 import {
   Applied,
   CheckAction,
@@ -476,7 +478,7 @@ async function refresh(host: ExtensionHost, fetchAndSummarizeUnderLock: boolean,
   const cloneOptions = { channel, devCheckout }
   const checked = fetchAndSummarizeUnderLock
     ? await withLock(await cloneWideUpdateLock(root), async () => {
-        const error = await fetchIfDue(git, root, Date.now(), force)
+        const error = await fetchIfDue(git, root, Date.now(), force, () => followApp(host, git))
         const { head, remoteHead } = await cloneState(git, root, cloneOptions)
         if (remoteHead)
           await summaryFor(
@@ -534,6 +536,14 @@ async function locallyRefreshedState(host: ExtensionHost) {
 
 const isSelfHostedClone = async (host: ExtensionHost) =>
   (await realpath(host.ultimateRoot)) === (await realpath(host.projectRoot))
+
+async function followApp(host: ExtensionHost, git: Git) {
+  const root = await realpath(host.ultimateRoot)
+  const developedIn =
+    (await isSelfHostedClone(host)) ||
+    existsSync(join(projectHome(root, host.userHome), 'project.json'))
+  if (!developedIn) await followDurable(git)
+}
 
 const mergeInput = (branch: string, root: string, ahead: number, behind: number) =>
   [
@@ -655,7 +665,11 @@ async function apply(
         ? `This update includes a migration (${files.join(', ')}) — use Upgrade with @ultimate, or call update with { allowMigration: true } once prepared`
         : undefined
     }
-    moved = await fastForward(git, undefined, admitAfterFetchBeforeMerge, resolveTarget)
+    moved = await fastForward(git, admitAfterFetchBeforeMerge, resolveTarget, async () => {
+      await followApp(host, git)
+      const unrelated = await unrelatedRefusal(git)
+      if (unrelated) throw new Refusal(unrelated)
+    })
   } catch (error) {
     if (error instanceof Refusal) return refuse(error.message)
     throw error
@@ -714,6 +728,7 @@ async function readMachine(
           behind,
           migrations,
           refused,
+          unrelated,
           merge,
           restart,
           install,
@@ -729,6 +744,7 @@ async function readMachine(
           behind,
           migrations,
           refused,
+          unrelated,
           merge,
           restart,
           install,
@@ -849,14 +865,16 @@ export const actions = {
     const latest = reloadSharedState(host).latest!
     if (!latest.merge) throw new Error(latest.refused ?? `${latest.branch} has not diverged`)
     const [channel, devCheckout] = await Promise.all([readChannel(host), isSelfHostedClone(host)])
-    const { head, remoteHead } = await cloneState(gitIn(host.ultimateRoot), host.ultimateRoot, {
+    const clone = await cloneState(gitIn(host.ultimateRoot), host.ultimateRoot, {
       channel,
       devCheckout,
     })
+    if (!clone.diverged || !clone.remoteHead)
+      throw new Error(clone.refused ?? `${clone.branch} has not diverged`)
     return submitToUltimate(
       host,
-      mergeInput(latest.branch!, latest.root, latest.ahead ?? 0, latest.behind),
-      `update-merge:${head}..${remoteHead}`,
+      mergeInput(clone.branch!, latest.root, clone.ahead ?? 0, clone.behind),
+      `update-merge:${clone.head}..${clone.remoteHead}`,
     )
   }),
   upgrade: implementAction(UpgradeAction, async (_args, { host }) => {
@@ -864,6 +882,7 @@ export const actions = {
       throw new Error('A preview never updates the clone it runs from')
     await refresh(host, false)
     const latest = reloadSharedState(host).latest!
+    if (latest.unrelated) throw new Error(latest.refused)
     if (!latest.migrations?.length) throw new Error('No pending migration in the incoming update')
     if (latest.refused && !latest.merge) throw new Error(latest.refused)
     const root = host.ultimateRoot
