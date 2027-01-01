@@ -1,4 +1,5 @@
-See the project's approved plan and live activity in Work, beside Inbox. The list is read-only.
+Work shows one read-only plan across running projects on this machine that you can open. Filter by project to see
+its rows with their original ranks. Live activity below the plan is always for this project only.
 
 ## Rows
 
@@ -17,7 +18,7 @@ One row per thing, never twice:
 - **Automation** with a next fire that wakes no open branch: Scheduled, `Next run · <time>`.
 
 After the plan: Awaiting approval, Blocked, Running, Scheduled, Idle. Within each section: high, normal, low, then rows without
-a priority; then oldest first (creation for plans, next check or latest input for live work); then key. A time today shows as `14:05`,
+a priority; then oldest first (creation for plans, next check or latest input for live work); then project name and key. A time today shows as `14:05`,
 another day with its date, in the browser's time zone. A next check is when something looks again, never a promise
 that work resumes.
 
@@ -27,7 +28,7 @@ A row opens its conversation (a question or a plan row in Inbox, an automation i
 
 `usePlans()` (`plans.web.ts`) reads the open @ultimate to-dos of the other projects running on this machine: text, age,
 priority, approval and hold, never user to-dos or conversations. It reads on mount, when the page is shown again and on
-`refresh()`, and never polls.
+Refresh, and never polls. Only local rows can fold into live activity: other projects send no branch state.
 
 1. The page calls `ask`. This server asks each project's `offer` for a one-time grant bound to the page's exact origin.
    It never receives a to-do.
