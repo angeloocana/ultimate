@@ -52,6 +52,7 @@ const hostMembers = {
   hold: true,
   release: true,
   access: true,
+  handoff: true,
   notice: true,
   implement: true,
   need: true,

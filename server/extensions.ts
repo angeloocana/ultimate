@@ -39,6 +39,7 @@ import { Metadata } from './metadata.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { Access } from './request-security.ts'
+import type { Handoffs } from './handoff.ts'
 import { EventFeed, eventLog, eventStatusReader, uiChange } from './events.ts'
 import { contractOutline } from '../lib/api-files.ts'
 import type { EventHost } from './events.ts'
@@ -72,6 +73,7 @@ export type ExtensionHost = Pick<
   | 'release'
 > & {
   access: Pick<Access, 'allow'>
+  handoff: Handoffs['offer']
   notice(message: string, options?: { untilSecretSet?: string }): void
   implement<S>(api: Api<string, S>, value: NoInfer<S>): void
   need<S>(api: Api<string, S>): S
@@ -111,7 +113,7 @@ export async function loadExtensions(
   vite: ViteDevServer,
   host: PreparedHost,
   changed: () => void | Promise<void>,
-  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access'>,
+  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access' | 'handoff'>,
   watch: Watch,
   notice: (message: string) => void = () => {},
   rebuildWeb: () => Promise<void> = async () => {},
@@ -469,6 +471,7 @@ export async function loadExtensions(
     catalogue: () => apis.catalogue(),
     trace: trace.reader,
     access: runtime.access,
+    handoff: runtime.handoff,
     notice,
     onLoadError: (callback) => loadErrorListeners.add(callback),
     onBeforeLoad: (callback) => beforeLoad.add(callback),

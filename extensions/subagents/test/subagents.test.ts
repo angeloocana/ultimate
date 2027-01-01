@@ -221,6 +221,9 @@ async function fixture(
     codemode({
       ...prepared,
       access: { allow: () => () => {} },
+      handoff: () => {
+        throw new Error('Not used')
+      },
       notice: () => {},
       implement: () => {},
       need: () => {

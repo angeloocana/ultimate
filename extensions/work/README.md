@@ -23,5 +23,25 @@ that work resumes.
 
 A row opens its conversation (a question or a plan row in Inbox, an automation in its dialog). Nothing here writes; to link a to-do, @ultimate runs `todo update {id, conversation}`.
 
-It reads only the core tier (inbox, automations, sidebar, messages, conversations, workspaces), so it declares no
-`requires` or `wants`. Without `pause` or `instance` it shows no pause, rate-limit or preview reason.
+## Other projects' plans
+
+`usePlans()` (`plans.web.ts`) reads the open @ultimate to-dos of the other projects running on this machine: text, age,
+priority, approval and hold, never user to-dos or conversations. It reads on mount, when the page is shown again and on
+`refresh()`, and never polls.
+
+1. The page calls `ask`. This server asks each project's `offer` for a one-time grant bound to the page's exact origin.
+   It never receives a to-do.
+2. The page opens `<project>/?handoff=<grant>` in a hidden sandboxed frame. That project admits or refuses the device's
+   own request, as for any page (loopback, or `tailscale.allow`), and only then reads its plan.
+3. The plan goes to that origin only. The page takes it from that frame with the grant's `proof`, and nowhere else.
+
+Anything else leaves the project listed as unavailable: `no-answer` (frozen, an older version, Work off there),
+`no-address` (not on the tailnet, for a page opened over it) or `not-opened` (this device was refused or could not reach
+it; the browser cannot tell which). A project that is not running is not listed.
+
+The rows are in this project's page, so its browser extensions could read them. Render them only inside `data-private`,
+which the stored reload cover leaves out, and never in UI state, documents, notices or URLs. The call trace keeps
+neither arguments nor results of this extension.
+
+Otherwise it reads only the core tier (inbox, automations, sidebar, messages, conversations, workspaces); it `wants`
+`projects` for the project list. Without `pause` or `instance` it shows no pause, rate-limit or preview reason.

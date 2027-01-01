@@ -74,11 +74,12 @@ class Element {
   append(...children: (Element | Text)[]) {
     this.children.push(...children)
   }
-  /** Every descendant element for `*`, otherwise those marked with a scroll offset. */
+  /** Every descendant element for `*`, those marked private, otherwise those marked with a scroll offset. */
   querySelectorAll(selector = '*'): Element[] {
     const all = this.children.flatMap((child): Element[] =>
       child instanceof Element ? [child, ...child.querySelectorAll()] : [],
     )
+    if (selector === '[data-private]') return all.filter((element) => 'private' in element.dataset)
     return selector === '*' ? all : all.filter((element) => element.dataset.resumeScroll)
   }
 }

@@ -23,6 +23,7 @@ import { realpath } from 'node:fs/promises'
 import { extensionModules } from './vite-extensions.ts'
 import { createWeb } from './web.ts'
 import { admit, createAccess } from './request-security.ts'
+import { createHandoffs } from './handoff.ts'
 import { reportCore, settleReacquiredSwap } from './supervisor-protocol.ts'
 import { viteLogger } from './vite-logger.ts'
 import type { Notice } from '../shared/protocol.ts'
@@ -92,6 +93,7 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
       }
     },
   )
+  const handoffs = createHandoffs()
   let reportedRemoteOrigins: string[] = []
   const access = createAccess(() => {
     const origins = access.origins()
@@ -138,6 +140,7 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
           response.setHeader(name, value)
         if (isApi(request))
           for (const [name, value] of Object.entries(noStore)) response.setHeader(name, value)
+        if (await handoffs.serve(request, response)) return
         if (await api.handle(request, response)) return
         if (request.method !== 'GET' && request.method !== 'HEAD') {
           response.writeHead(405)
@@ -226,6 +229,7 @@ export async function prepareServer(options: Partial<ServerOptions> = {}) {
     () => system?.changed(),
     {
       access,
+      handoff: (audience, read) => handoffs.offer(audience, read),
       harness: () => {
         if (!opened) throw new Error('Harness is not open')
         return opened.harness

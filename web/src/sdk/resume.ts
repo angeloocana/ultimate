@@ -103,6 +103,7 @@ function captureForNextPage() {
       for (const child of element.childNodes) view.append(copyViewportWithPlaceholders(child))
     else view.append(copyViewportWithPlaceholders(element))
   }
+  for (const element of view.querySelectorAll('[data-private]')) element.remove()
   const html = view.innerHTML
   const css = [...document.styleSheets]
     .flatMap((sheet) => {
