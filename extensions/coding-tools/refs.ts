@@ -32,7 +32,7 @@ export const BackgroundStarted = defineEvent<{ conversation: ConversationId; nam
 
 /**
  * A background group this conversation started ended: its `command`, `pgid`, the shell's `exitCode` (or the `signal`
- * that ended it; `restart` when Ultimate stopped it on a restart) and the last lines of its `log`. Written once per
+ * that ended it; `timed out` for a deadline or `restart` on restart) and the last lines of its `log`. Written once per
  * group. The data is for the local transcript; the model text names only the group and how it ended, because command
  * and output can hold private data.
  */

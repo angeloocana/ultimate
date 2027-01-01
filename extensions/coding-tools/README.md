@@ -18,7 +18,7 @@ total)"). Pi's own queue orders only `edit` and `write`; `bash` and other proces
 A `read` of an `http://` or `https://` path fails at once with a hint to fetch it with `web_fetch` or `curl`: Pi would
 resolve it under the working directory and fail with `ENOENT: <cwd>/https:/…`.
 
-Bash calls without `timeout` have a 600-second tripwire ceiling. `ULTIMATE_BASH_TIMEOUT` overrides that default
+Foreground bash calls without `timeout` have a 600-second tripwire ceiling. `ULTIMATE_BASH_TIMEOUT` overrides that default
 in seconds and is read at each call; it must be positive and finite. A tripwire timeout stops the process and reports
 how to request a longer explicit timeout. Both it and Pi's ordinary error for an explicit timeout first name
 `background: true` for servers and long runs, so an agent backgrounds a test suite instead of raising the timeout.
@@ -32,6 +32,7 @@ an `install` or `migrate` word) is refused with a hint to split it, so a steer c
 
 A bash call with `background: true` (dev servers, watchers) starts the command in its own process group through
 `spawnGroup` (`lib/process-group.ts`) and returns at once with the group id, a log of its output and `kill -- -<pgid>`.
+An explicit `timeout` in seconds stops the whole group at the deadline. Without one, a background job has no time limit.
 The pid file and log live in `<home>/background/<conversation>/`, named after the Ultimate process that started them.
 After spawning, the call commits a check that the conversation and its owners are not concluded, together with the
 group's entry in the root's `coding-tools.background` document (`BackgroundGroups` in `api.ts`) and the event
@@ -43,18 +44,18 @@ Concluding emits `conversations.concluded` with the conversation and every conve
 their files. `CodingToolsApi.stopBackground(tx, conversations)` (`api.ts`) does the same in a caller's transaction,
 for `conversations` only; `subagent stop` calls it for the child it names. Each open stops the groups an earlier
 process started and drops them from the document, so a restart
-ends every background process; the agent starts it again. A pid is signalled only while its pid file still names it with the start time it recorded.
+ends every background process; the agent starts it again. Without the live child handle, a pid file and the leader's recorded start time prove ownership before signalling a group.
 
-When a background group ends on its own or is killed, the process that started it writes one
+When a background group ends on its own, is killed or times out, the process that started it writes one
 `coding-tools.background-ended` entry (`refs.ts`) to the conversation, keyed by the group's name: the command, the
-exit code or signal, the log path and its last 20 lines. It is submitted as input: it starts a run in an idle
+exit code, signal or timeout status, the log path and its last 20 lines. It is submitted as input: it starts a run in an idle
 conversation and steers a busy one, so the agent hears of the exit instead of polling the log. It is skipped once the
 group was taken from the document or the conversation or an owner is concluded, so the groups a conclusion or a
-`subagent stop` stops wake nobody. The watch is the group's own `ended` promise, nothing durable: a restart
+`subagent stop` stops wake nobody. The watch and the deadline live in the process that started the group: a restart
 stops every background group anyway, so no exit outlives the process to report. The transcript shows it as a
 collapsed `&` card with the exit status, opening on the log tail.
 
-The model gets only the group id and the exit code, signal or restart (after a restart the id can be unknown). The
+The model gets only the group id and the exit code, signal, timeout or restart (after a restart the id can be unknown). The
 command, log path and log tail stay in the entry's data for the card, since they can hold private data; an agent that
 needs the output reads the log named in the start result.
 

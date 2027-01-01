@@ -424,7 +424,12 @@ export default function codingTools(
     { exitCode, signal }: { exitCode: number | null; signal: string | null },
   ) => {
     const tail = await logTail(log)
-    const how = signal ? `was ended by ${signal}` : `exited with code ${exitCode}`
+    const how =
+      signal === 'timed out'
+        ? signal
+        : signal
+          ? `was ended by ${signal}`
+          : `exited with code ${exitCode}`
     const harness = host.harness()
     const handle = await harness.conversation(conversation, BACKGROUND_CONTEXT)
     if (!handle) return
@@ -510,7 +515,7 @@ export default function codingTools(
     timeout: opt(
       num({
         description:
-          'Timeout in seconds (optional; without it a default tripwire, 600 s unless configured, stops the command)',
+          'Timeout in seconds. Without it, foreground commands use a default tripwire (600 s unless configured) and background commands have no deadline.',
       }),
     ),
     interruptible: opt(
@@ -522,7 +527,7 @@ export default function codingTools(
     background: opt(
       bool({
         description:
-          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its group id and exit code or signal arrive as a new input that wakes you, without any output: read the log if you need it, but do not poll or sleep on it to wait. Ultimate stops it when this conversation concludes, its parent stops it as a subagent, or Ultimate restarts.',
+          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its group id and exit, signal or timeout status arrive as a new input that wakes you, without any output: read the log if you need it, but do not poll or sleep on it to wait. Ultimate stops it when this conversation concludes, its parent stops it as a subagent, or Ultimate restarts.',
       }),
     ),
   })
@@ -543,7 +548,7 @@ export default function codingTools(
           api.conversationId,
           api.env.cwd,
           args.command,
-          context.abortSignal,
+          { signal: context.abortSignal, timeout: args.timeout },
         )
         const concluded = await api
           .commit(async (tx) => {
@@ -620,9 +625,10 @@ export default function codingTools(
       tracedBashTool,
     ] as ToolRegistration[],
     wraps: [
-      wrapTool(createBashTool(), (bash) => ({
+      wrapTool(tracedBashTool, (bash) => ({
         ...bash,
         async execute(args, api, context) {
+          if (args.background) return bash.execute(args, api, context)
           const explicit = args.timeout !== undefined
           const timeout = args.timeout ?? defaultBashTimeout()
           try {

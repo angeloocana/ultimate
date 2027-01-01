@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMissing, inProcess } from '../../lib/errors.shared.ts'
+import { isMissing } from '../../lib/errors.shared.ts'
 import { readPidFile, spawnGroup, stopGroup, sweepPidFiles } from '../../lib/process-group.ts'
+import { deadline, type Cancel } from '../../lib/timers.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { BackgroundGroups } from './api.ts'
 
@@ -23,19 +24,25 @@ export async function startBackground(
   conversation: ConversationId,
   cwd: string,
   command: string,
-  signal?: AbortSignal,
+  { signal, timeout }: { signal?: AbortSignal; timeout?: number },
 ) {
+  if (timeout !== undefined && (!Number.isFinite(timeout) || timeout <= 0))
+    throw new Error('Set a positive background timeout in seconds, or omit it for no deadline')
   const directory = conversationGroups(host.home, String(conversation))
   await mkdir(directory, { recursive: true })
   signal?.throwIfAborted()
   const name = `${process.pid}-${randomUUID()}`
   const pidFile = join(directory, `${name}.pid`)
   const log = join(directory, `${name}.log`)
-  writeFileSync(log, '')
   const commandFile = join(directory, `${name}.cmd`)
-  writeFileSync(commandFile, command)
+  const expired = Promise.withResolvers<true>()
+  let cancelDeadline: Cancel | undefined
   let group: ReturnType<typeof spawnGroup>
   try {
+    if (timeout !== undefined)
+      cancelDeadline = deadline(timeout * 1000, () => expired.resolve(true), { unref: true })
+    writeFileSync(log, '')
+    writeFileSync(commandFile, command)
     group = spawnGroup(
       'bash',
       ['-c', `exec </dev/null >>${quoted(log)} 2>&1\n${dropHostNodeEnv}\n${command}`],
@@ -43,12 +50,16 @@ export async function startBackground(
     )
     if (group.child.pid === undefined) throw new Error('The background command did not start')
   } catch (error) {
+    cancelDeadline?.()
     await rm(commandFile, { force: true })
     throw error
   }
   const pid = group.child.pid
+  let stopping: Promise<void> | undefined
+  const stopOwnedGroup = () => (stopping ??= stopGroup(pid, { pidFile, leader: group }))
   const stop = async () => {
-    await stopGroup(pid, { pidFile, leader: group })
+    cancelDeadline?.()
+    await stopOwnedGroup()
     await rm(commandFile, { force: true })
   }
   group.child.stdout.resume()
@@ -62,22 +73,20 @@ export async function startBackground(
       host.notice(`Background group ${pid}: ${String(error)}`)
     }
   })
-  inProcess(
-    'this process owns the group until it exits; a restart sweeps what it recorded',
-    group.ended
-      .then(() => stopGroup(pid, { pidFile, leader: group }))
-      .catch((error: unknown) => host.notice(`Background group ${pid}: ${String(error)}`)),
+  const ended = group.ended.then(() => false)
+  const exited = (cancelDeadline ? Promise.race([ended, expired.promise]) : ended).then(
+    async (timedOut) => {
+      cancelDeadline?.()
+      await stopOwnedGroup().catch((error: unknown) =>
+        host.notice(`Background group ${pid}: ${String(error)}`),
+      )
+      await group.ended
+      return timedOut
+        ? { exitCode: null, signal: 'timed out' }
+        : { exitCode: group.child.exitCode, signal: group.child.signalCode }
+    },
   )
-  return {
-    pgid: pid,
-    log,
-    started: { conversation, name },
-    stop,
-    exited: group.ended.then(() => ({
-      exitCode: group.child.exitCode,
-      signal: group.child.signalCode,
-    })),
-  }
+  return { pgid: pid, log, started: { conversation, name }, stop, exited }
 }
 
 export async function recordStarted(tx: Tx, { conversation, name }: Started) {

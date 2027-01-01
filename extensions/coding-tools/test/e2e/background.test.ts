@@ -1,9 +1,9 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { createBashTool } from '@earendil-works/pi-durable/tools'
@@ -43,11 +43,23 @@ async function boot() {
   return server
 }
 
-async function background(server: Server, conversation: ConversationId, command: string) {
+async function background(
+  server: Server,
+  conversation: ConversationId,
+  command: string,
+  timeout?: number,
+) {
   server.host.faux!.setResponses([
-    fauxAssistantMessage([fauxToolCall('bash', { command, background: true })], {
-      stopReason: 'toolUse',
-    }),
+    fauxAssistantMessage(
+      [
+        fauxToolCall('bash', {
+          command,
+          background: true,
+          ...(timeout === undefined ? {} : { timeout }),
+        }),
+      ],
+      { stopReason: 'toolUse' },
+    ),
     fauxAssistantMessage('Started'),
   ])
   const handle = (await server.harness.conversation(conversation, context))!
@@ -126,6 +138,66 @@ it('wakes the idle conversation once, with the exit status only, and keeps the c
   expect(sent[0]).not.toMatch(/MARKER|\.log/)
   await until(async () => !(await groupsOf(server, id)).some((file) => file.endsWith('.pid')))
   expect(await ended()).toHaveLength(1)
+})
+
+it('stops a timed background group with a descendant and wakes once without diagnostics', async () => {
+  const server = await boot()
+  const [untimed, timed] = [await create(server), await create(server)]
+  const seconds = 1234
+  const timers: (() => void)[] = []
+  const setTimer = globalThis.setTimeout
+  const timer = vi
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation((callback, delay, ...args) => {
+      if (delay === seconds * 1000) timers.push(() => callback(...args))
+      return setTimer(callback, delay, ...args)
+    })
+  vi.stubEnv('ULTIMATE_BASH_TIMEOUT', String(seconds))
+  try {
+    const unlimited = await background(server, untimed, 'exec sleep 300')
+    expect(timers).toHaveLength(0)
+
+    const command = `: COMMAND_MARKER; sleep 300 & descendant=$!; trap 'wait "$descendant"; exit 0' TERM; echo "TAIL_MARKER $descendant"; wait "$descendant"`
+    const { pgid, log } = await background(server, timed, command, seconds)
+    expect(timers).toHaveLength(1)
+    let ready: RegExpExecArray | null = null
+    await until(async () =>
+      Boolean((ready = /^TAIL_MARKER (\d+)$/m.exec(await readFile(log, 'utf8')))),
+    )
+    const descendant = Number(ready![1])
+    expect(descendant).not.toBe(pgid)
+    expect(() => process.kill(descendant, 0)).not.toThrow()
+    expect(groupAlive(pgid)).toBe(true)
+
+    const sent = captureInput(server, 'Saw it time out')
+    timers[0]()
+    await until(() => sent.length === 1)
+    const handle = (await server.harness.conversation(timed, context))!
+    await handle.waitForIdle(context)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(`"Background process group ${pgid} timed out."`)
+    expect(sent[0]).not.toMatch(/MARKER|\.log/)
+    expect(groupAlive(pgid)).toBe(false)
+    expect(groupAlive(unlimited.pgid)).toBe(true)
+    expect(await backgroundEndedCount(server, untimed)).toBe(0)
+    const entries = (await handle.context(context)).entries.filter((e) =>
+      BackgroundEndedEntry.is(e),
+    )
+    expect(entries).toHaveLength(1)
+    expect(entries[0].data).toMatchObject({
+      command,
+      pgid,
+      exitCode: null,
+      signal: 'timed out',
+      log,
+      tail: expect.stringContaining('TAIL_MARKER'),
+    })
+    await until(async () => (await groupsOf(server, timed)).length === 1)
+    expect(await groupsOf(server, timed)).toEqual([basename(log)])
+  } finally {
+    timer.mockRestore()
+    vi.unstubAllEnvs()
+  }
 })
 
 it('tells the model only the signal when a background command is killed', async () => {
