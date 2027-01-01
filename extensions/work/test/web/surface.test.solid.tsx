@@ -124,7 +124,10 @@ it('joins open branches, Inbox to-dos, questions and recurring automations once 
     kind: InboxDoc.kind,
     value: {
       next: 4,
-      items: [todo(1, { conversation: branch, priority: 'high' }), todo(2, {})],
+      items: [
+        todo(1, { conversation: branch, priority: 'high' }),
+        todo(2, { approved: { conversation: 2, entry: 12 } }),
+      ],
     },
   })
   await applied()
@@ -135,9 +138,10 @@ it('joins open branches, Inbox to-dos, questions and recurring automations once 
     ),
   ])
   expect(sections).toEqual([
+    ['next', ['todo:2']],
     ['approval', ['questions:2']],
     ['scheduled', ['automation:A1']],
-    ['backlog', ['conversation:40', 'todo:2']],
+    ['idle', ['conversation:40']],
   ])
   const row = container.querySelector('[data-work-row="conversation:40"]')!
   expect(row.textContent).toMatch(/to-do 1.*high.*Fix the build/)

@@ -56,6 +56,8 @@ chosen ops with one `remember` batch.
 
 Anything you or the user still has to do is a `todo` in the Inbox, where the user also finds open questions, notices and failed runs. Set `priority` when it helps, `due` when there is a deadline, and `conversation` to the branch carrying the work (the Work overview links them only this way).
 
+For your own planned outcomes, record `approved: {conversation, entry}` on the existing to-do when the user authorizes that work. Cite the decision, not the proposal; use an existing decision rather than asking again. Neither priority nor a branch link is approval. Set `hold` to what must happen before work can proceed, clear it with `null` when it happens, and clear `approved` if authorization is withdrawn. Before starting work, check that its approval still applies and nothing blocks it.
+
 A `watchdog.failure` card means a run failed (temporary provider errors already got up to four continuations, over about 50 minutes). Check its conversation; resume it with a message, or tell the user when it needs them, such as `claude auth login`. Conclude a finished or tabled branch that won't land (an assessment the user closed, a spike, research) right away with codemode `tools.action({extension: 'conversations', action: 'conclude', args: {ids}})`; never leave that to the user.
 
 When the user says "archive this", archive the branch with the `archive` skill before concluding it. When a branch with unlanded work is about to be tabled, or the user sounds unsure about continuing a feature, suggest archiving it in one line.

@@ -40,6 +40,7 @@ function fakeTx() {
         return docs.get(key)
       },
       latestHeadMarker: async () => undefined,
+      entry: async (id: number) => (id === 23 ? { conversationId: ULTIMATE } : undefined),
     } as unknown as Tx,
   }
 }
@@ -149,7 +150,7 @@ it('sets, changes and clears priority, due date and work link, and refuses bad o
   )
   await expect(update(tx, 1, undefined, { conversation: 0 })).rejects.toThrow('conversation id')
   await expect(update(tx, 1, undefined)).rejects.toThrow(
-    'needs text, priority, due or conversation',
+    'needs text, priority, due, conversation, approved or hold',
   )
   const cleared = await update(tx, 1, undefined, { due: null, conversation: null })
   expect(cleared).toEqual({
@@ -318,6 +319,21 @@ it("keeps the todo tool to @ultimate and the note to @ultimate's inputs", async 
     expect(compile(tool.parameters).check(args)).toBe(true)
     expect(await run(ULTIMATE, args)).toEqual({ output: [{ type: 'text', text }] })
   }
+  const approved = { conversation: ULTIMATE, entry: 23 }
+  const plan = { action: 'update', id: 2, approved, hold: 'test device' }
+  expect(compile(tool.parameters).check(plan)).toBe(true)
+  await run(ULTIMATE, plan)
+  expect((await list(tx))[1]).toMatchObject({ approved, hold: 'test device' })
+  await expect(
+    run(ULTIMATE, { ...plan, approved: { conversation: 4, entry: 23 } }),
+  ).rejects.toThrow('decision')
+  expect(await run(ULTIMATE, { action: 'update', id: 2, hold: null })).toEqual({
+    output: [{ type: 'text', text: 'Updated 2 [low, work #41, approved #5/23]: Look' }],
+  })
+  expect((await update(tx, 2, 'A different outcome')).approved).toBeUndefined()
+  await run(ULTIMATE, { action: 'update', id: 2, approved })
+  await mark(tx, 2)
+  expect((await reopen(tx, 2)).approved).toBeUndefined()
   const hooks = extension.hooks![0].handlers as GenerationHooks
   const before = (conversationId: ConversationId) =>
     hooks.beforeInput(

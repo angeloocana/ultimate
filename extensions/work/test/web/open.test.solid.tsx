@@ -25,7 +25,7 @@ beforeEach(() => vi.clearAllMocks())
 const item = (fields: Partial<Item>): Item => ({
   key: 'row',
   kind: 'todo',
-  section: 'backlog',
+  section: 'ideas',
   title: 'Row',
   reason: '',
   at: 0,

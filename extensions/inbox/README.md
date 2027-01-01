@@ -7,7 +7,7 @@ The Inbox: everything that waits on the user, most urgent first, answered in pla
   replaced or closed, wherever that happened.
 - **To-dos, notices and failed runs** are inbox items in the `todos` document on conversation 1 (conversation scope,
   latest history, initial on fork). The document holds
-  `{ next, items: [{ id, kind: 'todo' | 'notice' | 'failure', text, owner: 'user' | 'ultimate', at, conversation?, done?, priority?, due? }] }`,
+  `{ next, items: [{ id, kind: 'todo' | 'notice' | 'failure', text, owner: 'user' | 'ultimate', at, conversation?, done?, priority?, due?, approved?, hold? }] }`,
   oldest first. Version 2 added `kind`; a stored version 1 list reads as to-dos. Text is trimmed, nonempty and at most
   300 characters. Ticking keeps the newest 50 done to-dos, and apart from them the newest 50
   dismissed notices and failures; open items are never dropped.
@@ -41,6 +41,8 @@ failures it was told of show only under their filter.
 conversation?} | {action: 'done' | 'reopen', id} | {action: 'list'}` belongs to @ultimate. It is deferred and named in `agents/ultimate.md`, and any other caller is refused. A coordinator that
 wants something on the list asks @ultimate. `update` changes an open to-do in place; `null` clears its due date or
 conversation.
+
+On @ultimate's own to-dos its tool also accepts `approved: {conversation, entry}` and `hold` (what clears the wait, up to 300 characters) on add or update. The decision entry must exist in the named conversation; @ultimate checks that it authorizes the outcome. A hold overrides approval. `null` clears either field. Editing the text or reopening completed work clears approval; a priority or link change does not. The Work surface reads these fields directly, never from the wording or priority.
 
 The input that starts @ultimate's next run goes in after a `todos.note` entry when the open to-dos are news to it. Each
 context (a new conversation or thread, or what follows a reset) gets the whole list once: its open to-dos and the

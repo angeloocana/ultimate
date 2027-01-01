@@ -11,7 +11,13 @@ import {
   hook,
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
-import type { ConversationId, JsonObject, SubmissionId, Tx } from '@earendil-works/pi-durable'
+import type {
+  ConversationId,
+  EntryId,
+  JsonObject,
+  SubmissionId,
+  Tx,
+} from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { implementAction } from '../../lib/actions.ts'
 import { dueStatus, isCalendarDay, localDay } from '../../lib/calendar-day.shared.ts'
@@ -106,14 +112,19 @@ const checkedText = (text: unknown): string => {
   return text.trim()
 }
 
-type UncheckedDetails = { priority?: unknown; due?: unknown; conversation?: unknown }
-type Details = {
+type Plan = { approved?: Item['approved'] | null; hold?: string | null }
+type UncheckedDetails = Plan & { priority?: unknown; due?: unknown; conversation?: unknown }
+type Details = Plan & {
   priority?: Priority
   due?: string | null
   conversation?: ConversationId | null
 }
 
-function checkedDetails({ priority, due, conversation }: UncheckedDetails): Details {
+async function checkedDetails(
+  tx: Tx,
+  owner: Item['owner'],
+  { priority, due, conversation, approved, hold }: UncheckedDetails,
+): Promise<Details> {
   if (priority !== undefined && !PRIORITIES.includes(priority as Priority))
     throw new Error(`priority must be ${PRIORITIES.join(', ')}`)
   if (due !== undefined && due !== null && !isCalendarDay(due))
@@ -124,18 +135,28 @@ function checkedDetails({ priority, due, conversation }: UncheckedDetails): Deta
     !(Number.isSafeInteger(conversation) && (conversation as number) > 0)
   )
     throw new Error('conversation must be a conversation id, a positive integer such as 1234')
-  return { priority, due, conversation } as Details
+  if (owner !== 'ultimate' && (approved || hold != null))
+    throw new Error('Record approval and holds only on @ultimate to-dos')
+  if (
+    approved &&
+    (await tx.entry(approved.entry as EntryId))?.conversationId !== approved.conversation
+  )
+    throw new Error('Use the conversation and entry of the decision that approved this work')
+  if (hold != null && !hold.trim())
+    throw new Error('Describe what clears the hold, or use null to clear it')
+  return { priority, due, conversation, approved, hold: hold?.trim() ?? hold } as Details
 }
 
-function setDetails(
-  item: Pick<Item, 'priority' | 'due' | 'conversation'>,
-  { priority, due, conversation }: Details,
-) {
+function setDetails(item: NewItem, { priority, due, conversation, approved, hold }: Details) {
   if (priority !== undefined) item.priority = priority
   if (due === null) delete item.due
   else if (due !== undefined) item.due = due
   if (conversation === null) delete item.conversation
   else if (conversation !== undefined) item.conversation = conversation
+  if (approved === null) delete item.approved
+  else if (approved !== undefined) item.approved = approved
+  if (hold === null) delete item.hold
+  else if (hold !== undefined) item.hold = hold
 }
 
 export async function add(
@@ -165,7 +186,7 @@ export async function add(
   if (!OWNERS.includes(owner as Item['owner']))
     throw new Error("owner must be 'user' or 'ultimate'")
   const item: NewItem = { kind: 'todo', text: trimmed, owner: owner as Item['owner'] }
-  setDetails(item, checkedDetails(details))
+  setDetails(item, await checkedDetails(tx, item.owner, details))
   return append(tx, item)
 }
 
@@ -177,7 +198,10 @@ export async function append(tx: Tx, item: NewItem): Promise<Item> {
   return copyBeyondTransaction(added)
 }
 
-const copyBeyondTransaction = (item: Item): Item => ({ ...item })
+const copyBeyondTransaction = (item: Item): Item => ({
+  ...item,
+  ...(item.approved && { approved: { ...item.approved } }),
+})
 
 export async function notice(tx: Tx, text: string) {
   const inbox = await tx.doc(Inbox, ROOT_CONVERSATION_ID)
@@ -222,15 +246,20 @@ export async function update(tx: Tx, id: unknown, text: unknown, unchecked: Unch
   if (item.done !== undefined)
     throw new Error(`To-do ${item.id} is already done; reopen it to change it`)
   if ([text, ...Object.values(unchecked)].every((value) => value === undefined))
-    throw new Error('update needs text, priority, due or conversation')
-  const details = checkedDetails(unchecked)
-  if (text !== undefined) item.text = checkedText(text)
+    throw new Error('update needs text, priority, due, conversation, approved or hold')
+  const details = await checkedDetails(tx, item.owner, unchecked)
+  if (text !== undefined) {
+    const next = checkedText(text)
+    if (next !== item.text) delete item.approved
+    item.text = next
+  }
   setDetails(item, details)
   return copyBeyondTransaction(item)
 }
 
 export async function reopen(tx: Tx, id: unknown) {
   const item = await todoIn(tx, id)
+  if (item.done !== undefined) delete item.approved
   delete item.done
   return copyBeyondTransaction(item)
 }
@@ -241,12 +270,14 @@ const openTodos = (items: readonly Item[]) =>
 const isImportant = ({ priority, due, conversation }: Item) =>
   priority === 'high' || due !== undefined || conversation !== undefined
 
-function detailsText({ priority, due, conversation }: Item, today: string) {
+function detailsText({ priority, due, conversation, approved, hold }: Item, today: string) {
   const status = dueStatus(due, today)
   const parts = [
     ...(priority === undefined || priority === 'normal' ? [] : [priority]),
     ...(due === undefined ? [] : [`due ${due}${status ? ` (${status})` : ''}`]),
     ...(conversation === undefined ? [] : [`work #${conversation}`]),
+    ...(approved ? [`approved #${approved.conversation}/${approved.entry}`] : []),
+    ...(hold ? [`on hold: ${hold}`] : []),
   ]
   return parts.length ? ` [${parts.join(', ')}]` : ''
 }
@@ -479,7 +510,7 @@ export default function inboxExtension(host: ExtensionHost) {
       defineTool({
         name: 'todo',
         deferred: true,
-        description: `The project's to-dos on the inbox, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?, conversation?}, update {id, text?, priority?, due?, conversation?} for an open one, done {id}, reopen {id}, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. conversation is the branch that carries the work: the Work overview reads only this link, never #ids in the text. null clears due or conversation. Keep open loops here, not in codemode store; the user sees, edits and ticks them on the Inbox beside their open questions, so never add a to-do for a question. Other projects read the inbox with ultimate.doc('todos', 1, {project}) and ask you to add through message {to: 'project:<name>'}.`,
+        description: `The project's to-dos on the inbox, owned by you ('ultimate') or the user ('user'): add {text, owner, priority?, due?, conversation?}, update {id, text?, priority?, due?, conversation?} for an open one, done {id}, reopen {id}, list. text is one line of at most ${TEXT_CHARS} characters; keep detail elsewhere. conversation is the branch that carries the work: the Work overview reads only this link, never #ids in the text. On your own to-dos, set approved {conversation, entry} to the existing decision authorizing that outcome, hold to what clears a wait. null clears due, conversation, approved or hold. Changing text or reopening clears approval unless restated. Keep open loops here, not in codemode store; the user sees, edits and ticks them on the Inbox beside their open questions, so never add a to-do for a question. Other projects read the inbox with ultimate.doc('todos', 1, {project}) and ask you to add through message {to: 'project:<name>'}.`,
         parameters: obj({
           action: strEnum(['add', 'done', 'list', 'reopen', 'update']),
           text: opt(str({ maxLength: TEXT_CHARS })),
@@ -488,6 +519,10 @@ export default function inboxExtension(host: ExtensionHost) {
           priority: opt(strEnum(PRIORITIES)),
           due: opt(nullable(str({ description: 'Local calendar date (YYYY-MM-DD)' }))),
           conversation: opt(nullable(int({ minimum: 1 }))),
+          approved: opt(
+            nullable(obj({ conversation: int({ minimum: 1 }), entry: int({ minimum: 1 }) })),
+          ),
+          hold: opt(nullable(str({ maxLength: TEXT_CHARS }))),
         }),
         execute: async function executeOnceWithoutReplay(args, api, ctx) {
           const text = await api.commit(async (tx) => {
@@ -496,8 +531,9 @@ export default function inboxExtension(host: ExtensionHost) {
                 'Only @ultimate keeps the to-dos; ask @ultimate to add one (message, reply: false).',
               )
             const today = localDay(Date.now())
+            const details = { ...detailsIn(args), approved: args.approved, hold: args.hold }
             if (args.action === 'add') {
-              const todo = await add(tx, args.text, args.owner, undefined, detailsIn(args))
+              const todo = await add(tx, args.text, args.owner, undefined, details)
               return `Added ${todo.id} for ${todo.owner}${detailsText(todo, today)}: ${todo.text}`
             }
             if (args.action === 'done') {
@@ -505,7 +541,7 @@ export default function inboxExtension(host: ExtensionHost) {
               return `Done ${todo.id}: ${todo.text}`
             }
             if (args.action === 'update') {
-              const todo = await update(tx, args.id, args.text, detailsIn(args))
+              const todo = await update(tx, args.id, args.text, details)
               return `Updated ${todo.id}${detailsText(todo, today)}: ${todo.text}`
             }
             if (args.action === 'reopen') {

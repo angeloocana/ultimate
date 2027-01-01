@@ -53,6 +53,7 @@ it('joins a to-do to a branch only by its link and shows a recheck as a next che
       timers: [{ id: 'A7', name: 'A7 recheck', nextAt: recheck, subscribers: [100] }],
     }),
   ).toEqual([
+    { key: 'todo:1', section: 'ideas', reason: 'Not approved', priority: 'high' },
     {
       key: 'conversation:100',
       section: 'scheduled',
@@ -61,8 +62,7 @@ it('joins a to-do to a branch only by its link and shows a recheck as a next che
       next: { label: 'Next check · A7 recheck', at: recheck },
       todos: [2, 3],
     },
-    { key: 'todo:1', section: 'backlog', reason: 'To-do · No linked work', priority: 'high' },
-    { key: 'conversation:200', section: 'backlog', reason: 'Idle · No scheduled check found' },
+    { key: 'conversation:200', section: 'idle', reason: 'Idle · No scheduled check found' },
   ])
 })
 
@@ -89,6 +89,12 @@ it('keeps unknowns visible: stale links, questions from elsewhere and timers tha
     }),
   ).toEqual([
     {
+      key: 'todo:1',
+      section: 'ideas',
+      reason: 'Not approved · #999 is not an open branch',
+      priority: 'normal',
+    },
+    {
       key: 'conversation:100',
       section: 'approval',
       reason: 'Preview awaits you',
@@ -107,12 +113,6 @@ it('keeps unknowns visible: stale links, questions from elsewhere and timers tha
       section: 'scheduled',
       reason: 'Automation',
       next: { label: 'Next run', at: 60 },
-    },
-    {
-      key: 'todo:1',
-      section: 'backlog',
-      reason: 'To-do · #999 is not an open branch',
-      priority: 'normal',
     },
   ])
 })
@@ -142,4 +142,32 @@ it('orders blocked work by why it waits, and running work by priority then age',
     'running conversation:5 Landing',
     'running conversation:6 Working',
   ])
+})
+
+it('orders only approved outcomes, keeps holds and idle links visible, and shows active work once', () => {
+  const approved = { conversation: 2, entry: 12 }
+  const items = rows({
+    facts: { 40: idle('Waiting'), 41: { ...idle('Building'), working: true } },
+    todos: [
+      todo(1, { text: 'Approved #2/12', priority: 'high' }),
+      todo(2, { approved, conversation: id(40) }),
+      todo(3, { approved, hold: 'a test device', conversation: id(41) }),
+      todo(4, { approved, priority: 'high' }),
+      todo(5, { approved, conversation: id(41) }),
+      todo(6, { hold: 'feedback' }),
+    ],
+  })
+  expect(items.map(({ section, key }) => `${section} ${key}`)).toEqual([
+    'next todo:4',
+    'next todo:2',
+    'hold todo:3',
+    'hold todo:6',
+    'ideas todo:1',
+    'running conversation:41',
+    'idle conversation:40',
+  ])
+  expect(items[1].reason).toBe('Approved #2/12 · Linked to #40')
+  expect(items[2].reason).toBe('Waits for a test device · Approved #2/12 · Linked to #41')
+  expect(items[3].reason).toBe('Waits for feedback · Not approved')
+  expect(items[5].todos).toEqual([5])
 })

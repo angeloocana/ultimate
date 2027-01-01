@@ -19,6 +19,10 @@ export type Item = {
   /** When it was added, epoch ms. */
   at: number
   conversation?: ConversationId
+  /** The decision authorizing this outcome, recorded by @ultimate. No reference means no approval. */
+  approved?: { conversation: number; entry: number }
+  /** What must happen before this work can proceed, even if already approved. */
+  hold?: string
   done?: number
   priority?: Priority
   /** Local calendar date (YYYY-MM-DD), without a time or zone. */

@@ -3,14 +3,26 @@ import type { Item as InboxItem, Priority } from '../inbox/refs.ts'
 
 export const SURFACE = 'work'
 
-export const SECTIONS = ['approval', 'blocked', 'running', 'scheduled', 'backlog'] as const
+export const SECTIONS = [
+  'next',
+  'hold',
+  'ideas',
+  'approval',
+  'blocked',
+  'running',
+  'scheduled',
+  'idle',
+] as const
 export type Section = (typeof SECTIONS)[number]
 export const sectionTitle: Record<Section, string> = {
+  next: 'Next',
+  hold: 'On hold',
+  ideas: 'Ideas and unapproved',
   approval: 'Awaiting approval',
   blocked: 'Blocked',
   running: 'Running',
   scheduled: 'Scheduled',
-  backlog: 'Backlog',
+  idle: 'Idle',
 }
 
 export type Facts = {
@@ -79,11 +91,11 @@ function branchState(facts: Facts): BranchItem {
       reason: 'Idle',
       next: { label: `Next check · ${facts.timer.name}`, at: facts.timer.at },
     }
-  return { section: 'backlog', reason: 'Idle · No scheduled check found' }
+  return { section: 'idle', reason: 'Idle · No scheduled check found' }
 }
 
-const branchOf = ({ conversation }: InboxItem, open: ReadonlySet<ConversationId>) =>
-  conversation !== undefined && open.has(conversation) ? conversation : undefined
+const approval = ({ approved }: InboxItem) =>
+  approved ? `Approved #${approved.conversation}/${approved.entry}` : 'Not approved'
 
 export function workItems(input: {
   branches: readonly ConversationId[]
@@ -92,13 +104,15 @@ export function workItems(input: {
   questions: readonly Question[]
   timers: readonly Timer[]
 }): Item[] {
-  const open = new Set(input.branches)
+  const open = new Map(input.branches.map((id) => [id, branchState(input.facts(id))]))
   const linked = new Map<ConversationId, InboxItem[]>()
   const items: Item[] = []
   for (const todo of input.todos) {
     if (todo.kind !== 'todo' || todo.done !== undefined) continue
-    const link = branchOf(todo, open)
-    if (link !== undefined) {
+    const link = todo.conversation
+    const branch = link !== undefined ? open.get(link) : undefined
+    const pending = todo.approved && (branch?.section === 'idle' || branch?.section === 'scheduled')
+    if (link !== undefined && branch && !todo.hold && !pending) {
       linked.set(link, [...(linked.get(link) ?? []), todo])
       continue
     }
@@ -106,21 +120,23 @@ export function workItems(input: {
     items.push({
       key: `todo:${todo.id}`,
       kind: 'todo',
-      section: 'backlog',
+      section: todo.hold ? 'hold' : todo.approved ? 'next' : 'ideas',
       title: todo.text,
-      reason:
-        todo.conversation === undefined
-          ? 'To-do · No linked work'
-          : `To-do · #${todo.conversation} is not an open branch`,
+      reason: [
+        todo.hold && `Waits for ${todo.hold}`,
+        approval(todo),
+        link !== undefined && (branch ? `Linked to #${link}` : `#${link} is not an open branch`),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       at: todo.at,
       priority: todo.priority ?? 'normal',
       todos: [todo.id],
     })
   }
-  for (const id of input.branches) {
+  for (const [id, state] of open) {
     const facts = input.facts(id)
     const todos = linked.get(id) ?? []
-    const state = branchState(facts)
     items.push({
       key: `conversation:${id}`,
       kind: 'branch',
@@ -128,6 +144,10 @@ export function workItems(input: {
       title: facts.title,
       at: state.next?.at ?? facts.inputAt,
       ...state,
+      reason: [
+        state.reason,
+        ...todos.filter((todo) => todo.approved).map((todo) => `${todo.text} · ${approval(todo)}`),
+      ].join(' · '),
       priority: todos.length ? highest(todos) : undefined,
       todos: todos.map((todo) => todo.id),
     })
@@ -170,6 +190,6 @@ export function workItems(input: {
       SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) ||
       rank(a.priority) - rank(b.priority) ||
       a.at - b.at ||
-      a.key.localeCompare(b.key),
+      a.key.localeCompare(b.key, undefined, { numeric: true }),
   )
 }
