@@ -1,14 +1,21 @@
 diff --git a/src/claude-cli.ts b/src/claude-cli.ts
-index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bbe0825d32 100644
+index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f111a3aea78838f97929862b7fac7c12ce2885ad 100644
 --- a/src/claude-cli.ts
 +++ b/src/claude-cli.ts
-@@ -1,4 +1,5 @@
+@@ -1,10 +1,12 @@
  import { createHash, randomUUID } from "node:crypto";
 +import { once } from "node:events";
  import { constants as fsConstants, existsSync } from "node:fs";
  import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
  import { tmpdir } from "node:os";
-@@ -242,22 +243,24 @@ export async function getClaudeStatus(
+ import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
+ import { fileURLToPath } from "node:url";
+ import { createInterface } from "node:readline";
++import { isDeepStrictEqual } from "node:util";
+ import { spawn, type ChildProcess } from "node:child_process";
+ import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
+ import { TurnRelay } from "./turn-relay.ts";
+@@ -242,22 +244,24 @@ export async function getClaudeStatus(
    }
  
    const payload = statusPayload(result.stdout);
@@ -37,7 +44,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
    const plan = typeof payload.subscriptionType === "string" ? payload.subscriptionType : undefined;
    return {
      available: true,
-@@ -368,6 +371,9 @@ export async function discoverClaudeModels(
+@@ -368,6 +372,9 @@ export async function discoverClaudeModels(
    }, timeoutMs);
  
    const requestId = `pi-models-${Date.now()}`;
@@ -47,7 +54,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
    child.stdin?.write(
      `${JSON.stringify({ type: "control_request", request_id: requestId, request: { subtype: "initialize" } })}\n`,
    );
-@@ -412,6 +418,13 @@ export async function discoverClaudeModels(
+@@ -412,6 +419,13 @@ export async function discoverClaudeModels(
    }
  }
  
@@ -61,7 +68,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
  // cmd.exe reparses the whole `/c` string, so tokens need cmd-level escaping in
  // addition to the quoting the receiving program's own command line parser
  // (CommandLineToArgvW) expects. The token rules below follow https://qntm.org/cmd.
-@@ -452,7 +465,7 @@ function spawnPowerShellScript(
+@@ -452,7 +466,7 @@ function spawnPowerShellScript(
      "if (-not $ok) { exit 1 }",
    ].join("; ");
    const encoded = Buffer.from(script, "utf16le").toString("base64");
@@ -70,7 +77,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      shell,
      ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
      options,
-@@ -469,28 +482,36 @@ export function spawnCommand(
+@@ -469,28 +483,36 @@ export function spawnCommand(
    args: string[],
    options: Parameters<typeof spawn>[2],
  ): ChildProcess {
@@ -114,7 +121,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
    if (process.platform === "win32") {
      const killer = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
        stdio: "ignore",
-@@ -500,6 +521,11 @@ export function killProcessTree(child: ChildProcess): void {
+@@ -500,6 +522,11 @@ export function killProcessTree(child: ChildProcess): void {
      return;
    }
    try {
@@ -126,7 +133,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      process.kill(-child.pid, "SIGKILL");
    } catch {
      try {
-@@ -590,7 +616,8 @@ function processEnvironment(
+@@ -590,7 +617,8 @@ function processEnvironment(
      CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
      // Claude Code would add these as reminders to user messages and tool
      // results. The relay also strips anything else it adds there.
@@ -136,7 +143,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
      CLAUDE_CODE_MAX_RETRIES: "0",
      DISABLE_AUTO_COMPACT: "1",
-@@ -599,9 +626,13 @@ function processEnvironment(
+@@ -599,9 +627,13 @@ function processEnvironment(
      DISABLE_ERROR_REPORTING: "1",
    });
    // These flags also disable the feature flags that unlock Claude Code's served
@@ -153,7 +160,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
      env.DISABLE_TELEMETRY = "1";
    }
-@@ -614,10 +645,7 @@ async function writeFrame(child: ChildProcess, frame: NativeFrame): Promise<stri
+@@ -614,10 +646,7 @@ async function writeFrame(child: ChildProcess, frame: NativeFrame): Promise<stri
    if (!child.stdin?.writable) throw new Error("Claude Code stdin closed during history replay");
    const uuid = randomUUID();
    if (!child.stdin.write(`${JSON.stringify({ ...frame, uuid })}\n`)) {
@@ -165,7 +172,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
    }
    return uuid;
  }
-@@ -713,15 +741,23 @@ function setReplayCacheBreakpoints(messages: NativeRequestMessage[]): void {
+@@ -713,15 +742,23 @@ function setReplayCacheBreakpoints(messages: NativeRequestMessage[]): void {
    const userIndexes = messages
      .map((message, index) => (message.role === "user" ? index : -1))
      .filter((index) => index >= 0);
@@ -196,7 +203,41 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
    }
    const final = messages.at(-1);
    if (final) setCacheBreakpoint(final);
-@@ -754,7 +790,7 @@ function isImageScaleNote(block: unknown): boolean {
+@@ -743,6 +780,33 @@ function isImageScaleNote(block: unknown): boolean {
+   );
+ }
+ 
++/** The notes Claude Code 2.1.357 puts in the place of an image it removed to keep the request within its size limit. */
++const REMOVED_IMAGE_NOTES: unknown[] = [
++  "[media removed: request limit. You have already seen this, and what you concluded from it still stands. It made room for newer images and documents. Re-reading pushes out others and re-sends everything, so don't re-read them all.]",
++  "[media removed: request limit. You have not seen this: it did not fit in the request. If you need it, get it again once, by itself. If it is dropped again, go on without it and say so. Re-reading pushes out others and re-sends everything, so don't re-read them all.]",
++];
++
++function isRemovedImageNote(block: unknown): boolean {
++  return isBlock(block) && block.type === "text" && REMOVED_IMAGE_NOTES.includes(block.text);
++}
++
++/**
++ * Claude Code's copy of a tool result when notes in the slots of removed images
++ * are its only change, else undefined. A result whose own text is such a note
++ * is ambiguous and never qualifies.
++ */
++function withRemovedImages(canonical: unknown[], wire: unknown[]): unknown[] | undefined {
++  if (!wire.some(isRemovedImageNote) || canonical.some(isRemovedImageNote)) return undefined;
++  const native = wire.map(withoutCacheControl);
++  const onlyNotesDiffer =
++    native.length === canonical.length &&
++    native.every((block, at) => {
++      const own = canonical[at];
++      return isDeepStrictEqual(block, own) || (isRemovedImageNote(block) && isBlock(own) && own.type === "image");
++    });
++  return onlyNotesDiffer ? native : undefined;
++}
++
+ /**
+  * Rebuild native user content from Pi's canonical blocks. Claude Code adds
+  * reminders (auto-memory, account context, attachments) to user messages and
+@@ -754,7 +818,7 @@ function isImageScaleNote(block: unknown): boolean {
  function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: string): unknown[] {
    const output: unknown[] = [];
    let cursor = 0;
@@ -205,7 +246,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      if (!isBlock(block)) throw new Error(`Claude Code request has an invalid canonical block in ${where}`);
      const index = wire.findIndex(
        (candidate, position) =>
-@@ -769,7 +805,10 @@ function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: str
+@@ -769,9 +833,14 @@ function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: str
  
      if (block.type === "image") {
        output.push(withoutCacheControl(native));
@@ -215,9 +256,14 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
 +      const ownNote = isBlock(next) && next.text === (wire[cursor] as ContentBlock | undefined)?.text;
 +      if (isImageScaleNote(wire[cursor]) && !ownNote) output.push(withoutCacheControl(wire[cursor++]));
      } else if (block.type === "tool_result" && Array.isArray(block.content) && Array.isArray(native.content)) {
-       output.push({ ...structuredClone(block), content: alignCanonicalContent(block.content, native.content, where) });
+-      output.push({ ...structuredClone(block), content: alignCanonicalContent(block.content, native.content, where) });
++      const content =
++        withRemovedImages(block.content, native.content) ?? alignCanonicalContent(block.content, native.content, where);
++      output.push({ ...structuredClone(block), content });
      } else {
-@@ -859,7 +898,9 @@ export function rewriteInitialRequest(
+       output.push(structuredClone(block));
+     }
+@@ -859,7 +928,9 @@ export function rewriteInitialRequest(
    };
    let messages = payload.messages;
    const first = messages?.[0];
@@ -228,21 +274,20 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      throw new Error("Claude Code request is missing its initial user message");
    }
    if (messages) restoreCanonicalUserContent(messages, frames);
-@@ -882,9 +923,11 @@ export function rewriteInitialRequest(
+@@ -882,9 +953,11 @@ export function rewriteInitialRequest(
    if (nativeSystemInjections) {
      messages = injectNativeSystemMessages(messages!, nativeSystemInjections);
      payload.messages = messages;
--    normalizeLeadingSystemCache(payload.system);
++  }
++  if (initialSystemMessages?.length || nativeSystemInjections) {
+     normalizeLeadingSystemCache(payload.system);
++    setReplayCacheBreakpoints(messages!);
    }
 -  if (initialSystemMessages?.length || nativeSystemInjections) setReplayCacheBreakpoints(messages!);
-+  if (initialSystemMessages?.length || nativeSystemInjections) {
-+    normalizeLeadingSystemCache(payload.system);
-+    setReplayCacheBreakpoints(messages!);
-+  }
  
    return Buffer.from(JSON.stringify(payload));
  }
-@@ -942,6 +985,20 @@ function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
+@@ -942,6 +1015,20 @@ function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
    };
  }
  
@@ -263,7 +308,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
  class ClaudeProcess {
    busy = false;
    readonly createdAt = Date.now();
-@@ -1034,6 +1091,7 @@ class ClaudeProcess {
+@@ -1034,6 +1121,7 @@ class ClaudeProcess {
          windowsHide: true,
          stdio: ["pipe", "pipe", "pipe"],
        });
@@ -271,7 +316,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
        const queue = new AsyncQueue<NativeOutputEvent>();
        const reader = createInterface({ input: child.stdout!, crlfDelay: Infinity });
        const readTask = (async () => {
-@@ -1101,6 +1159,13 @@ class ClaudeProcess {
+@@ -1101,6 +1189,13 @@ class ClaudeProcess {
        this.tipHash = undefined;
        return false;
      }
@@ -285,7 +330,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
      this.tipHash = frameHistoryHash([
        ...input.frames,
        { type: "assistant", message: { role: "assistant", content: message.content } },
-@@ -1124,9 +1189,17 @@ class ClaudeProcess {
+@@ -1124,9 +1219,17 @@ class ClaudeProcess {
        if (event.type === "message_stop") sawMessageStop = true;
        input.onEvent?.(event);
      };
@@ -304,7 +349,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
        input.betas,
      );
  
-@@ -1181,6 +1254,7 @@ class ClaudeProcess {
+@@ -1181,6 +1284,7 @@ class ClaudeProcess {
        }
        await this.relay.settled();
        input.signal?.throwIfAborted();
@@ -312,7 +357,7 @@ index b883a3fd7d9d28f7f7d106801e6f961e6bcf96ee..f7cf9e41a5ba0be61e33bd5a2babf8bb
  
        let message: NativeMessage | undefined;
        if (this.relay.used) {
-@@ -1214,11 +1288,7 @@ class ClaudeProcess {
+@@ -1214,11 +1318,7 @@ class ClaudeProcess {
  
        // Native error assistants are not collected; report their text instead of "Incomplete".
        if (!message && nativeError) throw new Error(`Claude Code API error: ${nativeError}`);

@@ -12,7 +12,7 @@ overrides:
 patchedDependencies:
   '@earendil-works/chord@1.11.0': bf7079dd2ef5bf038e12b8ddfec2dae9f928ec8a515ddd6ace34a56534389924
   '@earendil-works/pi-ai@1.11.0': 5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe
-  '@earendil-works/pi-claude-code@0.1.0': f0fa11bbe2b74585eca68fe7e24b7a7cad599cc9ed3fc4e0b590d7a3bcb8e64b
+  '@earendil-works/pi-claude-code@0.1.0': bbe56fac4f832d696f398d929d3b8354441770fd26a482480b54e184c969f44a
   '@earendil-works/pi-coding-agent@1.11.0': d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399
   '@earendil-works/pi-durable@1.11.0': 24dba5c5ab02d895e197c91da052e92219075798dfda48f7584922155bbf5918
 
@@ -28,7 +28,7 @@ importers:
         version: 1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)
       '@earendil-works/pi-claude-code':
         specifier: github:earendil-works/pi-claude-code#d5b5e04c314d3452d357174d16d10dda34daa2d2
-        version: https://codeload.github.com/earendil-works/pi-claude-code/tar.gz/d5b5e04c314d3452d357174d16d10dda34daa2d2(patch_hash=f0fa11bbe2b74585eca68fe7e24b7a7cad599cc9ed3fc4e0b590d7a3bcb8e64b)(@earendil-works/pi-ai@1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4))(@earendil-works/pi-coding-agent@1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4))
+        version: https://codeload.github.com/earendil-works/pi-claude-code/tar.gz/d5b5e04c314d3452d357174d16d10dda34daa2d2(patch_hash=bbe56fac4f832d696f398d929d3b8354441770fd26a482480b54e184c969f44a)(@earendil-works/pi-ai@1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4))(@earendil-works/pi-coding-agent@1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4))
       '@earendil-works/pi-codemode':
         specifier: 1.11.0
         version: 1.11.0
@@ -3185,7 +3185,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-claude-code@https://codeload.github.com/earendil-works/pi-claude-code/tar.gz/d5b5e04c314d3452d357174d16d10dda34daa2d2(patch_hash=f0fa11bbe2b74585eca68fe7e24b7a7cad599cc9ed3fc4e0b590d7a3bcb8e64b)(@earendil-works/pi-ai@1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4))(@earendil-works/pi-coding-agent@1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4))':
+  '@earendil-works/pi-claude-code@https://codeload.github.com/earendil-works/pi-claude-code/tar.gz/d5b5e04c314d3452d357174d16d10dda34daa2d2(patch_hash=bbe56fac4f832d696f398d929d3b8354441770fd26a482480b54e184c969f44a)(@earendil-works/pi-ai@1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4))(@earendil-works/pi-coding-agent@1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4))':
     dependencies:
       '@earendil-works/pi-ai': 1.11.0(patch_hash=5cb36a5f6b59a243d0150e7361b360be1182d6ddd5abfa6a979b85f099ec5cfe)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.4)
       '@earendil-works/pi-coding-agent': 1.11.0(patch_hash=d78c5c0b171c7029992a22331ae2a5d4275c3ae9885ef920488cd35659802399)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.23.4)
