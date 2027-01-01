@@ -1286,7 +1286,7 @@ describe('turns without an answer', () => {
         {
           type: 'input',
           requestId: 'background-ended:tests',
-          content: 'Background process group 1 exited with code 0: pnpm test',
+          content: 'Background process group 1 exited with code 0.',
           entry: {
             kind: 'coding-tools.background-ended',
             data: { command: 'pnpm test', pgid: 1, exitCode: 0, signal: null, log: '', tail: '' },

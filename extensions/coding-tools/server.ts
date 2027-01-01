@@ -425,7 +425,6 @@ export default function codingTools(
   ) => {
     const tail = await logTail(log)
     const how = signal ? `was ended by ${signal}` : `exited with code ${exitCode}`
-    const content = `Background process group ${pgid} ${how}: ${command}\nLog: ${log}\n${tail ? `Last lines:\n${tail}` : '(no output)'}`
     const harness = host.harness()
     const handle = await harness.conversation(conversation, BACKGROUND_CONTEXT)
     if (!handle) return
@@ -440,7 +439,7 @@ export default function codingTools(
             kind: BackgroundEndedEntry.kind,
             data: { command, pgid, exitCode, signal, log, tail },
           },
-          content,
+          content: `Background process group ${pgid} ${how}.`,
         })
     }, BACKGROUND_CONTEXT)
     await forgetCommand(host.home, { conversation, name })
@@ -462,7 +461,7 @@ export default function codingTools(
           kind: BackgroundEndedEntry.kind,
           data: { command, pgid: pgid ?? 0, exitCode: null, signal: 'restart', log, tail },
         },
-        content: `${group} was stopped when Ultimate restarted: ${command}. Log: ${log}. Rerun it if you still need it.`,
+        content: `${group} was stopped when Ultimate restarted.`,
       })
     }, BACKGROUND_CONTEXT)
   }
@@ -523,7 +522,7 @@ export default function codingTools(
     background: opt(
       bool({
         description:
-          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes, its parent stops it as a subagent, or Ultimate restarts.',
+          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its group id and exit code or signal arrive as a new input that wakes you, without any output: read the log if you need it, but do not poll or sleep on it to wait. Ultimate stops it when this conversation concludes, its parent stops it as a subagent, or Ultimate restarts.',
       }),
     ),
   })

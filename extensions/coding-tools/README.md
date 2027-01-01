@@ -54,6 +54,10 @@ group was taken from the document or the conversation or an owner is concluded, 
 stops every background group anyway, so no exit outlives the process to report. The transcript shows it as a
 collapsed `&` card with the exit status, opening on the log tail.
 
+The model gets only the group id and the exit code, signal or restart (after a restart the id can be unknown). The
+command, log path and log tail stay in the entry's data for the card, since they can hold private data; an agent that
+needs the output reads the log named in the start result.
+
 Any running bash call can be cancelled from its card (the × next to its timer): the action
 `cancel {callId}` (`refs.ts`) records the call in the conversation's durable `coding-tools.cancelled` document, which
 every bash call watches like the inbox above, so a cancel reaches a call started before an extension reload. The call

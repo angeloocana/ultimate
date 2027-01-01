@@ -61,6 +61,18 @@ async function background(server: Server, conversation: ConversationId, command:
   return { pgid, log: /Output: ([^\\]+)/.exec(text)![1] }
 }
 
+/** Answer the next model call with `answer`, and keep the input (last user message) that call sent to the model. */
+function captureInput(server: Server, answer: string) {
+  const sent: string[] = []
+  server.host.faux!.setResponses([
+    (request: { messages: { role: string }[] }) => {
+      sent.push(JSON.stringify(request.messages.findLast(({ role }) => role === 'user')))
+      return fauxAssistantMessage(answer)
+    },
+  ])
+  return sent
+}
+
 const create = async (server: Server) =>
   (await post(server, '/api/conversations', {})).data.id as ConversationId
 const conversationAction = (server: Server, name: string, ids: number[]) =>
@@ -85,16 +97,13 @@ it('starts a command in its own group, logs its output and stops by the returned
   await until(async () => !(await groupsOf(server, id)).some((file) => file.endsWith('.pid')))
 })
 
-it('wakes the idle conversation once, with its exit code and log tail, when a background command ends', async () => {
+it('wakes the idle conversation once, with the exit status only, and keeps the command and log tail in the entry', async () => {
   const server = await boot()
   const id = await create(server)
   const go = join(directory, 'go')
-  await background(
-    server,
-    id,
-    `until [ -e '${go}' ]; do sleep 0.05; done; seq 1 30; echo failing >&2; exit 3`,
-  )
-  server.host.faux!.setResponses([fauxAssistantMessage('Saw it fail')])
+  const command = `: COMMAND_MARKER; until [ -e '${go}' ]; do sleep 0.05; done; seq 1 30; echo TAIL_MARKER >&2; exit 3`
+  const { pgid, log } = await background(server, id, command)
+  const sent = captureInput(server, 'Saw it fail')
   await writeFile(go, '')
   const handle = (await server.harness.conversation(id, context))!
   const ended = async () =>
@@ -104,17 +113,36 @@ it('wakes the idle conversation once, with its exit code and log tail, when a ba
   await until(async () => (await ended()).length === 1)
   const [entry] = await ended()
   if (!BackgroundEndedEntry.is(entry)) throw new Error('Not a background-ended entry')
-  expect(entry.data).toMatchObject({ exitCode: 3, signal: null })
+  expect(entry.data).toMatchObject({ command, pgid, exitCode: 3, signal: null, log })
   expect(entry.data.tail.split('\n')).toEqual([
     ...Array.from({ length: 19 }, (_, i) => String(i + 12)),
-    'failing',
+    'TAIL_MARKER',
   ])
-  expect(JSON.stringify(entry.model)).toContain('exited with code 3')
   await until(async () =>
     JSON.stringify((await handle.context(context)).entries.at(-1)?.model).includes('Saw it fail'),
   )
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain(`"Background process group ${pgid} exited with code 3."`)
+  expect(sent[0]).not.toMatch(/MARKER|\.log/)
   await until(async () => !(await groupsOf(server, id)).some((file) => file.endsWith('.pid')))
   expect(await ended()).toHaveLength(1)
+})
+
+it('tells the model only the signal when a background command is killed', async () => {
+  const server = await boot()
+  const id = await create(server)
+  const command = 'echo TAIL_MARKER; exec sleep 300'
+  const { pgid, log } = await background(server, id, command)
+  await until(async () => (await readFile(log, 'utf8')) === 'TAIL_MARKER\n')
+  const sent = captureInput(server, 'Saw it killed')
+  process.kill(groupTarget(pgid), 'SIGKILL')
+  await until(() => sent.length === 1)
+  expect(sent[0]).toContain(`"Background process group ${pgid} was ended by SIGKILL."`)
+  expect(sent[0]).not.toMatch(/MARKER|\.log/)
+  const handle = (await server.harness.conversation(id, context))!
+  await handle.waitForIdle(context)
+  const entry = (await handle.context(context)).entries.find((e) => BackgroundEndedEntry.is(e))
+  expect(entry?.data).toMatchObject({ command, signal: 'SIGKILL', log, tail: 'TAIL_MARKER' })
 })
 
 it('concluding stops the groups started before it, and a resumed conversation keeps its new ones', async () => {
@@ -203,7 +231,7 @@ it('tells the owner on open that a restart stopped its background group, once', 
     await server.close()
     servers.splice(0)
     const reopened = await boot()
-    reopened.host.faux!.setResponses([fauxAssistantMessage('Rerunning it')])
+    const sent = captureInput(reopened, 'Rerunning it')
     const again = (await reopened.harness.conversation(id, context))!
     const ended = async () =>
       (await again.context(context)).entries.filter((entry) => BackgroundEndedEntry.is(entry))
@@ -215,12 +243,15 @@ it('tells the owner on open that a restart stopped its background group, once', 
       pgid,
       command: 'pnpm dev',
       signal: 'restart',
+      log: join(earlier, `${name}.log`),
       tail: 'listening',
     })
-    expect(JSON.stringify(notice.model)).toContain(
-      `Background process group ${pgid} was stopped when Ultimate restarted: pnpm dev.`,
-    )
     await again.waitForIdle(context)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(
+      `"Background process group ${pgid} was stopped when Ultimate restarted."`,
+    )
+    expect(sent[0]).not.toMatch(/pnpm dev|listening|\.log/)
     expect(await ended()).toHaveLength(1)
     expect(await groupsOf(reopened, id)).toEqual([`${name}.log`])
 
@@ -229,7 +260,7 @@ it('tells the owner on open that a restart stopped its background group, once', 
     await reopened.close()
     servers.splice(0)
     const third = await boot()
-    third.host.faux!.setResponses([fauxAssistantMessage('Noted')])
+    const sentAgain = captureInput(third, 'Noted')
     const last = (await third.harness.conversation(id, context))!
     const stoppedAgain = async () =>
       (await last.context(context)).entries.filter((entry) => BackgroundEndedEntry.is(entry))
@@ -240,9 +271,11 @@ it('tells the owner on open that a restart stopped its background group, once', 
       'pnpm dev',
       'pnpm watch',
     ])
-    expect(JSON.stringify(notices[1].model)).toContain(
-      'Background process group was stopped when Ultimate restarted: pnpm watch.',
+    expect(sentAgain).toHaveLength(1)
+    expect(sentAgain[0]).toContain(
+      '"Background process group was stopped when Ultimate restarted."',
     )
+    expect(sentAgain[0]).not.toMatch(/pnpm watch|\.log/)
     expect(await groupsOf(third, id)).toEqual([])
   } finally {
     await stopGroup(pgid, { leader: leftover })
